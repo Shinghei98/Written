@@ -99,12 +99,18 @@ enum AppConfig {
     ///
     /// The distiller needs the calendar list, to exclude generated and holiday
     /// calendars by name before reading anything, and the events themselves.
+    ///
+    /// **Events from owned calendars only** (`events.owned.readonly`, not
+    /// `events.readonly`) — Google's reviewer asked for the narrowest scope
+    /// (2026-11-09), and ticket bookings land in the user's own calendar.
+    /// Shared and subscribed calendars are still *named* through the list
+    /// scope; their events are never requested.
     /// Neither is restricted, so this stays a sensitive-scope review and no CASA
     /// assessment is triggered — unlike `fitness.*`, which is why Google health
     /// data was never a possibility here even before its API closed.
     static let googleCalendarScope = [
         "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
-        "https://www.googleapis.com/auth/calendar.events.readonly",
+        "https://www.googleapis.com/auth/calendar.events.owned.readonly",
     ].joined(separator: " ")
 
     // MARK: Microsoft (Outlook Calendar)

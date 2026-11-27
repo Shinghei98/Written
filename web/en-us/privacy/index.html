@@ -223,7 +223,7 @@
           </thead>
           <tbody>
             <tr>
-              <td><code>calendar.calendarlist.readonly</code></td>
+              <td><code>calendar.<wbr>calendarlist.<wbr>readonly</code></td>
               <td>Reads the <em>names</em> of your calendars only — no events —
                 so that calendars of birthdays and public holidays can be
                 identified and skipped before anything inside them is opened.</td>
@@ -231,8 +231,10 @@
               <td>While your account exists.</td>
             </tr>
             <tr>
-              <td><code>calendar.events.readonly</code></td>
-              <td>Reads the events in the calendars that were not skipped.
+              <td><code>calendar.<wbr>events.<wbr>owned.<wbr>readonly</code></td>
+              <td>Reads the events in calendars you own — never in calendars
+                somebody else shared with you or that you subscribe to — and
+                only in those that were not skipped.
                 Title, date, location, organiser and booking link are what
                 separate a concert you paid for from a note to yourself.</td>
               <td>Those fields per event, one row per repeating series rather
@@ -240,7 +242,7 @@
               <td>While your account exists.</td>
             </tr>
             <tr>
-              <td><code>youtube.readonly</code></td>
+              <td><code>youtube.<wbr>readonly</code></td>
               <td>Reads the channels you subscribe to, the videos you have
                 liked, and the playlists you made. Watch history is not
                 included — the API does not expose it.</td>
@@ -281,6 +283,27 @@
         for advertising, never transferred to anyone except as needed to provide
         the app, and never read by a person except where you have asked us to
         look at something or where we are investigating a report of abuse.
+        The same applies to anything aggregated or anonymised from it: counts
+        and the subjects worked out from your data are used only for your own
+        profile and are never sold, shared or used for advertising.
+      </p>
+      <p>
+        <strong>Who it is shared with.</strong> Only our hosting provider,
+        Supabase (United States), which stores it on our behalf. No other party
+        receives raw, aggregated or anonymised Google user data.
+      </p>
+      <p>
+        <strong>How it is protected.</strong> It travels only over encrypted
+        connections (HTTPS), is encrypted at rest by our host, and database
+        access rules let each record be read only by the account it belongs to.
+        Your Google sign-in token is never shown in the app and is discarded
+        when you disconnect.
+      </p>
+      <p>
+        <strong>No AI training.</strong> Google user data, raw or aggregated, is
+        not used to develop, improve or train any AI or machine-learning model
+        beyond your own profile, and is never sent to a third-party AI
+        service.
       </p>
 
       <h3>YouTube</h3>

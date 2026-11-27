@@ -26,7 +26,7 @@ struct SettingsView: View {
     /// cannot tap — so the radius map, the age range, the block list and the
     /// word filter were all unscreenshottable. Same argument as `-tab`,
     /// `-scroll` and `-chat`.
-    enum Page: Hashable { case gender, radius, ageRange, blockList, wordFilter }
+    enum Page: Hashable { case gender, radius, ageRange, blockList, wordFilter, googleData }
 
     @State private var path: [Page] = []
     @State private var preferences = DatingPreferencesStore.saved ?? DatingPreferences()
@@ -91,6 +91,7 @@ struct SettingsView: View {
                 case .ageRange:   AgeRangeView(minAge: $preferences.minAge, maxAge: $preferences.maxAge)
                 case .blockList:  BlockListView(viewModel: viewModel)
                 case .wordFilter: WordFilterView(viewModel: viewModel)
+                case .googleData: GoogleDataView(viewModel: viewModel)
                 }
             }
         }
@@ -233,6 +234,14 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 0) {
             sectionLabel("CONNECTED ACCOUNTS")
             ConnectedAccountsRows()
+
+            // Staging only, beside the Google sources it describes: both are
+            // offered in Debug and TestFlight and nowhere else.
+            if BuildKind.showsDiagnostics {
+                NavigationLink(value: Page.googleData) {
+                    row("Read from Google", subtitle: "What Written has read from YouTube and Google Calendar.")
+                }
+            }
         }
     }
 
@@ -323,36 +332,41 @@ struct SettingsView: View {
                     Text("Your connections stay as they are.")
                 }
 
-            Button {
-                isConfirmingDelete = true
-            } label: {
-                if isDeleting {
-                    ProgressView()
-                        .controlSize(.small)
-                        .tint(GardenPalette.muted)
-                } else {
-                    Text("Delete account")
-                        .font(.system(size: 16))
-                        .foregroundStyle(Color(red: 0.72, green: 0.18, blue: 0.16))
+            // The Google reviewer build's account is shared by every reviewer
+            // and is the App Store review account too; nobody may delete it
+            // from here. See `ReviewerSignIn`.
+            if !ReviewerSignIn.isActive {
+                Button {
+                    isConfirmingDelete = true
+                } label: {
+                    if isDeleting {
+                        ProgressView()
+                            .controlSize(.small)
+                            .tint(GardenPalette.muted)
+                    } else {
+                        Text("Delete account")
+                            .font(.system(size: 16))
+                            .foregroundStyle(Color(red: 0.72, green: 0.18, blue: 0.16))
+                    }
                 }
-            }
-            .disabled(isDeleting)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 14)
-            .confirmationDialog(
-                "Delete your account?",
-                isPresented: $isConfirmingDelete,
-                titleVisibility: .visible
-            ) {
-                Button("Delete everything", role: .destructive) { delete() }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Your profile, your distillation and everything connected to it are erased. This can't be undone.")
-            }
-            .alert("Couldn't delete your account", isPresented: .constant(deleteError != nil)) {
-                Button("OK") { deleteError = nil }
-            } message: {
-                Text(deleteError ?? "")
+                .disabled(isDeleting)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 14)
+                .confirmationDialog(
+                    "Delete your account?",
+                    isPresented: $isConfirmingDelete,
+                    titleVisibility: .visible
+                ) {
+                    Button("Delete everything", role: .destructive) { delete() }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("Your profile, your distillation and everything connected to it are erased. This can't be undone.")
+                }
+                .alert("Couldn't delete your account", isPresented: .constant(deleteError != nil)) {
+                    Button("OK") { deleteError = nil }
+                } message: {
+                    Text(deleteError ?? "")
+                }
             }
         }
     }

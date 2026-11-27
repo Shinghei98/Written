@@ -66,6 +66,11 @@ struct GoogleCalendarDistiller {
             // is cheaper than filtering them afterwards and kinder to the quota.
             guard !CalendarDistiller.isGenerated(calendar.summary) else { continue }
             records.append(Self.record(for: calendar))
+            // **Events are read from owned calendars only**, because the grant
+            // is `calendar.events.owned.readonly`: a shared or subscribed
+            // calendar would answer 403 and abort the whole distill. Its name
+            // (recorded above, under the list scope) is still a signal.
+            guard calendar.accessRole == "owner" else { continue }
 
             for event in try await events(in: calendar.id, token: token) {
                 guard let record = Self.record(for: event, calendar: calendar) else { continue }
@@ -280,7 +285,7 @@ struct GoogleCalendarDistiller {
             name: calendar.summary,
             creator: "",
             detail: "",
-            extra: "type=caldav;primary=\(calendar.primary == true ? 1 : 0)",
+            extra: "type=caldav;primary=\(calendar.primary == true ? 1 : 0);access_role=\(calendar.accessRole ?? "")",
             collectedAt: Date()
         )
     }

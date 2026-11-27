@@ -59,12 +59,23 @@ struct AppShell: View {
         ZStack(alignment: .bottom) {
             GardenPalette.parchment.ignoresSafeArea()
 
-            page(.explore) { DiscoveryView(viewModel: viewModel) }
+            // The Google reviewer build shares one account between reviewers,
+            // so it never shows other people's profiles or conversations.
+            // See `ReviewerSignIn`.
+            if ReviewerSignIn.isActive {
+                page(.explore) { ComingSoonView(tab: .explore, note: "Not part of this review build. Only your own connections and Memories are shown.") }
+            } else {
+                page(.explore) { DiscoveryView(viewModel: viewModel) }
+            }
             // ARCHIVED-WISH — the only screen in this app that was a
             // placeholder. `ComingSoonView` stays below, unused.
             // page(.wish) { ComingSoonView(tab: .wish, note: "A bottle you can put something in, and someone else can find.") }
-            page(.chat) {
-                ChatView(viewModel: viewModel, isVisible: tab == .chat, hidesTabBar: $isThreadOpen)
+            if ReviewerSignIn.isActive {
+                page(.chat) { ComingSoonView(tab: .chat, note: "Not part of this review build.") }
+            } else {
+                page(.chat) {
+                    ChatView(viewModel: viewModel, isVisible: tab == .chat, hidesTabBar: $isThreadOpen)
+                }
             }
             // **Before the garden, not after it.** The pull-up during onboarding
             // slides the garden off to reveal this underneath, and a ZStack

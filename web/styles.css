@@ -928,7 +928,7 @@ h3 {
   white-space: nowrap;
 }
 
-.doc-table td code { word-break: break-all; }
+.doc-table td code { word-break: normal; overflow-wrap: normal; white-space: normal; }
 
 .doc-back {
   display: inline-block;

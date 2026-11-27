@@ -450,7 +450,7 @@ struct RootView: View {
                 )
 
             case .signIn:
-                signIn
+                if ReviewerSignIn.isActive { reviewerSignIn } else { signIn }
             }
         }
         .animation(.easeInOut(duration: 0.2), value: route)
@@ -475,6 +475,41 @@ struct RootView: View {
     /// `NavigationStack` stays even with nothing to push: sign-in is still a
     /// forward step and `PhoneNumberView` goes back in here the day phone auth
     /// is bought rather than faked.
+    /// The Google reviewer build has no sign-in page: it signs in as the
+    /// shared test account by itself. See `ReviewerSignIn`.
+    private var reviewerSignIn: some View {
+        VStack(spacing: 16) {
+            if let signInError {
+                Text(signInError)
+                    .font(.system(size: 15))
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(GardenPalette.muted)
+                Button("Try again") {
+                    self.signInError = nil
+                    Task { await signInAsReviewer() }
+                }
+            } else {
+                ProgressView()
+                Text("Signing in to the review account…")
+                    .font(.system(size: 15))
+                    .foregroundStyle(GardenPalette.muted)
+            }
+        }
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(GardenPalette.parchment.ignoresSafeArea())
+        .task { await signInAsReviewer() }
+    }
+
+    private func signInAsReviewer() async {
+        do {
+            try await ReviewerSignIn.signIn()
+            route = Self.route(for: SupabaseAuth.shared.onboardingStep)
+        } catch {
+            signInError = error.localizedDescription
+        }
+    }
+
     private var signIn: some View {
         NavigationStack {
             SignInView(

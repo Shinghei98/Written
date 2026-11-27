@@ -29,5 +29,12 @@
 	<array>
 		<string>INSendMessageIntent</string>
 	</array>
+	<!-- The Google reviewer build only (`REVIEW_BUILD`, see `ReviewerSignIn`).
+	     Empty in every other build: the values are passed on the archive
+	     command line from ~/.written/env and never live in the repository. -->
+	<key>WrittenReviewerPhone</key>
+	<string>$(WRITTEN_REVIEWER_PHONE)</string>
+	<key>WrittenReviewerCode</key>
+	<string>$(WRITTEN_REVIEWER_CODE)</string>
 </dict>
 </plist>

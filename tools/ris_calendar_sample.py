@@ -69,7 +69,9 @@ def calendar_rows() -> list[dict]:
                d.user_id, d.source, d.name, d.detail, d.extra,
                d.item_id, d.data_type
           from public.distilled_records d
-         where d.source in ('apple_calendar', 'google_calendar', 'outlook_calendar')
+         -- google_calendar is excluded: Google user data never goes to RIS
+         -- (owner, 2026-11-21; see SOURCE_PROFILE in ris_build_items.py).
+         where d.source in ('apple_calendar', 'outlook_calendar')
          order by d.user_id, d.name, d.extra->>'start'
         """
     )

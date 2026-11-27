@@ -31,13 +31,18 @@ REPOSITORY = pathlib.Path(__file__).resolve().parents[1]
 #: Which source profile the contract knows for each distilled source. The
 #: request schema's enum is closed, so a source with no profile is not sent
 #: rather than being described by somebody else's rules.
+#:
+#: **Google user data never travels to RIS (owner, 2026-11-21).** `youtube`
+#: and `google_calendar` are absent on purpose: the published privacy policy
+#: names our host as the only party that receives Google user data, which is
+#: what Google's OAuth verification checked. Adding either back means the
+#: privacy page moves in the same commit. The query below selects only the
+#: keys of this map, so absence here is the whole of the exclusion.
 SOURCE_PROFILE = {
-    "youtube": "youtube",
     "apple_music": "apple_music",
     "music_library": "apple_music",
     "spotify": "spotify",
     "apple_calendar": "calendar",
-    "google_calendar": "calendar",
     "outlook_calendar": "calendar",
     "podcast": "podcast",
 }

@@ -261,11 +261,13 @@ privacy page:
   purpose is to read less: birthday and public-holiday calendars are identified
   by name and skipped before any event inside them is requested. Asking only for
   the events scope would mean opening calendars we have no business reading.
-- `calendar.events.readonly` — Reads the events in the calendars that were not
-  skipped. Title, date, location, organiser and booking link are what separate a
+- `calendar.events.owned.readonly` — Reads the events in calendars the user
+  *owns* and that were not skipped; shared and subscribed calendars are never
+  opened. Title, date, location, organiser and booking link are what separate a
   concert somebody paid for from a note to themselves, which is the signal the
   profile is built from. `calendar.readonly` would cover both of these in one
-  grant and is deliberately not requested.
+  grant and is deliberately not requested, and so is `calendar.events.readonly`,
+  which would open calendars other people own.
 - **Only offered where it adds something.** Google Calendar is presented
   alongside Apple Calendar rather than instead of it, and events from both are
   reconciled into one diary before anything is shown, so nothing is counted
