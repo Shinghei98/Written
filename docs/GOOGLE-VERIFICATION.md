@@ -171,5 +171,6 @@ by the shipped app.
    Categorization amendment in the same form unless the ontology stage is
    ready to use it.
 3. ~~Release build~~ — **done 2026-11-26:** `Modality.swift` returns
-   `"youtube"` and `"google_calendar"` in every build; build 60 (1.0.1)
-   archived with both, reviewer sign-in absent. Upload through Organizer.
+   `"youtube"` and `"google_calendar"` in every build. **Build 61** (1.0.1) is the one to
+   ship: build 60 was uploaded carrying the uncommitted logo edit and must be
+   expired in App Store Connect, never submitted.
