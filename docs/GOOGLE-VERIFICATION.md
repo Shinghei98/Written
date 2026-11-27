@@ -165,7 +165,17 @@ by the shipped app.
 1. Re-run Section 3's step 3 on a Release build to confirm no "unverified app"
    screen.
 2. **YouTube API quota / compliance audit** — the "YouTube API Services —
-   Audit and Quota Extension Form". Be ready for: III.E.4 (derived data — we
+   Audit and Quota Extension Form". **Deferred (owner, 2026-11-26)**: the form
+   is required only to request more than the default 10,000 units/day or when
+   YouTube asks for a re-audit. One distillation costs ~15–40 units (worst case
+   ~200: 10 pages each of subscriptions, their channels and likes, plus 15
+   playlists × 10 pages), once per connection, never polled — so the default
+   covers roughly 50–250+ new connections a day. **File when daily YouTube
+   usage passes about half the quota** (Cloud console → APIs & Services →
+   YouTube Data API v3 → Quotas). It also needs the legal name and address,
+   organisation type and monetisation, an architecture diagram, user-flow
+   diagrams and evidence screenshots; the attestations are the owner's to
+   tick. Be ready for: III.E.4 (derived data — we
    read YouTube's labels, never classify), III.E.3.b (never shown to others),
    30-day retention, 7-day in-app revocation. Do **not** apply for the Content
    Categorization amendment in the same form unless the ontology stage is

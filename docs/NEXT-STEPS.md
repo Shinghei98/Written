@@ -461,8 +461,9 @@ Ordered by what hurts soonest.
   `calendar.events.owned.readonly`; `Modality.swift` now returns both sources in
   every build and the `ARCHIVED-YOUTUBE` / `ARCHIVED-GOOGLE-CALENDAR` markers and
   the `VERIFICATION-VIDEO` `#if` blocks are gone. Build 61 is the first archive
-  to ship them (build 60, uploaded with the uncommitted logo, is to be expired). **Still owed before YouTube reaches real users at scale:** the
-  YouTube API audit / quota extension (`docs/GOOGLE-VERIFICATION.md` §5).
+  to ship them (build 60, uploaded with the uncommitted logo, is to be expired). **YouTube API audit / quota extension deferred**
+  (owner, 2026-11-26): file it when daily YouTube usage passes about half the
+  default 10,000 units; `docs/GOOGLE-VERIFICATION.md` §5 has the arithmetic.
 
 ### Advanced since the list was written
 
