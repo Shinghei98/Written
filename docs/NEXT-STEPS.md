@@ -456,13 +456,13 @@ Ordered by what hurts soonest.
   per *user*, keyed on the revision and the three analysis ids, not one per
   tap.** Until then the main surface is empty for everyone.
 
-- **Live drift: the app offers two archived sources.** Verified 2026-08-24 and
-  still true: `Modality.swift:147` returns `youtube` and `:198` returns
-  `google_calendar`, directly beneath `ARCHIVED-YOUTUBE` and
-  `ARCHIVED-GOOGLE-CALENDAR` markers saying both were removed for the App Store
-  build. Anything shipped from this tree offers a reviewer both, and both 403 for
-  accounts off the Testing allowlist. **Close it deliberately, in one direction
-  or the other, before any upload.**
+- **~~Live drift: the app offers two archived sources~~ — closed 2026-11-26,
+  in the "ship them" direction.** Google verified `youtube.readonly` and
+  `calendar.events.owned.readonly`; `Modality.swift` now returns both sources in
+  every build and the `ARCHIVED-YOUTUBE` / `ARCHIVED-GOOGLE-CALENDAR` markers and
+  the `VERIFICATION-VIDEO` `#if` blocks are gone. Build 60 is the first archive
+  carrying them. **Still owed before YouTube reaches real users at scale:** the
+  YouTube API audit / quota extension (`docs/GOOGLE-VERIFICATION.md` §5).
 
 ### Advanced since the list was written
 

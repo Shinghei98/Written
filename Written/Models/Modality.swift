@@ -133,47 +133,32 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         // Archived again for the App Store submission (2026-11-05): development
         // mode caps Spotify at five users, so a reviewer cannot connect it.
         case .music: return ["apple_music" /* , "spotify" */]
-        // ARCHIVED-YOUTUBE — `"youtube"` removed for the App Store build.
-        //
-        // **Lift it again to record Google's OAuth verification video**, which
-        // has to show the consent screen and the data being used, and put it
-        // straight back: the consent screen is in Testing, so anybody not on
-        // the 100-account allowlist gets a 403 after a *successful* login,
-        // which reads as the app being broken rather than as a source being
-        // unavailable.
+        // **YouTube is back in every build (2026-11-26)**: Google verified the
+        // OAuth consent screen for `youtube.readonly` and
+        // `calendar.events.owned.readonly`, so the 100-account Testing
+        // allowlist — the reason it was archived, since an off-list reviewer
+        // got a 403 after a *successful* login — no longer applies. See
+        // `docs/GOOGLE-VERIFICATION.md`. Changing the scopes or the consent
+        // screen needs a new verification request.
         //
         // Apple Podcasts is the **second source not in `written_api.xlsx`**,
         // after Apple Calendar — a podcast is hours of attention given to one
         // show over weeks, which is a stronger claim about a person than a
         // follow costs.
-        case .media: return ["apple_podcasts" /* , "youtube" */]
+        case .media: return ["apple_podcasts", "youtube"]
         // Not in `written_api.xlsx` — the first source that isn't. A calendar
         // is where a bought ticket lands by itself: Eventbrite, Ticketmaster
         // and Dice all write the booking straight in, so an event someone paid
         // to attend arrives without them doing anything. See `CalendarDistiller`.
-        // ARCHIVED-GOOGLE-CALENDAR — `"google_calendar"` removed for the App
-        // Store build, for exactly the reason YouTube is: the consent screen is
-        // in Testing, which allowlists 100 users, so a reviewer's Google account
-        // is not on it and a *successful* login is followed by a 403. That is
-        // worse than an absent row — it reads as the app being broken rather
-        // than as a source being unavailable.
+        // **Google Calendar is back in every build (2026-11-26)**, verified with
+        // YouTube — see `.media` above. It was archived for the same reason.
         //
-        // **Nothing has to be swept behind it**, unlike Spotify: nobody has ever
-        // connected this source, so there are no rows in Postgres owed to
-        // anyone. And `disconnectAll()` still calls `googleCalendarOAuth.revoke()`,
-        // which stays correct whether or not anybody can reach the source —
-        // a grant that cannot be made is one the revocation simply never finds.
-        //
-        // `GoogleCalendarDistiller`, `OAuthProvider.googleCalendar`,
-        // `AppConfig.googleCalendarScope` and the `google_calendar` case in
-        // `GrowProfileView` all stay compiled and correct. Back in one line the
-        // day verification lands.
-        //
-        // **Apple Calendar first, and Google Calendar sat behind it.** A Google
-        // account added in iOS Settings already delivers its events through
-        // EventKit, so for most people the second row would collect the same
-        // dinner twice. It was here for the people whose calendar the device
-        // cannot see at all.
+        // **Apple Calendar first, Google Calendar beside it.** A Google account
+        // added in iOS Settings already delivers its events through EventKit,
+        // so someone with both connected collects each event twice; that is
+        // deduped where it is shown (`ListeningHighlights.personalEvents`, by
+        // title and start) and the row is offered either way — see
+        // `SourceAvailability`.
         // **Outlook last, and its whole audience is the person EventKit
         // cannot reach.** That is narrower than it looks and was measured
         // rather than assumed: an Outlook.com or Microsoft 365 account added
@@ -197,7 +182,7 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         // returns**, for anyone who has both. Deduped where it is shown, by
         // title and start, in `ListeningHighlights.personalEvents`; not deduped
         // in the vault, which is the known gap Google Calendar already has.
-        case .plans: return ["apple_calendar" /* , "google_calendar" */, "outlook_calendar"]
+        case .plans: return ["apple_calendar", "google_calendar", "outlook_calendar"]
         case .lifestyle: return ["health"]
         }
     }
