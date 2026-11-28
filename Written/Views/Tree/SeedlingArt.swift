@@ -27,6 +27,14 @@ enum SeedlingStage: Int, CaseIterable {
     /// Four connected — every modality. Taller again, and a fourth shoot on the
     /// right above the bough, so the sides keep alternating up the stem.
     case canopy = 4
+    /// Five or six connected — games and pets: the **sapling**, the final stage.
+    /// The designer's own vector artwork, drawn as-is by `SaplingArt` rather
+    /// than grown from these shapes, so it is exactly what was drawn: still
+    /// carrying its cotyledons, a young leader rising between them (games' pair
+    /// at the top) and a new cluster on the right (pets), up a taller S-curved
+    /// stem. Nothing in this file has to look like it — `PlantIllustration`
+    /// holds this drawing at the canopy while the art is shown.
+    case sapling = 5
 
     /// How far along the stem's extension this stage sits. The geometry is
     /// driven by this number rather than by the case, so the plant can be
@@ -57,7 +65,7 @@ enum SeedlingArt {
     /// too short. Raising it does both at once — the fork lifts, and because
     /// shoots are anchored to a height rather than a share of the stem, they all
     /// drop away from it as the stem lengthens past them.
-    static let forkHeights: [CGFloat] = [0.433, 0.380, 0.335, 0.235, 0.155]
+    static let forkHeights: [CGFloat] = [0.433, 0.380, 0.335, 0.235, 0.155, 0.155]
 
     /// The fork partway through that climb. Everything above it — petioles,
     /// blades, every shoot's attachment point — is placed off this, so they all
@@ -124,6 +132,63 @@ enum SeedlingArt {
         return 0.500 + (0.528 - 0.500) * canopy
     }
 
+    // MARK: The canopy's sprout
+
+    /// **A small sprout between the two big leaves at stage 4** (owner,
+    /// 2026-11-27): the next growth, rising from the fork with a pair of tiny
+    /// leaves at its tip — what becomes the sapling's leader, and where games
+    /// and pets will branch from. Grows in over the climb from stage 3 to 4.
+    static func sproutGrowth(extended: CGFloat) -> CGFloat {
+        min(max(extended - 3, 0), 1)
+    }
+
+    /// How far the sprout rises above the fork, in canvas heights.
+    /// Matched to the newest shoot's bud (owner, 2026-11-27: "this small") —
+    /// R2's stalk reaches about 0.08 of the canvas.
+    static let sproutRise: CGFloat = 0.07
+
+    /// The sprout's tip, where its two leaves hang.
+    static func sproutTip(extended: CGFloat) -> CGPoint {
+        let fork = junction(extended: extended)
+        let grown = sproutGrowth(extended: extended)
+        return CGPoint(x: fork.x - 0.004 * grown, y: fork.y - sproutRise * grown)
+    }
+
+    /// The tip as drawn once grown, wherever the fork is — what the stalk is
+    /// aimed at while it grows, so it extends toward its final length rather
+    /// than toward a tip that is itself still rising.
+    static func sproutFullTip(extended: CGFloat) -> CGPoint {
+        let fork = junction(extended: extended)
+        return CGPoint(x: fork.x - 0.004, y: fork.y - sproutRise)
+    }
+
+    /// The sprout's leaves as a share of a cotyledon.
+    /// The bud's own leaflet scale (R2's pair, 0.115), so the two smallest
+    /// growths on the plant are the same size.
+    static let sproutLeafScale: CGFloat = 0.115
+
+    /// Where games' and pets' badges sit at stage 4: games above the sprout's
+    /// tip, pets to the right of the newest shoot's bud. Canvas fractions, read off the tip so they rise
+    /// with it.
+    static func sproutBadgeAnchor(for modality: Modality, extended: CGFloat) -> CGPoint? {
+        let tip = sproutTip(extended: extended)
+        switch modality {
+        case .games: return CGPoint(x: tip.x, y: tip.y - sproutGamesLift)
+        case .pets:
+            // Beside the newest shoot's bud — the tiny pair right of the stem
+            // (owner, 2026-11-27) — read off its rachis tip so it rides with it.
+            guard let bud = shoots(by: extended).first(where: { $0.id == 3 }) else { return nil }
+            let end = rachis(of: bud, extended: extended).tip
+            return CGPoint(x: end.x + sproutPetsReach, y: end.y - sproutPetsLift)
+        default: return nil
+        }
+    }
+    // Clear of the sprout's leaves and of each other; pets above the right
+    // cotyledon, which fills the space level with the tip.
+    static let sproutGamesLift: CGFloat = 0.195
+    static let sproutPetsReach: CGFloat = 0.145
+    static let sproutPetsLift: CGFloat = 0.03
+
     // MARK: Leaf attachment
     //
     // Stem, petiole and midrib are one vessel drawn by three different types —
@@ -144,13 +209,88 @@ enum SeedlingArt {
     /// what read as two strokes butted together.
     static let stalkOffset = CGSize(width: 0.032, height: 0.055)
 
+    /// **The canopy's petioles run longer and further out** (owner,
+    /// 2026-11-27): the two big leaves swing wider left and right, leaving room
+    /// between them for the sprout. Eased in over the climb from stage 3, so the
+    /// earlier stages keep `stalkOffset` exactly.
+    static let canopyStalkOffset = CGSize(width: 0.072, height: 0.068)
+
+    static func stalkOffset(extended: CGFloat) -> CGSize {
+        let canopy = min(max(extended - 3, 0), 1)
+        return CGSize(width: stalkOffset.width + (canopyStalkOffset.width - stalkOffset.width) * canopy,
+                      height: stalkOffset.height + (canopyStalkOffset.height - stalkOffset.height) * canopy)
+    }
+
+    // MARK: Growing toward the sapling
+    //
+    // **The sapling itself is the designer's artwork and is never redrawn**
+    // (owner, 2026-11-27). Between stage 4 and 5 the canopy is carried onto the
+    // artwork by `SaplingWarp`: every point of the stem, petioles and stalks,
+    // and every leaf's base and tip, moves continuously to where the drawing
+    // has it, and the stem's ink lightens toward the drawing's shading. Only
+    // then does `PlantIllustration` fade the drawing in, over shapes that
+    // already coincide. Above stage 4 the plant's own geometry is frozen at
+    // the canopy — every function here answers the same at 5 as at 4 — so the
+    // warp is the only thing that moves it.
+
+    /// 0 at the canopy, 1 at the sapling.
+    static func saplingMorph(extended: CGFloat) -> CGFloat {
+        min(max(extended - 4, 0), 1)
+    }
+
+    /// A canvas point carried toward the artwork by the climb's progress.
+    static func warped(_ point: CGPoint, extended: CGFloat) -> CGPoint {
+        let toward = saplingMorph(extended: extended)
+        guard toward > 0 else { return point }
+        let target = SaplingWarp.shared.map(point)
+        return CGPoint(x: point.x + (target.x - point.x) * toward,
+                       y: point.y + (target.y - point.y) * toward)
+    }
+
+    /// The far tip of a blade hung at `base` with this box and tilt — the same
+    /// arithmetic as `cotyledonTip` and `leafletTip`, for blades that have no
+    /// function of their own (the sprout's pair).
+    static func bladeTip(base: CGPoint, box: CGSize, tilt: Double, mirrored: Bool) -> CGPoint {
+        let side: CGFloat = mirrored ? 1 : -1
+        let reach = CGPoint(x: 0.50 * box.width * side, y: -0.94 * box.height)
+        let tall = 1 / aspectRatio
+        let angle = Angle(degrees: tilt).radians
+        let x = reach.x, y = reach.y * tall
+        return CGPoint(x: base.x + x * CGFloat(cos(angle)) - y * CGFloat(sin(angle)),
+                       y: base.y + (x * CGFloat(sin(angle)) + y * CGFloat(cos(angle))) / tall)
+    }
+
+    /// A blade's anchor, box and tilt carried toward the artwork: its base and
+    /// tip are warped, and the blade is scaled and turned so it spans them.
+    static func warpedBlade(base: CGPoint, tip: CGPoint, box: CGSize, tilt: Double,
+                            extended: CGFloat) -> (anchor: CGPoint, box: CGSize, tilt: Double) {
+        guard saplingMorph(extended: extended) > 0 else { return (base, box, tilt) }
+        let b = warped(base, extended: extended), t = warped(tip, extended: extended)
+        // Square units, or the turn is sheared by the canvas's aspect.
+        let v0 = CGPoint(x: (tip.x - base.x) * aspectRatio, y: tip.y - base.y)
+        let v1 = CGPoint(x: (t.x - b.x) * aspectRatio, y: t.y - b.y)
+        let l0 = hypot(v0.x, v0.y), l1 = hypot(v1.x, v1.y)
+        guard l0 > 1e-6 else { return (b, box, tilt) }
+        var turn = (atan2(v1.y, v1.x) - atan2(v0.y, v0.x)) * 180 / .pi
+        if turn > 180 { turn -= 360 } else if turn < -180 { turn += 360 }
+        let scale = l1 / l0
+        return (b, CGSize(width: box.width * scale, height: box.height * scale), tilt + Double(turn))
+    }
+
+    /// Leaves of the canopy with no counterpart in the artwork: they fade on
+    /// the climb, and the drawing's own leaves fade in at its end.
+    static func fadesOnClimb(shoot: Int, leaflet: Int) -> Bool {
+        shoot == 3 && leaflet == 1
+    }
+
     /// Where a blade attaches. Shared by the three types that need it — the
     /// shape that runs the petiole to it, the view that hangs the blade off it,
     /// and the tip calculation — rather than each rebuilding it from the fork.
     static func stalkPoint(mirrored: Bool, extended: CGFloat) -> CGPoint {
         let side: CGFloat = mirrored ? 1 : -1
         let fork = junction(extended: extended)
-        return CGPoint(x: fork.x + stalkOffset.width * side, y: fork.y - stalkOffset.height)
+        let offset = stalkOffset(extended: extended)
+        return CGPoint(x: fork.x + offset.width * side, y: fork.y - offset.height)
     }
 
     /// Turns a vector given in canvas fractions. Rotated in square units: the
@@ -732,13 +872,13 @@ enum SeedlingArt {
             // That factor is what halves the terminal leaf's distance from the
             // pair below it: the leaf sits at the tip, so bringing it closer to
             // the branch point means bringing the tip in.
-            reach: CGSize(width: -0.0844, height: 0.1111),
+            // **Longer and drooping at the canopy** (owner, 2026-11-27): the
+            // main petiole runs further out, flatter, and sags below its chord
+            // — positive bow, the sign that hangs an up-left branch down — so
+            // the cluster hangs off the stem rather than standing up beside it.
+            reach: CGSize(width: -0.128, height: 0.088),
             turn: 0,
-            // Arced the other way from the first attempt. Positive bow pushes
-            // left of the direction of travel, which for a branch running
-            // up-left put the sag below the chord; the reference arches the
-            // opposite way, so the sign flips.
-            bow: -0.20,
+            bow: 0.24,
             leaflets: [
                 // The furthest leaf, half again as large: 0.290 to 0.435.
                 Leaflet(mirrored: false, axis: -46, scale: 0.435, along: 1, stalkRun: .zero),
@@ -814,6 +954,7 @@ enum SeedlingArt {
         return set.filter { CGFloat($0.stage.rawValue) <= extended + 0.001 }
     }
 
+
     /// Degrees to turn a leaflet's blade box by, including the turn on the
     /// shoot that carries it.
     static func leafletTilt(_ leaflet: Leaflet, of shoot: Shoot, extended: CGFloat = 0) -> Double {
@@ -849,7 +990,8 @@ enum SeedlingArt {
     /// the reference's range while the newest sits at the bottom — the spread
     /// the drawing actually has.
     static func shootGrowth(_ shoot: Shoot, extended: CGFloat) -> CGFloat {
-        let stagesOn = min(max(extended - CGFloat(shoot.stage.rawValue), 0), 1)
+        // Frozen at the canopy: above it the plant moves only by `SaplingWarp`.
+        let stagesOn = min(max(min(extended, 4) - CGFloat(shoot.stage.rawValue), 0), 1)
         // Applied only over the last stage, so every earlier one is left exactly
         // as it was drawn. Raising the cap to three stages did the same job and
         // changed stages 2 and 3 on the way past, which is not a trade worth
@@ -1396,7 +1538,8 @@ struct VectorStemShape: Shape {
             y: rect.minY + h * junction.y
         )
 
-        let baseHalf = w * 0.0082
+        // Thickening toward the artwork's stem on the climb; 0.0082 at rest.
+        let baseHalf = w * 0.0082 * (1 + 0.30 * SeedlingArt.saplingMorph(extended: extended))
         // The canopy's stem barely tapers, because the reference's barely does:
         // measured across its own span it runs 0.0157 of the canvas at the foot
         // and 0.0140 at the fork, a ratio of 1.12 — a stroke of near-constant
@@ -1408,15 +1551,26 @@ struct VectorStemShape: Shape {
         // geometry being altered to fix one drawing — the exact trap `CLAUDE.md`
         // warns about, and it went unnoticed until the stages were diffed
         // against a build from before any of this.
+        // And on the climb to the sapling, toward the drawing's stem, which
+        // narrows to about half its foot by the fork.
         let taper = 0.40 - 0.28 * min(max(extended - 3, 0), 1)
+            + 0.33 * Double(SeedlingArt.saplingMorph(extended: extended))
         let headHalf = baseHalf * (1 - taper * progress)
 
         // Built along the shared centreline rather than as its own curve: the
         // stem's shape changes with the stage, and a tube drawn to a private
         // quadratic would part company with the shoots hanging off it.
+        // Every point drawn goes through the climb's warp (`SaplingWarp`),
+        // identity below stage 4's end.
+        func warp(_ p: CGPoint) -> CGPoint {
+            guard SeedlingArt.saplingMorph(extended: extended) > 0 else { return p }
+            let f = CGPoint(x: (p.x - rect.minX) / w, y: (p.y - rect.minY) / h)
+            let g = SeedlingArt.warped(f, extended: extended)
+            return CGPoint(x: rect.minX + w * g.x, y: rect.minY + h * g.y)
+        }
         let spine = stride(from: 0.0, through: 1.0, by: 1.0 / 24).map { step -> CGPoint in
             let point = SeedlingArt.stemPoint(at: CGFloat(step) * CGFloat(progress), extended: extended)
-            return CGPoint(x: rect.minX + w * point.x, y: rect.minY + h * point.y)
+            return warp(CGPoint(x: rect.minX + w * point.x, y: rect.minY + h * point.y))
         }
         path.addPath(InkStroke.sliver(along: spine, startHalf: baseHalf, endHalf: headHalf))
 
@@ -1454,7 +1608,7 @@ struct VectorStemShape: Shape {
                 let control = CGPoint(x: tip.x - axis.x * reach, y: tip.y - axis.y * reach)
 
                 path.addPath(InkStroke.sliver(
-                    along: InkStroke.quadPoints(from: root, control: control, to: tip, steps: 12),
+                    along: InkStroke.quadPoints(from: root, control: control, to: tip, steps: 12).map(warp),
                     startHalf: headHalf,
                     endHalf: SeedlingArt.midribBaseHalf(mirrored: mirrored, canvasWidth: w)
                 ))
@@ -1471,7 +1625,7 @@ struct VectorStemShape: Shape {
             func points(_ stalk: SeedlingArt.Stalk, grown: Double) -> [CGPoint] {
                 stride(from: 0.0, through: 1.0, by: 1.0 / 12).map { t in
                     let point = SeedlingArt.point(at: CGFloat(t) * CGFloat(grown), on: stalk)
-                    return CGPoint(x: rect.minX + w * point.x, y: rect.minY + h * point.y)
+                    return warp(CGPoint(x: rect.minX + w * point.x, y: rect.minY + h * point.y))
                 }
             }
             func midribHalf(_ leaflet: SeedlingArt.Leaflet, _ shoot: SeedlingArt.Shoot) -> CGFloat {
@@ -1561,7 +1715,8 @@ struct StemHighlightShape: Shape {
 
         var first = true
         for step in stride(from: 0.12, through: 0.94, by: 0.041) {
-            let centre = SeedlingArt.stemPoint(at: CGFloat(step) * CGFloat(progress), extended: extended)
+            let centre = SeedlingArt.warped(
+                SeedlingArt.stemPoint(at: CGFloat(step) * CGFloat(progress), extended: extended), extended: extended)
             let point = CGPoint(x: rect.minX + w * centre.x + inset, y: rect.minY + h * centre.y)
             if first { path.move(to: point); first = false } else { path.addLine(to: point) }
         }

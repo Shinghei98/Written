@@ -24,6 +24,12 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
     case media
     case lifestyle
     case plans
+    /// Games (Apple Games, Steam later) and pets (PetSmart, Chewy later). After
+    /// the four so no existing raw value moves. **Not offered yet** — no
+    /// integration exists — so they reach nobody's plant except through the
+    /// `-stage 5` preview, which is how the sapling and its two badges are seen.
+    case games
+    case pets
 
     var id: Int { rawValue }
 
@@ -39,7 +45,7 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
     /// move the branches — and the plant is supposed to look exactly as it did.
     /// Reordering the *sequence* changes which badge stands for what; reordering
     /// the *cases* would change the drawing.
-    static let allCases: [Modality] = [.plans, .media, .music, .lifestyle]
+    static let allCases: [Modality] = [.plans, .media, .music, .lifestyle, .games, .pets]
 
     /// The modalities actually put in front of somebody, in order.
     ///
@@ -76,7 +82,14 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
     /// its tip and no app behind it — so hiding one takes the badge and leaves
     /// the stem, which reads as the drawing breaking rather than as growth
     /// being withheld.
-    var isOffered: Bool { true }
+    var isOffered: Bool {
+        // Games and pets exist for the drawing — the sapling and its badges —
+        // and are asked for by nobody until their integrations do.
+        switch self {
+        case .games, .pets: return false
+        default: return true
+        }
+    }
 
     /// `DistilledRecord.source` values that feed this branch. Empty means the
     /// modality is declared for the shape of the tree but has no distiller yet.
@@ -183,7 +196,27 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         // title and start, in `ListeningHighlights.personalEvents`; not deduped
         // in the vault, which is the known gap Google Calendar already has.
         case .plans: return ["apple_calendar", "google_calendar", "outlook_calendar"]
-        case .lifestyle: return ["health"]
+        // Apple Photos beside Health (owner, 2026-11-28): read on the phone,
+        // summaries only — see `PhotosDistiller`.
+        case .lifestyle: return ["health", "photos"]
+        // Steam first (owner, 2026-11-28): iOS cannot list installed apps,
+        // so "Apple Games" has nothing to read; Steam's Web API has the whole
+        // library. Pets has no integration yet: PetSmart / Chewy.
+        case .games: return ["steam"]
+        case .pets: return []
+        }
+    }
+
+    /// The apps a branch with no integration yet is waiting for, by name, so
+    /// its card can open onto "coming soon" rather than onto a sheet that says
+    /// nothing can be connected — which is true of the device and false of the
+    /// plan. Names, not source codes: none of these is a source until it ships.
+    var plannedApps: [String] {
+        switch self {
+        // Steam is live; nothing else for games is planned yet.
+        case .games: return []
+        case .pets: return ["PetSmart", "Chewy"]
+        default: return []
         }
     }
 
@@ -196,6 +229,8 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         // would touch every switch over `Modality` and every persisted raw value
         // for a word nobody sees — `label` is the only thing a user reads.
         case .plans: return "Events"
+        case .games: return "Games"
+        case .pets: return "Pets"
         }
     }
 
@@ -205,6 +240,8 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         case .media: return "play.rectangle"
         case .lifestyle: return "heart"
         case .plans: return "calendar"
+        case .games: return "gamecontroller"
+        case .pets: return "pawprint"
         }
     }
 
@@ -254,6 +291,8 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         case "apple_calendar": return "Apple Calendar"
         case "google_calendar": return "Google Calendar"
         case "outlook_calendar": return "Outlook Calendar"
+        case "steam": return "Steam"
+        case "photos": return "Apple Photos"
         default: return source
         }
     }
@@ -269,6 +308,8 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         case "apple_calendar": return "calendar"
         case "google_calendar": return "calendar.badge.clock"
         case "outlook_calendar": return "calendar.badge.plus"
+        case "steam": return "gamecontroller.fill"
+        case "photos": return "photo.on.rectangle"
         default: return "app"
         }
     }

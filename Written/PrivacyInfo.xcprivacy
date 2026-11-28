@@ -172,7 +172,17 @@
 		     each was last played; YouTube subscriptions, liked videos and the
 		     categories and topics YouTube assigns them; podcast shows and the
 		     downloaded episodes of each, including how far through one somebody
-		     got.
+		     got; and from Steam, the profile and every owned game with its
+		     playtime, last-played date and the details Steam returns, plus the
+		     recently played list — fetched by our `steam` edge function, since
+		     Steam's terms keep the API key server-side, and stored with the
+		     rest. Steam is not in the raw archive below.
+
+		     And from Apple Photos, **results, not photographs**: what each
+		     photo shows, whether it was captured, saved or screenshotted, the
+		     general areas photos were taken in (never exact coordinates),
+		     cat and dog counts, album names with their sizes, and library
+		     totals. Photos is not in the raw archive.
 
 		     Two things worth naming rather than leaving implied. The music comes
 		     from *two* places — the Apple Music account and the device's own
@@ -308,6 +318,12 @@
 		     may therefore see — that is the product. And photographs and videos
 		     sent in a conversation, in `chat-media`, which only the two people
 		     in it can reach.
+
+		     **And a third, transient one (owner, 2026-11-28):** photos from
+		     Apple Photos may be sent to our own servers for in-house computer
+		     vision and are deleted the moment analysis finishes — collected,
+		     for this manifest's purposes, though never stored. Only the
+		     results are kept (see the usage-data entry above).
 
 		     **A dating app not declaring photographs is the omission a reviewer
 		     finds first**, and this one had gone unnoticed since `0015` because

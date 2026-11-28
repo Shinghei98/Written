@@ -20,9 +20,14 @@ struct TreeView: View {
                     // survive the change so it can grow into it. Give it an
                     // `.id(stage)` and SwiftUI tears the plant down and builds a
                     // new one, which is the jump this is meant to avoid.
-                    SeedlingView(stage: stage)
-                        .frame(width: side)
-                        .position(x: rect.midX, y: rect.maxY - side / SeedlingView.aspectRatio / 2)
+                    // Width *and* height: given only a width, the aspect-fit
+                    // drawing is capped by the container's height — so once
+                    // `scale(in:)` grew past the square, the plant stopped
+                    // growing while everything pinned to it kept moving.
+                    PlantIllustration(stage: stage)
+                        .frame(width: side, height: side / SeedlingView.aspectRatio)
+                        .position(x: rect.midX, y: rect.maxY - side / SeedlingView.aspectRatio / 2
+                                  + side / SeedlingView.aspectRatio * TreeGeometry.plantDrop)
                 }
 
                 ForEach(skeleton.isSeedling ? [] : skeleton.branches) { branch in

@@ -416,6 +416,12 @@ enum AppConfig {
 
     /// Maximum pages fetched per paginated endpoint (50 items/page for YouTube,
     /// 100 items/page for most Apple Music endpoints).
+    /// How many of the most recent photos Apple Photos looks at, on the phone,
+    /// per distillation (`PhotosDistiller`). A sample, not the library:
+    /// classifying tens of thousands of images would hold the phone for
+    /// minutes, and the newest photos are the life being lived now.
+    static let maxPhotosAnalyzed = 1500
+
     static let maxPagesPerEndpoint = 10
 
     /// Maximum playlists whose individual tracks are expanded.

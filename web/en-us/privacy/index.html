@@ -29,7 +29,7 @@
     <div class="doc-head">
       <p class="eyebrow">Written</p>
       <h1>Privacy Policy</h1>
-      <p class="doc-dates">Effective 5 August 2026 · Last updated 5 November 2026</p>
+      <p class="doc-dates">Effective 5 August 2026 · Last updated 28 November 2026</p>
     </div>
 
     <div class="doc-body">
@@ -150,6 +150,33 @@
           listed fields only. Calendars of birthdays and public holidays are
           left out. Read through Microsoft Graph with the
           <code>Calendars.Read</code> permission, which is read-only.</li>
+        <li><strong>Steam</strong> — your Steam profile (display name, profile
+          link and picture, Steam level, account age and country if you have set
+          one) and every game in your library, with the hours you have played it
+          in total and in the last two weeks, when you last played it, and the
+          details Steam returns with it; and your recently played games. You
+          sign in on Steam's own page — Written never sees your Steam password —
+          and Steam only shares a library whose game details you have made
+          public. It is read once, when you connect, and stored with the rest of
+          your account by Supabase in the United States.</li>
+        <li><strong>Apple Photos</strong> — your most recent photos (up to
+          1,500). For each photo Written works out three things: <strong>what kind
+          of photo it is</strong> — taken with your camera, saved from somewhere
+          else, or a screenshot; <strong>where it was taken</strong>, if it
+          carries a location; and <strong>what it shows</strong>, such as a
+          beach, a trail, a meal, a concert or a pet. To do that, a photo may be
+          sent to Written's own servers in the United States, where our own
+          computer vision analyses it, and <strong>the photo is deleted as soon as
+          that analysis is finished</strong>: it is never stored, never added to
+          your profile, never shown to anyone and never given to anyone else. What
+          is kept is the result — for example “hiking: 40 photos”, how many
+          photos show a cat or a dog, how many were taken with your camera
+          against how many were saved or screenshotted, the general areas your
+          photos were taken in rather than exact spots, the names of the albums
+          you made and how many items each holds, and totals such as how many
+          photos, videos, selfies and favourites you have. Written does not use
+          your photos to recognise or identify people, and does not create face
+          templates or any other biometric identifier from them.</li>
         <li><strong>Apple Health</strong> — workouts, exercise minutes, active
           energy, steps, walking and running distance, and your date of birth
           and biological sex.</li>
@@ -454,6 +481,20 @@
                 Microsoft Graph.</td>
             </tr>
             <tr>
+              <td>Written's own analysis servers</td>
+              <td>Only if you connect Apple Photos: photos, briefly, so our own
+                computer vision can analyse them. Each is deleted as soon as it
+                has been analysed. No other company analyses your photos.
+                United States.</td>
+            </tr>
+            <tr>
+              <td>Valve (Steam)</td>
+              <td>Only if you connect Steam. You sign in on Steam's own page,
+                and our server then asks Steam for that account's profile and
+                game library. Written is not affiliated with or endorsed by
+                Valve.</td>
+            </tr>
+            <tr>
               <td>Twilio</td>
               <td>Only if you sign in by phone: your number, to send one
                 verification code. Arranged through Supabase.</td>
@@ -514,6 +555,13 @@
                 whichever comes first. The YouTube part of it is deleted after 30
                 days along with everything else from YouTube. Nothing from Apple
                 Health or your location is kept this way at all.</td>
+            </tr>
+            <tr>
+              <td>Photos sent for analysis from Apple Photos</td>
+              <td>Deleted immediately after they are analysed. Never stored,
+                backed up or kept in any copy; only the results described above
+                are kept, until you disconnect Apple Photos or delete your
+                account.</td>
             </tr>
             <tr>
               <td>Your biological sex, as reported by Apple Health</td>

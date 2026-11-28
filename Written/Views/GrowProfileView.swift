@@ -95,6 +95,42 @@ struct GrowProfileView: View {
     /// The same per shoot, keyed by its id: each waits for its own last leaflet
     /// to finish opening.
     @State private var hasShootBadgeArrived: [Int: Bool] = [:]
+    /// Games' and pets' badges at the canopy, which hang off its top sprout and
+    /// so wait for it to open, as every shoot's badge waits for its shoot.
+    @State private var hasSproutBadgesArrived = false
+    /// The badges' blend toward the sapling artwork's pins: from `from` to
+    /// `to`, starting at `start`, over the plant's climb. See `saplingBadge`.
+    @State private var saplingBlendFrom: Double = 0
+    @State private var saplingBlendTo: Double = 0
+    @State private var saplingBlendStart: Date = .distantPast
+
+    private func saplingBlend(at date: Date) -> CGFloat {
+        let t = min(max(date.timeIntervalSince(saplingBlendStart) / Self.saplingBlendDuration, 0), 1)
+        let eased = t * t * (3 - 2 * t)
+        return CGFloat(saplingBlendFrom + (saplingBlendTo - saplingBlendFrom) * eased)
+    }
+
+    /// The growth value the badges are placed at: `leafLift`, except on the
+    /// climb to and from the sapling, where it comes off the same clock as the
+    /// blend — so every part of every badge is at one point each frame.
+    private func badgeLift(at date: Date) -> CGFloat {
+        guard saplingBlendFrom > 0 || saplingBlendTo > 0 else { return leafLift }
+        return 4 + saplingBlend(at: date)
+    }
+
+    /// The plant's climb to the sapling (`SeedlingView.saplingClimbDuration`).
+    private static let saplingBlendDuration: Double = SeedlingView.saplingClimbDuration
+
+    /// Aim the blend at the stage; animated when the plant grows in place and
+    /// the clock is running, immediate otherwise.
+    private func aimSaplingBlend(at stage: SeedlingStage?, animated: Bool) {
+        let target: Double = stage == .sapling ? 1 : 0
+        let now = Date()
+        let current = Double(saplingBlend(at: now))
+        saplingBlendFrom = animated && isBadgeFloating ? current : target
+        saplingBlendTo = target
+        saplingBlendStart = now
+    }
 
     /// The source being distilled, captured when the work starts. Read from
     /// `nextModality` as it goes it would change to the *following* source the
@@ -170,7 +206,31 @@ struct GrowProfileView: View {
     /// became "the space the stack is given". Growing it walks the boundary
     /// between the garden and the rows *up* the screen, which lifts the plant
     /// and lets the rows start higher in one move.
-    private static let promptsReserve: CGFloat = 44 * 2 + 76 + 48 + 8 * 3 + barRow
+    ///
+    /// **Now sized to the rows it shows (owner, 2026-11-27): three rows and a
+    /// little room above them**, plus the strip at the foot (the arrow during
+    /// onboarding, the tab bar's clearance after). More than three scroll inside
+    /// it. What it gives back goes to the garden.
+    private static var promptsReserve: CGFloat { rowsWindow + MainTabBar.overlayHeight }
+
+    /// The rows' visible window: **one expanded tab and two closed ones**
+    /// (owner, 2026-11-27) — the prompt card, which sits first, and two
+    /// connected bars — with the gaps between them, under `rowsTopPadding`.
+    private static let rowsWindow: CGFloat = promptCardHeight + barHeight * 2 + 8 * 2 + rowsTopPadding
+
+    /// A connected bar as drawn: 10 points of padding above and below its
+    /// 26-point app icons. Measured on screen (2026-11-27); 44 was a guess, and
+    /// two bars at 44 cut the lower one's bottom edge off by four points. Fixed
+    /// fonts only, so it holds at every text size.
+    private static let barHeight: CGFloat = 46
+
+    /// The prompt card at rest: two lines beside a 48-point button, 14 points
+    /// of padding above and below.
+    private static let promptCardHeight: CGFloat = 76
+
+    /// The room above the top row — where its soft top edge (`barsFade`) sits,
+    /// so the three rows themselves are drawn whole.
+    private static let rowsTopPadding: CGFloat = 16
 
     /// What the badge and the sparkles are, as a fraction of the garden square.
     ///
@@ -210,7 +270,18 @@ struct GrowProfileView: View {
     /// set by `promptsReserve` and stays where the lift put it, so what closes
     /// is the gap between the plant and the stack rather than either boundary
     /// moving back.
-    private static let gardenTopGap: CGFloat = 38
+    ///
+    /// 62 since the rows were cut to three (2026-11-27): the garden they gave
+    /// back is width-limited on a Pro-size phone, so the space came out as a gap
+    /// under the soil while the sapling's apex met the subtitle. Moving it here
+    /// lowers the plant into that gap without shrinking it.
+    ///
+    /// 84 since 2026-11-27: the plant and the rows both moved down half a row
+    /// (`halfRow`) at the owner's request.
+    private static let gardenTopGap: CGFloat = 62 + halfRow
+
+    /// Half a row's height — how far the plant and the rows were moved down.
+    private static let halfRow: CGFloat = 22
 
     /// The height the bars are allowed, whatever the count.
     ///
@@ -222,7 +293,7 @@ struct GrowProfileView: View {
     /// did, holds the plant still *relative to itself* but moves it from where
     /// it was: every stage loses the same 52 points, including the ones drawn
     /// long before any of this. The bars are what should give, not the plant.
-    private static let barRow: CGFloat = 44 + 8
+    private static let barRow: CGFloat = barHeight + 8
 
     /// How far the stack is allowed to *draw* above the reserve.
     ///
@@ -238,12 +309,12 @@ struct GrowProfileView: View {
     /// That is the trade this height was chosen under — the rows were given the
     /// empty parchment above them and nothing else, rather than the plant being
     /// shrunk to fit more of them.
-    private static let promptsOverdraw: CGFloat = barRow
+    private static let promptsOverdraw: CGFloat = 0   // the window is exactly three rows now
 
     /// The fade at the top of the stack, in points rather than as a fraction of
     /// the window — a fraction would have grown with the overdraw and turned a
     /// soft edge into a long dissolve over half the visible rows.
-    private static let barsFade: CGFloat = 26
+    private static let barsFade: CGFloat = rowsTopPadding
 
     /// The strip at the foot of the page holding the arrow.
     ///
@@ -268,8 +339,9 @@ struct GrowProfileView: View {
 
     /// What the stack is drawn and scrolled inside, once the arrow's strip and
     /// the tab bar's clearance are taken out.
-    private static let promptsDrawn: CGFloat =
+    private static var promptsDrawn: CGFloat {
         promptsReserve - MainTabBar.overlayHeight + promptsOverdraw
+    }
 
     // MARK: - The tutorial
 
@@ -455,7 +527,12 @@ struct GrowProfileView: View {
                 header
                 Spacer(minLength: 0).frame(height: Self.gardenTopGap)
                 garden
-                Spacer(minLength: 8)
+                // Half a row more during onboarding, matching the half row the
+                // arrow's strip gives up below: the rows sit lower, and the
+                // garden is measured against the same height in both halves of
+                // the app, so the plant does not change size when onboarding
+                // ends.
+                Spacer(minLength: isOnboarding ? 8 + Self.halfRow : 8)
                 prompts
                     // Room for the tallest the stack ever gets, held whether or
                     // not it is filled.
@@ -483,8 +560,13 @@ struct GrowProfileView: View {
                     // hold either way and the plant does not move between the
                     // two halves of the app.
                     if isOnboarding {
+                        // Half a row shorter than the tab bar's strip, so the
+                        // rows sit half a row lower during onboarding; the arrow
+                        // is bottom-aligned in it and does not move. After
+                        // onboarding the tab bar fills its strip, and the rows
+                        // cannot go lower than its top.
                         revealHandle
-                            .frame(height: MainTabBar.overlayHeight, alignment: .bottom)
+                            .frame(height: MainTabBar.overlayHeight - Self.halfRow, alignment: .bottom)
                     } else {
                         Color.clear.frame(height: MainTabBar.overlayHeight)
                     }
@@ -505,6 +587,19 @@ struct GrowProfileView: View {
         // header too — the point of the step is that one thing is lit and the
         // rest of the screen is not.
         .tutorial(tutorialStep) { }
+#if DEBUG
+        // **Above the coach marks, on purpose.** Stepping the stages walks the
+        // plant backwards too (5 → 0), and the last mark only ends when a third
+        // source connects — so under the dim it was a mark nothing on screen
+        // could close.
+        .overlay(alignment: .topTrailing) {
+            previewStageButton
+                .opacity(isCovering ? 0 : 1)
+                .allowsHitTesting(!isCovering)
+                .padding(.trailing, 24)
+                .padding(.top, 8)
+        }
+#endif
         .onAppear { startTutorialIfNeeded() }
         // **The retry the guard above makes necessary.** `onAppear` fires
         // before `restoreSession` has answered on a cold launch, so gating the
@@ -557,7 +652,24 @@ struct GrowProfileView: View {
                     }
                 }
             }
-            if let source = DebugLaunch.connectSource, DebugLaunch.firesOnce("connect") {
+            // `-connect games` / `-connect pets` / `-connect pets,games`: the
+            // pretend connections `connect(_:)` makes for branches with no
+            // integration, in order, each after the last has finished.
+            if let list = DebugLaunch.connectSource,
+               case let names = list.split(separator: ",").map(String.init),
+               names.allSatisfy({ name in [Modality.games, .pets].contains { $0.label.lowercased() == name } }),
+               DebugLaunch.firesOnce("connect") {
+                Task {
+                    try? await Task.sleep(nanoseconds: delay)
+                    for name in names {
+                        guard let modality = [Modality.games, .pets].first(where: { $0.label.lowercased() == name })
+                        else { continue }
+                        connect(modality)
+                        // The watering, the climb if any, and a beat to settle.
+                        try? await Task.sleep(nanoseconds: 5_500_000_000)
+                    }
+                }
+            } else if let source = DebugLaunch.connectSource, DebugLaunch.firesOnce("connect") {
                 Task {
                     try? await Task.sleep(nanoseconds: delay)
                     // So `-connect` exercises the same attribution a tap does,
@@ -597,7 +709,11 @@ struct GrowProfileView: View {
                 // What was asked for, falling back to the sequence for the
                 // paths that start a distillation without going through a
                 // picker — `-connect health` and the preview stepper.
+                // **Then games, then pets** (owner, 2026-11-27): the sequence
+                // ends with the offered branches, so past stage 4 the banner
+                // named nothing and the header went blank through the watering.
                 distillingModality = requestedModality ?? viewModel.treeState.nextModality
+                    ?? upcomingModalities.first
                 // Survives the run, unlike the two above. Set here rather than
                 // at the tap so every route in — picker, badge, `-connect` —
                 // records it in one place.
@@ -824,10 +940,8 @@ struct GrowProfileView: View {
             // account: bare soil, shoot, then each generated branch, then
             // back to bare soil. Delete this along with
             // `advancePreviewStage()` when it has served its purpose.
-            // The `↻ n/4` preview stepper is gone. `-stage N` on the launch
-            // line does the same job without a control on screen, and it was
-            // the only thing on this page that existed for us rather than for
-            // whoever is using it. `advancePreviewStage` stays for the flag.
+            // The "Stage n/5" preview button moved to `previewStageButton`,
+            // drawn above the coach marks.
 #endif
 
             // The export moved to Settings → Download my data, which is where
@@ -838,6 +952,42 @@ struct GrowProfileView: View {
             // nothing on screen was listening for.
         }
     }
+
+#if DEBUG
+    /// **Debug builds only (owner, 2026-11-27): "Stage n/5".** Each tap plays a
+    /// pretend connection — the watering can, then the growth — and moves to
+    /// the next stage, through the sapling and back round to bare soil.
+    /// `#if DEBUG`, never `showsDiagnostics`: TestFlight reaches reviewers, and
+    /// this exists for us.
+    ///
+    /// It retires the coach marks first, and marks them seen: the tutorial
+    /// reads the connection count, and a preview that steps it backwards leaves
+    /// marks waiting for events that cannot happen. Sign out to see them again.
+    private var previewStageButton: some View {
+        Button {
+            pendingTutorialStep = nil
+            Tutorial.Progress.complete(.moreConnections)
+            withAnimation(.easeInOut(duration: 0.22)) { tutorialStep = nil }
+            viewModel.advancePreviewStage()
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "arrow.triangle.2.circlepath")
+                Text("Stage \(min(viewModel.treeState.connectedModalities.count, DistillViewModel.previewStages))/\(DistillViewModel.previewStages)")
+                    .monospacedDigit()
+            }
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(GardenPalette.gold)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(GardenPalette.card, in: Capsule())
+            .overlay { Capsule().strokeBorder(GardenPalette.gold.opacity(0.35), lineWidth: 1) }
+        }
+        .buttonStyle(.plain)
+        .disabled(viewModel.isDistilling)
+        .opacity(viewModel.isDistilling ? 0.5 : 1)
+        .accessibilityLabel("Next preview stage")
+    }
+#endif
 
     private var garden: some View {
         ZStack {
@@ -895,6 +1045,7 @@ struct GrowProfileView: View {
                 ZStack {
                 let lift = ModalityBadge.bobOffset(at: context.date,
                                                    diameter: Self.badgeRatio * side)
+                let badgeLift = badgeLift(at: context.date)
 
                 if displayedSkeleton.illustrated != nil {
                     // Whatever comes first in the sequence, not music by name —
@@ -921,7 +1072,9 @@ struct GrowProfileView: View {
                         // garden — the tutorial would light the entire plant
                         // instead of one badge.
                         .tutorialTarget(tutorialBadgeTarget(Self.firstModality))
-                        .position(cotyledonBadge(in: CGRect(origin: .zero, size: geometry.size))
+                        .position(saplingBadge(Self.firstModality,
+                                               from: cotyledonBadge(in: CGRect(origin: .zero, size: geometry.size), extended: badgeLift),
+                                               in: CGRect(origin: .zero, size: geometry.size), at: context.date)
                             .lifted(by: lift))
                         // Arrives once the plant has finished opening, not with
                         // it: the seedling is the thing to look at first, and
@@ -950,6 +1103,35 @@ struct GrowProfileView: View {
                 // but is set inside `withAnimation(extensionAnimation)`, so the
                 // move animates, and it is what `shootExtent` below already
                 // used — the two were reading the plant at different moments.
+                // Games and pets: only the sapling carries their growth, so only
+                // the sapling carries their badges, each pinned to its leaves in
+                // the artwork (`SaplingArt.badgeAnchor`).
+                // **And the canopy (owner, 2026-11-27):** its sprout carries
+                // them too — games above its tip, pets to its right.
+                if displayedSkeleton.illustrated == .sapling || displayedSkeleton.illustrated == .canopy {
+                    ForEach([Modality.games, .pets]) { modality in
+                        if let anchor = SeedlingArt.sproutBadgeAnchor(for: modality, extended: badgeLift) {
+                            ModalityBadge(modality: modality, progress: badgeProgress(modality),
+                                          diameter: Self.badgeRatio * side)
+                                // Before `.position` — see the note on the first badge.
+                                // Live like their cards: the picker says what is
+                                // coming, since no integration exists for either yet.
+                                .modifier(BadgeTap(modality: modality,
+                                                   isEnabled: !viewModel.isDistilling
+                                                       && (modality.isAvailable || !modality.plannedApps.isEmpty)) {
+                                    connect(modality)
+                                })
+                                .position(saplingBadge(modality,
+                                                       from: TreeGeometry.illustration(anchor, in: CGRect(origin: .zero, size: geometry.size)),
+                                                       in: CGRect(origin: .zero, size: geometry.size), at: context.date)
+                                    .lifted(by: lift))
+                                .scaleEffect(gamesPetsBadgesArrived ? 1 : 0.72)
+                                .opacity(gamesPetsBadgesArrived ? 1 : 0)
+                                .allowsHitTesting(gamesPetsBadgesArrived)
+                        }
+                    }
+                }
+
                 if displayedSkeleton.illustrated != nil {
                     ForEach(SeedlingArt.shoots(by: leafLift)) { shoot in
                         if let modality = shootModality(shoot) {
@@ -963,7 +1145,9 @@ struct GrowProfileView: View {
                                 // Before `.position`; see the note on the first
                                 // badge above.
                                 .tutorialTarget(tutorialBadgeTarget(modality))
-                                .position(shootBadge(shoot, in: CGRect(origin: .zero, size: geometry.size))
+                                .position(saplingBadge(modality,
+                                                       from: shootBadge(shoot, in: CGRect(origin: .zero, size: geometry.size), extended: badgeLift),
+                                                       in: CGRect(origin: .zero, size: geometry.size), at: context.date)
                                     .lifted(by: lift))
                                 .scaleEffect(hasShootBadgeArrived[shoot.id] == true ? 1 : 0.72)
                                 .opacity(hasShootBadgeArrived[shoot.id] == true ? 1 : 0)
@@ -1003,26 +1187,14 @@ struct GrowProfileView: View {
         ScrollViewReader { proxy in
             ScrollView(.vertical) {
                 VStack(spacing: 8) {
-                    ForEach(viewModel.treeState.connectedModalities) { modality in
-                        ConnectedBar(
-                            modality: modality,
-                            sources: viewModel.connectedSources(for: modality),
-                            // The same `connect` the badges and the prompt card
-                            // call, so all three routes to a source open the
-                            // same picker and record the same attribution.
-                            isEnabled: !viewModel.isDistilling,
-                            onTap: { connect(modality) }
-                        )
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                        // Only the first, because the step says "the icon" and
-                        // means the one somebody just made — lighting all of
-                        // them would point at a row rather than at a thing.
-                        .tutorialTarget(
-                            modality == viewModel.treeState.connectedModalities.first
-                                ? .connectedBar : nil
-                        )
-                    }
+                    // The top of the stack, and the room above its first card:
+                    // with the gap below it, the card's top edge sits 16 points
+                    // down — clear of the soft top edge (`barsFade`) — whenever
+                    // the stack is scrolled to the top.
+                    Color.clear.frame(height: Self.rowsTopPadding - 8).id(Self.promptsHead)
 
+                    // **The invitation comes first, always** (owner,
+                    // 2026-11-27) — the next thing to do above what is done.
                     // The branch that just failed takes the card back, ahead of
                     // whichever one the sequence would offer. Its message, its
                     // Connect button — so the retry is on the thing that broke
@@ -1034,17 +1206,50 @@ struct GrowProfileView: View {
                             .tutorialTarget(.promptCard)
                     }
 
-                    // Something to scroll *to*. Anchoring on the last real row
-                    // would follow whichever view that happens to be, and it
-                    // changes as sources connect.
-                    Color.clear.frame(height: 1).id(Self.promptsFoot)
+                    // **Games and pets, once every offered branch is grown**
+                    // (owner, 2026-11-27): two cards at the top, the next
+                    // branches the plant has room for. Neither has an
+                    // integration yet, so the picker each opens says what is
+                    // coming rather than drawing an empty list.
+                    ForEach(upcomingModalities) { modality in
+                        promptCard(for: modality)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                            .id(modality)
+                            .tutorialTarget(modality == upcomingModalities.first ? .promptCard : nil)
+                    }
+
+
+                    // **Newest on top** (owner, 2026-11-27): a new connection
+                    // arrives under the invitation and pushes the older bars
+                    // down, so the stack reads oldest (bottom) to newest (top).
+                    ForEach(viewModel.treeState.connectedModalities.reversed()) { modality in
+                        ConnectedBar(
+                            modality: modality,
+                            sources: viewModel.connectedSources(for: modality),
+                            // The same `connect` the badges and the prompt card
+                            // call, so all three routes to a source open the
+                            // same picker and record the same attribution.
+                            isEnabled: !viewModel.isDistilling,
+                            onTap: { connect(modality) }
+                        )
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                        // Only the first, because the step says "the icon" and
+                        // means the one somebody just made — lighting all of
+                        // them would point at a row rather than at a thing.
+                        .tutorialTarget(
+                            modality == viewModel.treeState.connectedModalities.first
+                                ? .connectedBar : nil
+                        )
+                    }
+
                 }
                 .frame(maxWidth: .infinity)
                 // A short stack sits at the bottom of the viewport rather than
                 // the top, so the invitation and the Dashboard button stay put
                 // and the rows fill upward into the space above them — which is
                 // where they were before any of this scrolled.
-                .frame(minHeight: Self.promptsDrawn, alignment: .bottom)
+                // A short stack sits at the top now, under the invitation.
+                .frame(minHeight: Self.promptsDrawn, alignment: .top)
             }
             // Drawn over the taller window and faded at its top, then handed to
             // the layout at the reserve. Two frames, in that order: the scroll
@@ -1073,13 +1278,13 @@ struct GrowProfileView: View {
                 )
             )
             .frame(height: Self.promptsReserve, alignment: .bottom)
-            .onAppear { proxy.scrollTo(Self.promptsFoot, anchor: .bottom) }
+            .onAppear { proxy.scrollTo(Self.promptsHead, anchor: .top) }
             // A new connection lands at the bottom; without this it arrives
             // below the fold on a stack that has started scrolling, so the one
             // thing the user just did is the one thing they cannot see.
             .onChange(of: viewModel.treeState) { _ in
                 withAnimation(.spring(response: 0.6, dampingFraction: 0.85)) {
-                    proxy.scrollTo(Self.promptsFoot, anchor: .bottom)
+                    proxy.scrollTo(Self.promptsHead, anchor: .top)
                 }
             }
             // **A failure grows the card and changes nothing about the tree.**
@@ -1090,21 +1295,22 @@ struct GrowProfileView: View {
             // content — the message's last lines, and the button under it —
             // went below the fold, where it stayed for a week. Keyed on the
             // statuses because that is what a failure actually moves.
-            .onChange(of: viewModel.healthStatus) { _ in scrollToFoot(proxy) }
-            .onChange(of: viewModel.calendarStatus) { _ in scrollToFoot(proxy) }
-            .onChange(of: viewModel.appleMusicStatus) { _ in scrollToFoot(proxy) }
-            .onChange(of: viewModel.youtubeStatus) { _ in scrollToFoot(proxy) }
+            .onChange(of: viewModel.healthStatus) { _ in scrollToHead(proxy) }
+            .onChange(of: viewModel.calendarStatus) { _ in scrollToHead(proxy) }
+            .onChange(of: viewModel.appleMusicStatus) { _ in scrollToHead(proxy) }
+            .onChange(of: viewModel.youtubeStatus) { _ in scrollToHead(proxy) }
         }
         .animation(.spring(response: 0.6, dampingFraction: 0.85), value: viewModel.treeState)
     }
 
-    /// The foot of the scrolling stack, which is where it should sit whenever
-    /// the set of connections changes.
-    private static let promptsFoot = "prompts-foot"
+    /// The top of the scrolling stack — where the invitation is — which is
+    /// where it should sit whenever the set of connections changes or the card
+    /// grows with a failure.
+    private static let promptsHead = "prompts-head"
 
-    private func scrollToFoot(_ proxy: ScrollViewProxy) {
+    private func scrollToHead(_ proxy: ScrollViewProxy) {
         withAnimation(.spring(response: 0.6, dampingFraction: 0.85)) {
-            proxy.scrollTo(Self.promptsFoot, anchor: .bottom)
+            proxy.scrollTo(Self.promptsHead, anchor: .top)
         }
     }
 
@@ -1191,6 +1397,14 @@ struct GrowProfileView: View {
     /// The failure has to be re-read rather than remembered — `lastAttempted`
     /// records what was tried, not how it went, so a branch that succeeded and
     /// became a `ConnectedBar` must not go on holding the card.
+    /// Games and pets not yet connected, once nothing offered is left to ask
+    /// for — the cards that replace the single prompt from stage 4 on.
+    private var upcomingModalities: [Modality] {
+        guard promptModality == nil else { return [] }
+        let connected = Set(viewModel.treeState.connectedModalities)
+        return [Modality.games, .pets].filter { !connected.contains($0) }
+    }
+
     private var promptModality: Modality? {
         if let attempted = lastAttempted,
            viewModel.failureMessage(for: attempted) != nil {
@@ -1272,7 +1486,11 @@ struct GrowProfileView: View {
                 // and turn it on, come back and tap.
                 Button(action: { connect(next) }) {
                     HStack(spacing: 6) {
-                        if viewModel.isDistilling {
+                        // Only on the card for the branch being distilled. With
+                        // two cards up (games and pets) a spinner on both said
+                        // the wrong one was loading (owner, 2026-11-28); the
+                        // other is still disabled below, which is enough.
+                        if viewModel.isDistilling && (distillingModality ?? next) == next {
                             ProgressView()
                                 .tint(GardenPalette.card)
                         } else {
@@ -1307,8 +1525,11 @@ struct GrowProfileView: View {
                 // the button dimmed rather than the flow ending a step early. The
                 // style doesn't dim on its own, so `disabled` alone would leave a
                 // button that looks live and does nothing.
-                .opacity(next.isAvailable ? 1 : 0.5)
-                .disabled(viewModel.isDistilling || !next.isAvailable)
+                // A branch with apps on the way stays live: its picker says
+                // what is coming, which is an answer. Only a branch with
+                // neither sources nor a plan is inert.
+                .opacity(next.isAvailable || !next.plannedApps.isEmpty ? 1 : 0.5)
+                .disabled(viewModel.isDistilling || (!next.isAvailable && next.plannedApps.isEmpty))
             }
 
             // Why the last attempt came to nothing. Full width rather than in
@@ -1395,11 +1616,39 @@ struct GrowProfileView: View {
     /// plant rather than staying a fixed number of points.
     private static let badgeSpread: CGFloat = 0.05
 
-    private func cotyledonBadge(in rect: CGRect) -> CGPoint {
+    /// On the sapling every badge is pinned to the artwork rather than to the
+    /// shoots of the drawing it replaces; `nil` at every other stage.
+    /// The canopy's games and pets wait for its sprout; the sapling's are part
+    /// of the artwork, which arrives whole.
+    private var gamesPetsBadgesArrived: Bool {
+        displayedSkeleton.illustrated == .sapling ? hasBadgeArrived : hasSproutBadgesArrived
+    }
+
+    /// A badge's position, carried from where the grown plant puts it toward
+    /// its pin on the sapling's artwork as the climb to the sapling goes on —
+    /// the same `leafLift` the plant grows on, so badges travel with the
+    /// growth instead of jumping to the drawing the moment the stage changes.
+    /// At rest at stage 5 it is the artwork's pin exactly; below stage 4's end
+    /// it is the grown plant's position untouched.
+    ///
+    /// **Driven by the badges' own clock, not by animating `leafLift`.** The
+    /// badges are redrawn every frame inside the bob's `TimelineView`, and a
+    /// long move animated by SwiftUI underneath that came apart — ring and fill
+    /// drawn at different points mid-flight. Computing the blend from
+    /// `context.date` puts the whole badge at one point every frame.
+    private func saplingBadge(_ modality: Modality, from grown: CGPoint, in rect: CGRect, at date: Date) -> CGPoint {
+        let toward = saplingBlend(at: date)
+        guard toward > 0, let anchor = SaplingArt.badgeAnchor(for: modality) else { return grown }
+        let art = TreeGeometry.illustration(anchor, in: rect)
+        return CGPoint(x: grown.x + (art.x - grown.x) * toward, y: grown.y + (art.y - grown.y) * toward)
+    }
+
+
+    private func cotyledonBadge(in rect: CGRect, extended: CGFloat? = nil) -> CGPoint {
         guard displayedSkeleton.illustrated != nil else {
             return CGPoint(x: rect.width * 0.74, y: rect.height * 0.58)
         }
-        let tip = SeedlingArt.cotyledonTip(mirrored: true, extended: leafLift)
+        let tip = SeedlingArt.cotyledonTip(mirrored: true, extended: extended ?? leafLift)
         // The cotyledon badge is always the right-hand one, so the spread is
         // always added rather than signed.
         return TreeGeometry.illustration(
@@ -1410,8 +1659,12 @@ struct GrowProfileView: View {
 
     /// Just outside a shoot's cluster, level with it and on the shoot's own
     /// side of the stem.
-    private func shootBadge(_ shoot: SeedlingArt.Shoot, in rect: CGRect) -> CGPoint {
-        let extent = SeedlingArt.shootExtent(of: shoot, extended: leafLift)
+    private func shootBadge(_ given: SeedlingArt.Shoot, in rect: CGRect, extended: CGFloat? = nil) -> CGPoint {
+        // The shoot as it stands at `extended`, when a clock is driving it.
+        let lift = extended ?? leafLift
+        let shoot = extended == nil ? given
+            : (SeedlingArt.shoots(by: lift).first { $0.id == given.id } ?? given)
+        let extent = SeedlingArt.shootExtent(of: shoot, extended: lift)
         // Signed by the side the shoot is on, so both columns move out by the
         // same distance rather than one drifting relative to the other.
         let side: CGFloat = shoot.reach.width < 0 ? -1 : 1
@@ -1496,7 +1749,10 @@ struct GrowProfileView: View {
         // The offered sequence, so a hidden modality's badge is not drawn on a
         // shoot nobody can light. The shoot itself stays — it always had a bud
         // at its tip and no app behind it.
-        let all = Modality.offered
+        // The four the seedling's shoots stand for. Games and pets have no
+        // shoot of their own here — their badges are pinned to the sapling's
+        // artwork instead — so they must not fall onto the next shoot in line.
+        let all = Modality.offered.filter { $0 != .games && $0 != .pets }
         let index = shoot.id + 1
         return index < all.count ? all[index] : nil
     }
@@ -1553,6 +1809,18 @@ struct GrowProfileView: View {
         // listens at this point rather than on either control: a step that says
         // "the icon or the button" has to end on either.
         tutorialSawConnectTapped()
+#if DEBUG
+        // **Games and pets connect for pretend in debug builds** (owner,
+        // 2026-11-27), so the climb to the sapling — and the watering that
+        // follows when the other one, or either again, is connected — can be
+        // seen before their integrations exist. Release builds open the picker,
+        // which says what is coming.
+        if modality.sources.isEmpty, !modality.plannedApps.isEmpty {
+            requestedModality = modality
+            viewModel.previewConnect(modality)
+            return
+        }
+#endif
         pickedModality = modality
         // Remembered here rather than worked out when the distillation starts:
         // by then the only thing left to go on is `nextModality`, which is a
@@ -1573,6 +1841,7 @@ struct GrowProfileView: View {
         treeOpacity = 1
         hasBadgeArrived = true
         if let stage = skeleton.illustrated {
+            hasSproutBadgesArrived = stage.rawValue >= SeedlingStage.canopy.rawValue
             for shoot in SeedlingArt.shoots(by: stage.extended) {
                 hasShootBadgeArrived[shoot.id] = true
             }
@@ -1580,6 +1849,7 @@ struct GrowProfileView: View {
         // Straight to full extension: the animated form is in step with a stem
         // that, this time, is not climbing.
         leafLift = skeleton.illustrated?.extended ?? 1
+        aimSaplingBlend(at: skeleton.illustrated, animated: false)
         // A coach mark may have been earned while its badge was still on its
         // way in — see `openPendingTutorialIfReady`.
         openPendingTutorialIfReady()
@@ -1668,6 +1938,17 @@ struct GrowProfileView: View {
             }
         }
         if let stage = next.illustrated {
+            if stage.rawValue < SeedlingStage.canopy.rawValue {
+                hasSproutBadgesArrived = false
+            } else if !hasSproutBadgesArrived {
+                let wait = stage == .canopy ? SeedlingView.sproutOpenAt : 0
+                Task {
+                    try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+                    withAnimation(.spring(response: 0.55, dampingFraction: 0.66)) {
+                        hasSproutBadgesArrived = true
+                    }
+                }
+            }
             // Shoots this stage doesn't have yet forget they ever arrived, or
             // stepping back and forward again pops their badges straight in.
             let grown = Set(SeedlingArt.shoots(by: stage.extended).map(\.id))
@@ -1692,7 +1973,17 @@ struct GrowProfileView: View {
         // In step with the stem: `SeedlingView` starts its climb the moment the
         // stage reaches it, and the badge is hung off the leaf it lifts.
         let lift = next.illustrated?.extended ?? 1
-        if growsInPlace {
+        // **Into or out of the sapling the badges run on the clock alone**
+        // (`badgeLift`): the blend is aimed first and `leafLift` is set with no
+        // animation, because an animated `leafLift` made SwiftUI animate the
+        // badges too — from a frame placed for the wrong stage — while the
+        // clock was moving them, and the two fought: a jump, then ring and
+        // fill parting. Every other step keeps the animated lift.
+        // `displayedSkeleton` is already `next` here, so leaving the sapling is
+        // read off where the blend was headed.
+        let touchesSapling = next.illustrated == .sapling || saplingBlendTo > 0
+        aimSaplingBlend(at: next.illustrated, animated: growsInPlace)
+        if growsInPlace && !touchesSapling {
             withAnimation(SeedlingView.extensionAnimation) { leafLift = lift }
         } else {
             leafLift = lift
@@ -1750,6 +2041,8 @@ struct AppMark: View {
         case "apple_calendar": calendar
         case "google_calendar": googleCalendar
         case "outlook_calendar": outlookCalendar
+        case "steam": steam
+        case "photos": photos
         default: unknown
         }
     }
@@ -1821,6 +2114,34 @@ struct AppMark: View {
     /// **No longer drawn by hand, after three wrong attempts.** Each was
     /// reasoned from a render and each got the geometry wrong in a different
     /// way; the coordinates now come from the SVG's own path data.
+    /// Steam's row mark: a controller on Steam's navy, not Valve's logo —
+    /// the terms license the logo for links to Steam, and a small mark beside
+    /// the other apps' is not that.
+    private var steam: some View {
+        RoundedRectangle(cornerRadius: diameter * 0.26)
+            .fill(Color(red: 0.09, green: 0.16, blue: 0.24))
+            .overlay {
+                Image(systemName: "gamecontroller.fill")
+                    .font(.system(size: diameter * 0.46, weight: .semibold))
+                    .foregroundStyle(Color(red: 0.40, green: 0.75, blue: 0.96))
+            }
+            .frame(width: diameter, height: diameter)
+    }
+
+    /// Apple Photos' row mark: the eight-petal pinwheel (owner, 2026-11-28),
+    /// drawn rather than embedded so it is sharp at every size, on the white
+    /// tile the other app marks use.
+    private var photos: some View {
+        RoundedRectangle(cornerRadius: diameter * 0.26)
+            .fill(.white)
+            .overlay {
+                RoundedRectangle(cornerRadius: diameter * 0.26)
+                    .strokeBorder(GardenPalette.ink.opacity(0.10), lineWidth: 1)
+            }
+            .overlay { PhotosPinwheel().frame(width: diameter * 0.80, height: diameter * 0.80) }
+            .frame(width: diameter, height: diameter)
+    }
+
     private var outlookCalendar: some View {
         ZStack {
             RoundedRectangle(cornerRadius: diameter * 0.26)
@@ -2447,6 +2768,7 @@ struct SourcePickerSheet: View {
     /// "either one" is nonsense above a single row.
     private var subtitle: String {
         switch sources.count {
+        case 0 where !modality.plannedApps.isEmpty: return "Coming soon."
         case 0: return "Nothing here can be connected from this device."
         case 1: return "One tap, and the branch starts growing."
         default: return "Either one grows the branch. Both grow it further."
@@ -2499,7 +2821,9 @@ struct SourcePickerSheet: View {
                 .font(.system(size: 22))
                 .foregroundStyle(GardenPalette.muted.opacity(0.7))
 
-            Text("No apps available on this device")
+            Text(modality.plannedApps.isEmpty
+                 ? "No apps available on this device"
+                 : "\(modality.plannedApps.joined(separator: " and ")) are on the way.")
                 .font(.system(size: 15))
                 .foregroundStyle(GardenPalette.muted)
                 .multilineTextAlignment(.center)
@@ -2516,10 +2840,17 @@ struct SourcePickerSheet: View {
                 // `Modality.icon(forSource:)` rather than a local guess — it
                 // already knows every source's mark, and the badges on the plant
                 // draw from the same place, so an app looks the same everywhere.
-                Image(systemName: Modality.icon(forSource: source))
-                    .font(.system(size: 17))
-                    .foregroundStyle(GardenPalette.gold)
-                    .frame(width: 28)
+                // Apple Photos shows its pinwheel here too (owner, 2026-11-28).
+                Group {
+                    if source == "photos" {
+                        PhotosPinwheel().frame(width: 22, height: 22)
+                    } else {
+                        Image(systemName: Modality.icon(forSource: source))
+                            .font(.system(size: 17))
+                            .foregroundStyle(GardenPalette.gold)
+                    }
+                }
+                .frame(width: 28)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(Modality.displayName(forSource: source))
@@ -2659,5 +2990,40 @@ private struct GoogleCalendarCap: Shape {
         p.addQuadCurve(to: CGPoint(x: inset + r, y: 0), control: CGPoint(x: inset, y: 0))
         p.closeSubpath()
         return p
+    }
+}
+
+/// The Photos pinwheel: eight capsule petals at 45° steps, each reaching from
+/// just off the centre outward, translucent and multiplied so the overlaps
+/// darken as they do in the icon. Colours sampled off the icon, clockwise from
+/// the top.
+struct PhotosPinwheel: View {
+    private static let petals: [Color] = [
+        Color(red: 0.95, green: 0.70, blue: 0.36),  // orange
+        Color(red: 0.77, green: 0.80, blue: 0.33),  // yellow-green
+        Color(red: 0.60, green: 0.76, blue: 0.36),  // green
+        Color(red: 0.29, green: 0.66, blue: 0.76),  // teal
+        Color(red: 0.47, green: 0.70, blue: 0.94),  // blue
+        Color(red: 0.68, green: 0.44, blue: 0.78),  // purple
+        Color(red: 0.91, green: 0.58, blue: 0.69),  // pink
+        Color(red: 0.93, green: 0.38, blue: 0.37),  // red
+    ]
+
+    var body: some View {
+        GeometryReader { geometry in
+            let side = min(geometry.size.width, geometry.size.height)
+            ZStack {
+                ForEach(0..<8, id: \.self) { index in
+                    Capsule()
+                        .fill(Self.petals[index].opacity(0.88))
+                        .frame(width: side * 0.30, height: side * 0.47)
+                        .offset(y: -side * 0.245)
+                        .rotationEffect(.degrees(Double(index) * 45))
+                        .blendMode(.multiply)
+                }
+            }
+            .compositingGroup()
+            .frame(width: geometry.size.width, height: geometry.size.height)
+        }
     }
 }

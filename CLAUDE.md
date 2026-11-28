@@ -131,7 +131,8 @@ material is never shown to another — Memories is the owner's own surface),
 the icebreaker exclusion, and the hard invariants the contract itself states
 (a like is never a watch; a subscription is not interest in every member;
 Qwen never emits IDs; `known_vocabulary_only` is not a valid eligibility
-condition for any lane).
+condition for any lane). **Not on RIS**: Google user data never travels there —
+see the RIS section — so YouTube discovery runs only on the AWS lane.
 
 ## The RIS testing lane: performance and accuracy, nothing else (owner, 2026-08-22)
 
@@ -157,6 +158,13 @@ said not to work around its absence.
   GPU. Testing on internal data already collected is one thing; shipping a
   behaviour those clauses forbid is another, and this entry licenses only the
   first.
+- **Google user data never travels to RIS (owner, 2026-11-21).** `youtube` and
+  `google_calendar` are absent from `SOURCE_PROFILE` in
+  `tools/ris_build_items.py` and from `tools/ris_calendar_sample.py`'s query,
+  because the published privacy policy names our host as the only party that
+  receives Google user data — which is what Google's OAuth verification
+  checked. Absence from that map *is* the exclusion; adding either back means
+  `web/en-us/privacy/` and the verification move in the same commit.
 
 **How to run the lane is not here.** `docs/RIS-DEPLOYMENT.md` holds the access,
 the workflow, the scopes and the troubleshooting. What stays below is only what
@@ -299,8 +307,8 @@ and this file holds no statuses.
     either source returns counts for nothing.
 
 - **Apple Podcasts** (`PodcastDistiller`) — `MPMediaQuery.podcasts()`, one
-  `MPMediaLibrary` permission, no login. **It is the whole of the Media branch
-  while YouTube is archived** (`Modality.isOffered`). **It returns downloaded
+  `MPMediaLibrary` permission, no login. It sits beside YouTube in the Media
+  branch. **It returns downloaded
   episodes only and there is no play history** — `playCount`, `lastPlayedDate`,
   `genre` and the rest come back empty; `bookmarkTime` is the only behavioural
   fact. A category would have to come from the iTunes Search API by show name.
@@ -338,14 +346,22 @@ and this file holds no statuses.
   - **A row with no `cal_type` is not drawn**, and one re-distill fixes it.
   - **The card ranks events by what made the entry, never by date.**
 
-- **Google Calendar** (`GoogleCalendarDistiller`) — **offered only where the
-  phone has no Google account**, since one added in iOS Settings arrives through
-  EventKit as `caldav` and `append_source_records` dedupes only *within* a
-  source. `hasGoogleAccountOnDevice()` tests the `EKSource`, not calendar names,
-  and both `SourceAvailability` and `DistillViewModel` guard it, because a hidden
-  row is a drawing and not a rule. Two narrow scopes rather than
-  `calendar.readonly`; birthdays go by Google's own `eventType`. Archived because
-  the consent screen is in Testing, so a reviewer 403s *after* a successful login.
+- **Google Calendar** (`GoogleCalendarDistiller`) — **offered beside Apple
+  Calendar on every phone, including one that already has a Google account in
+  iOS Settings.** That account's events also arrive through EventKit as
+  `caldav`, and `append_source_records` dedupes only *within* a source, so both
+  copies are kept and the duplicate is removed where events are **shown** —
+  `ListeningHighlights.personalEvents`, by title and start (`SourceAvailability`
+  says why). `CalendarDistiller.hasGoogleAccountOnDevice()` survives uncalled;
+  **do not reintroduce it as a gate** — a hidden row is what stops a reviewer
+  testing the scope. Two narrow scopes rather than `calendar.readonly`:
+  `calendar.calendarlist.readonly` names every calendar, and
+  `calendar.events.owned.readonly` opens **only calendars the user owns**, so
+  shared and subscribed calendars are named and never opened. Birthdays go by
+  Google's own `eventType`. **Both Google sources sit behind a verified consent
+  screen: adding or widening a scope, or changing the consent-screen
+  configuration, needs a new verification request** — the state of it is
+  `docs/GOOGLE-VERIFICATION.md`.
 
 - **Outlook Calendar** (`OutlookCalendarDistiller`) — Microsoft Graph `v1.0` on
   the shared PKCE machinery (an `OAuthProvider` case, never MSAL), `common`
@@ -367,6 +383,54 @@ and this file holds no statuses.
     (`CalendarError.tenantRefused`). **The row is absent, not disabled, until
     `AppConfig.microsoftClientID` is real.** **Legacy `distilled_records` path
     only** until exercised against a real tenant.
+
+- **Steam** (`SteamDistiller`, edge function `steam`) — the Games branch's
+  first source, chosen because **iOS cannot say which apps or games are
+  installed**: GameKit exposes only this app's own Game Center data, and the
+  Screen Time picker returns opaque tokens whose names reach only sandboxed
+  extensions. Settled, not deferred — "Apple Games" has nothing to read.
+  - **The Web API key never ships in the app.** Steam's terms (§2): "keep your
+    Steam Web API key confidential". It is the function's `STEAM_WEB_API_KEY`
+    secret, and every call to Steam is made there.
+  - **Sign-in is Steam's own OpenID page in `ASWebAuthenticationSession`**, so
+    no Steam password is ever handled here (the terms forbid it). Steam returns
+    to the function, which **verifies with Steam (`check_authentication`)**
+    before trusting the SteamID, then hands the app the SteamID with a
+    five-minute HMAC. The library call requires a Written session *and* that
+    signature, so nobody can read another person's library by typing a
+    SteamID. **Deploy with JWT verification off** — the return leg is a browser
+    redirect; the POST checks the session itself.
+  - **An absence is not a refusal**: Steam answers a profile with private game
+    details with nothing at all, so the app names the setting to change rather
+    than drawing an empty connection.
+  - **Legacy `distilled_records` path only**, like Outlook — not in
+    `semanticIngestionSources` until somebody decides it belongs there.
+  - Steam's terms also require the privacy policy to say what Steam data is
+    stored and in which country; `web/en-us/privacy/` does.
+
+- **Apple Photos** (`PhotosDistiller`) — Lifestyle's second source (owner,
+  2026-11-28), one system sheet like Health. Each photo is described by its
+  **nature** (captured by the camera, saved from elsewhere, or a screenshot),
+  its **location** and its **content**.
+  - **The privacy policy permits a photo to be sent to our own servers for
+    in-house computer vision, and binds what happens there**: deleted the
+    moment analysis finishes — never stored, backed up, archived or kept in
+    any copy — never sent to a third party, never shown to anyone, and kept
+    only as results. **Never to RIS**: the testing lane bypasses the privacy
+    rules, and a real person's photographs are not testing data. Locations
+    are kept as general areas, never coordinates. **No facial recognition and
+    no face templates** — the policy says so in words, and biometric laws
+    (Illinois' BIPA among them, next door to St. Louis) make it more than a
+    preference.
+  - **The permission prompt, the policy and `PrivacyInfo.xcprivacy` move
+    together**: a prompt promising "never leaves this phone" beside a policy
+    describing uploads is a contradiction a reviewer will find.
+  - **The simulator cannot run Vision's classifiers** ("Failed to create
+    espresso context"); its CPU fallback (`usesCPUOnly`, simulator only) runs
+    but answers every image identically. **Judge labels on a device**, or with
+    the same requests on the Mac, which uses the device's models.
+  - **Cats and dogs found here do not connect Pets** (owner): Pets stays empty
+    until it has a source of its own.
 
 - **Google Health is not possible on iOS**, settled rather than deferred. Fit
   REST is closed to new signups and dies end of 2026; Health Connect is
@@ -458,7 +522,7 @@ com.apple.developer.healthkit entitlement` in `log show` and as an ordinary
 authorization failure on screen. `xcodebuild test` signs correctly; building with
 that flag and hand-installing from DerivedData does not.
 
-## YouTube: the policy position, for when it comes back
+## YouTube: the policy position
 
 **Read the clauses, never a summary of them** — three confident readings from
 summarised fetches have all been wrong.
@@ -508,13 +572,17 @@ all**. `deleteYouTube(revoking:)` takes the server first and the local copy only
 if the server agreed. **`disconnect()` is not revocation.** `revoke()` POSTs the
 *refresh* token and treats **400 as success**; its local half runs regardless.
 
-**Bringing it back needs three things, each weeks rather than days:** extended
-quota (requesting it triggers an audit), OAuth verification (Testing allowlists
-100 users and expires refresh tokens after 7 days; publishing needs a Search
-Console **Domain** property, a scope justification and a demo video), and — for
-the ontology stage — Google's **Content Categorization and Tagging** amendment,
-applied for on the same form. **Do not apply while running the unlicensed version
-of the thing being applied for.**
+**Three gates, each weeks rather than days**, and where each stands is
+`docs/GOOGLE-VERIFICATION.md`, not this file. **OAuth verification**: a consent
+screen in Testing allowlists 100 users and expires refresh tokens after 7 days;
+publishing needs a Search Console **Domain** property, a scope justification and
+a demo video showing every scope in use, and **any new scope or consent-screen
+change reopens it**. **Extended quota**, past the default 10,000 units a day, is
+requested on the YouTube audit form and triggers a compliance audit — one
+distillation costs tens of units, once per connection, so file it on measured
+usage rather than in advance. And — for the ontology stage — Google's **Content
+Categorization and Tagging** amendment, applied for on the same form. **Do not
+apply while running the unlicensed version of the thing being applied for.**
 
 **What that amendment does and does not license.** Three levels, only the middle
 turning on it: **reading YouTube's own labels onto our vocabulary** is permitted
@@ -805,9 +873,71 @@ the signed-in account isn't on it.
 
 ## Iterating on the garden illustration
 
-**Five illustrated stages, one per connected modality plus bare soil**
-(`TreeSkeleton.make`, 0-4 sprout→canopy). Stage 4 has art because falling through
-to generated geometry there reads as the drawing breaking rather than as growth.
+**Six illustrated stages: bare soil, one per connected modality, and the
+sapling** (`TreeSkeleton.make`, 0-5 sprout→canopy→sapling). Stage 4 has art
+because falling through to generated geometry there reads as the drawing
+breaking rather than as growth. **Stage 5, the sapling, is the final stage and the
+designer's own vector artwork, drawn as-is** (`SaplingArt`, asset `PlantSapling`:
+their PDF rebuilt from its own paths without the ivory background, checked
+pixel-identical to the original; **since 2026-11-27 their shorter-stem version**,
+`written-plant-stage-4b-simple-veins.svg` rendered to PDF the same way — every
+leaf identical, 111 units less stem, so the plant sits lower and keeps
+headroom) — every other stage is grown from
+`SeedlingArt`'s shapes. `PlantIllustration` cross-fades the two and keeps the one
+`SeedlingView` alive throughout; registration is measured (stem foot and ground
+line) and the scale is set by headroom, not the mound. **It is reached at five or
+more connections — games and pets — which no user can make until those
+integrations exist**; `-stage 5` previews it. **On the sapling every badge is
+pinned to the artwork** (`SaplingArt.badgeAnchor`), games beside the top pair and
+pets beside the right-hand cluster's new leaves, because the shoots the others
+are placed by belong to the drawing it replaces.
+
+**The climb from 4 to 5 carries the canopy onto the drawing, then hands over to
+it** (owner, 2026-11-27). `SaplingWarp` is a thin-plate spline fitted through
+pairs of points — each canopy leaf's base and tip against the same leaf in the
+art, each branch's attachment, and the stem along its length — read off the
+drawing in its own units (the stem centre line traced row by row, not by eye).
+Every drawn point of stem, petiole and stalk goes through it, every blade is
+scaled and turned to span its warped base and tip, and the stem and leader
+lighten from solid ink to the drawing's pale, ink-edged body. **And the drawing
+travels the other way at the same time** (`WarpedSaplingArt`): its own paths,
+made from the SVG by `tools/sapling_art_paths.py` into `SaplingArtPaths.bin`, are
+warped by the inverse spline from the canopy's shape back to exactly themselves,
+so plant and drawing share one shape at every frame and the cross-fade between
+them runs across the whole climb, blending style rather than position. A fade
+left to the end — however well the plant was fitted — read as a jump, because
+the two were still different plants. The drawing's offsets are computed once, in
+the background, when the garden appears (`SaplingArtPaths.prepare`): computed on
+the first animated frame they stalled it and the climb skipped ahead. The PDF
+takes over only after the climb, when the warped drawing is already identical —
+**swapped, never faded**: two identical images cross-faded composite to less ink
+than one, and fading the plant's layer made its off-thread canvas repaint, which
+measured as the whole drawing lightening in a single frame.
+
+**Smoothness is measured, not judged by eye** (owner, 2026-11-27: every point must
+move pixel by pixel). Read every decoded frame of a `simctl io recordVideo` with
+its timestamp, diff only the plant (below the header, which fades on its own),
+and look for a frame that arrives more than one refresh after the last *with
+real change*. Each such frame was a jump, and each had a cause: the warp's
+spline evaluated afresh every frame (now memoised — the geometry is frozen
+above stage 4, so the points never change), the drawing's paths built on the
+main thread (now `Canvas(rendersAsynchronously:)`, with points pre-converted
+to view units per size), and one-time work on the first frame of the climb
+(the offsets, view points, pinned mound paths and the memo are all warmed in
+the background when the garden appears). The climb into and out of the sapling
+runs `SeedlingView.saplingClimbDuration` (2.2s), twice the other steps, so the
+furthest-travelling point covers its distance in small steps. **Above stage 4 the
+plant's own geometry is frozen at the canopy** (`shootGrowth` caps at 4), so the
+warp is the only thing moving it, and every value on the path is identity at
+stage 4 — an ink diff of stage 4 against a build from before must keep reading
+zero. **Stage 5 itself is never redrawn**: two generated saplings and a
+parametric approximation were tried and reverted, the last because the grown
+plant was a different plant from the art and the fade swapped one for the other.
+`-stage 5 -sapling-art 0` (DEBUG) keeps the art hidden for comparing the warped
+plant against it. **During that climb the badges are placed off the bob's clock
+(`badgeLift`, `saplingBlend`), and `leafLift` is set without animation** — an
+animated lift made SwiftUI move the badges too, from a frame placed for the wrong
+stage, against the clock.
 
 - **Drive stages from the launch line, never by patching the source** —
   `-route home -stage 3`, or `-stages all`, which is how shared geometry

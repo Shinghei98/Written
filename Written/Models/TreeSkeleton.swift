@@ -85,6 +85,9 @@ struct TreeSkeleton: Equatable {
         // geometry would have swapped the hand-drawn plant for a procedural one
         // the moment someone connected their calendar.
         case 4: return illustrated(.canopy, rng: &rng)
+        // Five and up — games, pets — is the sapling, the final drawing. Its
+        // art carries both of their growths, so it is one stage, not two.
+        case 5...: return illustrated(.sapling, rng: &rng)
         default: break
         }
 
@@ -320,6 +323,10 @@ struct TreeSkeleton: Equatable {
         // once the generated tree is — five modalities — since four still draws
         // the illustration.
         case .plans: return 0.95
+        // Unreachable while five and up draws the sapling; kept for the shape
+        // of the switch — games left of centre, pets right, as on the sapling.
+        case .games: return -0.25
+        case .pets: return 0.25
         }
     }
 

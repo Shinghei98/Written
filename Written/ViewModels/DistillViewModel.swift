@@ -15,6 +15,8 @@ final class DistillViewModel: ObservableObject {
     @Published var outlookCalendarStatus: SourceStatus = .idle
     /// Beta only; removed before the App Store build. See `Modality.sources`.
     @Published var spotifyStatus: SourceStatus = .idle
+    @Published var steamStatus: SourceStatus = .idle
+    @Published var photosStatus: SourceStatus = .idle
     @Published private(set) var records: [DistilledRecord] = []
 
     @Published var isExporterPresented = false
@@ -216,7 +218,7 @@ final class DistillViewModel: ObservableObject {
         var running: Set<String> = []
         for source in ["youtube", "apple_music", "health", "apple_podcasts",
                        "apple_calendar", "google_calendar", "outlook_calendar",
-                       "spotify"] where status(for: source).isRunning {
+                       "spotify", "steam", "photos"] where status(for: source).isRunning {
             running.insert(source)
         }
         return running
@@ -234,6 +236,8 @@ final class DistillViewModel: ObservableObject {
         case "google_calendar": return googleCalendarStatus
         case "outlook_calendar": return outlookCalendarStatus
         case "spotify": return spotifyStatus
+        case "steam": return steamStatus
+        case "photos": return photosStatus
         default: return .idle
         }
     }
@@ -292,6 +296,8 @@ final class DistillViewModel: ObservableObject {
         case "google_calendar": distillGoogleCalendar()
         case "outlook_calendar": distillOutlookCalendar()
         case "spotify": distillSpotify()
+        case "steam": distillSteam()
+        case "photos": distillPhotos()
         default: break
         }
     }
@@ -1104,6 +1110,46 @@ final class DistillViewModel: ObservableObject {
     /// is said in words rather than drawn as a generic failure, because "your
     /// organisation blocked this" is actionable and "something went wrong" is
     /// not. See `OutlookCalendarDistiller.CalendarError.tenantRefused`.
+    /// **Steam, the Games branch's first source.** Sign-in, then the library
+    /// through the `steam` edge function — see `SteamDistiller`. A library
+    /// Steam will not show (private game details) fails with the setting to
+    /// change, never as an empty connection.
+    func distillSteam() {
+        guard !steamStatus.isRunning else { return }
+        steamStatus = .running
+        Task {
+            do {
+                let newRecords = try await SteamDistiller().distill()
+                replaceRecords(from: "steam", with: newRecords)
+                steamStatus = .done(count: newRecords.count)
+            } catch SteamDistiller.SteamError.cancelled {
+                steamStatus = .idle
+            } catch {
+                steamStatus = Self.status(after: error)
+            }
+        }
+    }
+
+    /// **Apple Photos, a second Lifestyle source.** Looked at on the phone;
+    /// only labels, counts and library totals are kept — see
+    /// `PhotosDistiller`. A refused or empty library fails loudly, since both
+    /// otherwise look exactly like a library with nothing in it.
+    func distillPhotos() {
+        guard !photosStatus.isRunning else { return }
+        photosStatus = .running
+        Task {
+            do {
+                let newRecords = try await Task.detached(priority: .userInitiated) {
+                    try await PhotosDistiller().distill()
+                }.value
+                replaceRecords(from: "photos", with: newRecords)
+                photosStatus = .done(count: newRecords.count)
+            } catch {
+                photosStatus = Self.status(after: error)
+            }
+        }
+    }
+
     func distillOutlookCalendar() {
         guard !outlookCalendarStatus.isRunning else { return }
         outlookCalendarStatus = .running
@@ -2778,7 +2824,42 @@ final class DistillViewModel: ObservableObject {
     /// them the plant is generated geometry, which is not what the stepper is
     /// for — and connecting a fourth or fifth source is not a thing the app can
     /// do yet either.
+    ///
+    /// Capped at the modalities that exist: the crown (stage 5, games and pets)
+    /// is drawn but has no sources yet, and stepping to a count the preview
+    /// cannot connect would just show the canopy twice.
+    /// Every illustrated stage, the sapling included: the preview "connects"
+    /// from `Modality.allCases`, so games is reachable here though no user can
+    /// connect it yet. Drives the debug-only "Stage n/5" button.
     static let previewStages = SeedlingStage.allCases.count - 1
+
+    /// **A pretend connection to one branch** — games or pets, which have no
+    /// integration yet (owner, 2026-11-27). The same pretend distillation as
+    /// the stepper below — the watering can and its banner, named by the
+    /// branch the caller asked for — then the branch is added.
+    ///
+    /// From the canopy either one grows the sapling; the second, or either
+    /// again, changes no stage, so the plant waters and settles back without
+    /// advancing — exactly what connecting another calendar does to Events.
+    func previewConnect(_ modality: Modality) {
+        guard !isDistilling else { return }
+        youtubeStatus = .running
+        Task {
+            try? await Task.sleep(nanoseconds: 1_800_000_000)
+            var branches = treeState.branches
+            if branches[modality] == nil {
+                let step = branches.count
+                branches[modality] = ModalityMetrics(
+                    volume: 60 + 45 * step,
+                    diversity: min(0.9, 0.35 + 0.13 * Double(step)),
+                    dominantShare: max(0.15, 0.55 - 0.08 * Double(step))
+                )
+            }
+            treeState = TreeState(branches: branches)
+            skeleton = TreeSkeleton.make(from: treeState, seed: Self.treeSeed)
+            youtubeStatus = .idle
+        }
+    }
 
     func advancePreviewStage() {
         guard !isDistilling else { return }
@@ -2804,7 +2885,9 @@ final class DistillViewModel: ObservableObject {
         var branches: [Modality: ModalityMetrics] = [:]
         var seeded: [DistilledRecord] = []
 
-        for (step, modality) in Modality.offered.prefix(max(0, connected)).enumerated() {
+        // `allCases`, not `offered`: the preview may 'connect' games and pets,
+        // which nobody can yet, so `-stage 5` reaches the sapling and its badges.
+        for (step, modality) in Modality.allCases.prefix(max(0, connected)).enumerated() {
             // A record per source, so the "Connected to …" bar has app marks to
             // show. Without them the preview walks the stages but never
             // exercises the thing the bar is for.

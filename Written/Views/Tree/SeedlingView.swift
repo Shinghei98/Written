@@ -22,6 +22,15 @@ struct SeedlingView: View {
     /// on exactly this curve or it drifts off them on the way up.
     static let extensionAnimation: Animation = .easeInOut(duration: 1.1)
 
+    /// **The climb to and from the sapling runs twice as long** (owner,
+    /// 2026-11-27: every part must move pixel by pixel): it carries every point
+    /// of the plant onto the drawing, the furthest travelling well over a
+    /// hundred pixels, and at 1.1s that was several pixels a frame at its
+    /// fastest. `GrowProfileView.saplingBlendDuration` and `PlantIllustration`'s
+    /// hand-over are timed off this.
+    static let saplingClimbDuration: Double = 2.2
+    static let saplingClimb: Animation = .easeInOut(duration: saplingClimbDuration)
+
     /// When the first pair of leaves has finished opening, measured from this
     /// view appearing: the stem reaches the fork at 1.35s and the spring that
     /// opens the blades settles about 0.75s after it starts. Anything that
@@ -44,6 +53,15 @@ struct SeedlingView: View {
         return shootDelay + shootDuration * (0.55 * Double(last) + 0.22) + leafletSettle
     }
 
+    /// When the canopy's top sprout has finished opening, measured from the
+    /// stage changing: its stalk reaching the tip, then the pair's spring —
+    /// the same arithmetic as `shootOpenAt` for a leaflet at `along` 1.
+    static let sproutOpenAt: Double = shootDelay + shootDuration * (0.55 + 0.22) + leafletSettle
+
+    /// The drawing's stem body, near its ink-tone-3 (`#aaa7a1`): what the
+    /// canopy's solid stem lightens toward, inside an inked edge.
+    static let saplingStemTone = Color(red: 0.70, green: 0.69, blue: 0.66)
+
     var stage: SeedlingStage = .sprout
 
     @State private var stemProgress: Double = 0
@@ -57,22 +75,45 @@ struct SeedlingView: View {
     @State private var leafletScale: [[Double]] = SeedlingArt.shoots.map { $0.leaflets.map { _ in 0.05 } }
     @State private var leafletOpacity: [[Double]] = SeedlingArt.shoots.map { $0.leaflets.map { _ in 0 } }
     @State private var shootProgress: Double = 0
+    /// The canopy's top sprout, grown the way a shoot is: the stalk extends on
+    /// its own progress, then the pair opens on a spring once it is reached.
+    @State private var sproutStalk: Double = 0
+    @State private var sproutLeafScale: Double = 0.05
+    @State private var sproutLeafOpacity: Double = 0
 
     var body: some View {
         GeometryReader { geometry in
             let size = geometry.size
+            let toward = Double(SeedlingArt.saplingMorph(extended: extended))
 
+            ZStack {
+            // **The plant fades as the drawing fades in, in step, across the
+            // whole climb to the sapling** — both carried to the same shape at
+            // every frame (`SaplingWarp`, `WarpedSaplingArt`), so the fade
+            // blends style rather than swapping one plant for another.
             ZStack {
                 // Stem first, mound second: the stem's base is below the pile's
                 // crest, so the stones drawn over it are what make it emerge
                 // from the top of the pile rather than from the ground.
-                VectorStemShape(
+                // **The stem's texture changes with the climb, continuously**:
+                // solid ink at the canopy, lightening toward the drawing's
+                // shaded stem — a mid-tone body inside an inked edge — so the
+                // drawing's texture is reached rather than swapped in.
+                let stem = VectorStemShape(
                     progress: stemProgress,
                     extended: extended,
                     shootProgress: shootProgress,
                     growing: stage.rawValue
                 )
-                .fill(GardenPalette.ink)
+                ZStack {
+                    // The ink edge *beneath* the body, so only the outline
+                    // shows: stroking on top drew every stalk's outline across
+                    // the stem where branches join. All transparent at rest,
+                    // so stage 4 is exactly what it was.
+                    stem.stroke(GardenPalette.ink, lineWidth: max(1.2, size.width * 0.0058)).opacity(toward)
+                    stem.fill(Self.saplingStemTone).opacity(toward)
+                    stem.fill(GardenPalette.ink).opacity(1 - toward)
+                }
 
                 StemHighlightShape(progress: stemProgress, extended: extended)
                     .stroke(
@@ -85,6 +126,10 @@ struct SeedlingView: View {
 
                 cotyledon(mirrored: false, in: size)
                 cotyledon(mirrored: true, in: size)
+
+                if sproutStalk > 0.001 {
+                    sprout(in: size)
+                }
 
                 // The set for this point in the climb, not the raw array: the
                 // canopy draws its own copy of the branches, eased in over the
@@ -101,9 +146,40 @@ struct SeedlingView: View {
                     }
                 }
             }
+            .opacity(1 - toward)
+
+            // Always present — drawing nothing below the climb — so SwiftUI
+            // interpolates it frame by frame rather than inserting it at its
+            // final value.
+            // Taller than the plant's frame by the drawing's reach above it
+            // (its top is 16% of the canvas above; 25% leaves room), and no
+            // more: every row of the canvas is painted through two clips.
+            WarpedSaplingArt(morph: SeedlingArt.saplingMorph(extended: extended), overhang: size.height * 0.25)
+                .frame(width: size.width, height: size.height * 1.25)
+                .position(x: size.width / 2, y: size.height * 0.375)
+                .onAppear {
+                    SaplingArtPaths.prepare(size: CGSize(width: size.width, height: size.height * 1.25),
+                                            overhang: size.height * 0.25)
+                    // Fill the warp's memo for every point the climb will draw,
+                    // off the main thread: the plant's geometry is frozen above
+                    // stage 4, so these are exactly the points it will ask for,
+                    // and asking on the first frame of the climb dropped it.
+                    let rect = CGRect(origin: .zero, size: size)
+                    DispatchQueue.global(qos: .utility).async {
+                        _ = VectorStemShape(progress: 1, extended: 4.5, shootProgress: 1, growing: 5).path(in: rect)
+                        _ = StemHighlightShape(progress: 1, extended: 4.5).path(in: rect)
+                        _ = SproutStalkShape(extended: 4.5, progress: 1).path(in: rect)
+                    }
+                }
+            }
         }
         .aspectRatio(Self.aspectRatio, contentMode: .fit)
-        .onAppear(perform: play)
+        .onAppear {
+            play()
+            // The drawing's warp offsets take a moment to compute; do it while
+            // nothing is moving, ahead of the climb that needs them.
+            SaplingArtPaths.prepare()
+        }
         // The two-parameter overload is iOS 17; this project ships to 16.
         .onChange(of: stage) { new in
             grow(into: new)
@@ -120,17 +196,89 @@ struct SeedlingView: View {
         // from the fork itself. Both this point and the tilt are shared with
         // `VectorStemShape`, which aims the petiole at them.
         let attachment = SeedlingArt.stalkPoint(mirrored: mirrored, extended: extended)
-        let stalk = CGPoint(x: size.width * attachment.x, y: size.height * attachment.y)
+        // Carried onto the drawing's cotyledon by base and tip on the climb.
+        let carried = SeedlingArt.warpedBlade(
+            base: attachment, tip: SeedlingArt.cotyledonTip(mirrored: mirrored, extended: extended),
+            box: SeedlingArt.leafSize(mirrored: mirrored),
+            tilt: SeedlingArt.leafTilt(mirrored: mirrored, extended: extended), extended: extended)
+        let stalk = CGPoint(x: size.width * carried.anchor.x, y: size.height * carried.anchor.y)
 
         return blade(
             mirrored: mirrored,
-            box: SeedlingArt.leafSize(mirrored: mirrored),
-            tilt: SeedlingArt.leafTilt(mirrored: mirrored, extended: extended),
+            box: carried.box,
+            tilt: carried.tilt,
             at: stalk,
             scale: leafScale,
             opacity: leafOpacity,
             in: size
         )
+    }
+
+    /// The canopy's sprout: a short stalk up from the fork between the
+    /// cotyledons, and two tiny leaves opening at its tip. Everything is read
+    /// off `extended`, so it rises with the climb into stage 4.
+    @ViewBuilder
+    private func sprout(in size: CGSize) -> some View {
+        let tip = SeedlingArt.sproutFullTip(extended: extended)
+        let box = SeedlingArt.leafSize(mirrored: false)
+        let leaf = CGSize(width: box.width * SeedlingArt.sproutLeafScale,
+                          height: box.height * SeedlingArt.sproutLeafScale)
+        let toward = Double(SeedlingArt.saplingMorph(extended: extended))
+        // Each of the pair carried to the drawing's leader pair, by base and tip.
+        let left = SeedlingArt.warpedBlade(
+            base: tip, tip: SeedlingArt.bladeTip(base: tip, box: leaf, tilt: -14, mirrored: false),
+            box: leaf, tilt: -14, extended: extended)
+        let right = SeedlingArt.warpedBlade(
+            base: tip, tip: SeedlingArt.bladeTip(base: tip, box: leaf, tilt: 14, mirrored: true),
+            box: leaf, tilt: 14, extended: extended)
+
+        // A `Shape` so the stalk is recomputed every frame — riding the fork
+        // as the stem climbs and lengthening on its own progress — rather
+        // than drawn once at its final length.
+        // Thickening toward the drawing's leader, and taking on its texture as
+        // the stem does: an inked edge under a pale body, both transparent at
+        // rest.
+        let leaderWidth = max(0.7, size.width * (0.0042 + 0.0050 * toward))
+        let stalk = SproutStalkShape(extended: extended, progress: sproutStalk)
+        stalk.stroke(GardenPalette.ink, style: StrokeStyle(lineWidth: leaderWidth + max(1.2, size.width * 0.0058),
+                                                           lineCap: .round))
+            .opacity(toward)
+        stalk.stroke(Self.saplingStemTone, style: StrokeStyle(lineWidth: leaderWidth, lineCap: .round))
+            .opacity(toward)
+        stalk.stroke(GardenPalette.ink, style: StrokeStyle(lineWidth: leaderWidth, lineCap: .round))
+            .opacity(1 - toward)
+
+        blade(mirrored: false, box: left.box, tilt: left.tilt,
+              at: CGPoint(x: size.width * left.anchor.x, y: size.height * left.anchor.y),
+              scale: sproutLeafScale, opacity: sproutLeafOpacity, in: size)
+        blade(mirrored: true, box: right.box, tilt: right.tilt,
+              at: CGPoint(x: size.width * right.anchor.x, y: size.height * right.anchor.y),
+              scale: sproutLeafScale, opacity: sproutLeafOpacity, in: size)
+    }
+
+    /// The sprout to where `stage` has it: out when the canopy has been reached,
+    /// grown the way `open` grows a shoot's leaflets; put away below it.
+    private func growSprout(into stage: SeedlingStage, after delay: Double) {
+        guard stage.rawValue >= SeedlingStage.canopy.rawValue else {
+            withAnimation(.easeOut(duration: 0.35)) {
+                sproutStalk = 0
+                sproutLeafScale = 0.05
+                sproutLeafOpacity = 0
+            }
+            return
+        }
+        guard sproutStalk < 1 else { return }
+        withAnimation(.easeOut(duration: Self.shootDuration).delay(delay + Self.shootDelay)) {
+            sproutStalk = 1
+        }
+        // Reached at the tip — `along` 1 in `open`'s arithmetic.
+        let reached = delay + Self.shootDelay + Self.shootDuration * (0.55 + 0.22)
+        withAnimation(.spring(response: Self.leafletSettle, dampingFraction: 0.66).delay(reached)) {
+            sproutLeafScale = 1
+        }
+        withAnimation(.easeOut(duration: 0.35).delay(reached)) {
+            sproutLeafOpacity = 1
+        }
     }
 
     /// One leaflet on a side shoot. Sized as a fraction of a cotyledon so the
@@ -146,14 +294,22 @@ struct SeedlingView: View {
         // Not the leaflet's declared size: a shoot goes on growing for a stage
         // after the one that put it out.
         let scale = SeedlingArt.leafletScale(leaflet, of: shoot, extended: extended)
+        // Carried onto its leaf in the drawing by base and tip on the climb;
+        // the one with no counterpart fades instead.
+        let carried = SeedlingArt.warpedBlade(
+            base: anchor, tip: SeedlingArt.leafletTip(leaflet, of: shoot, extended: extended),
+            box: CGSize(width: box.width * scale, height: box.height * scale),
+            tilt: SeedlingArt.leafletTilt(leaflet, of: shoot, extended: extended), extended: extended)
+        let fade = SeedlingArt.fadesOnClimb(shoot: shoot.id, leaflet: index)
+            ? 1 - Double(SeedlingArt.saplingMorph(extended: extended)) : 1
 
         return blade(
             mirrored: leaflet.mirrored,
-            box: CGSize(width: box.width * scale, height: box.height * scale),
-            tilt: SeedlingArt.leafletTilt(leaflet, of: shoot, extended: extended),
-            at: CGPoint(x: size.width * anchor.x, y: size.height * anchor.y),
+            box: carried.box,
+            tilt: carried.tilt,
+            at: CGPoint(x: size.width * carried.anchor.x, y: size.height * carried.anchor.y),
             scale: leafletScale[shoot.id][index],
-            opacity: leafletOpacity[shoot.id][index],
+            opacity: leafletOpacity[shoot.id][index] * fade,
             in: size
         )
     }
@@ -218,6 +374,10 @@ struct SeedlingView: View {
         leafOpacity = 1
         extended = stage.extended
         shootProgress = 1
+        let hasSprout = stage.rawValue >= SeedlingStage.canopy.rawValue
+        sproutStalk = hasSprout ? 1 : 0
+        sproutLeafScale = hasSprout ? 1 : 0.05
+        sproutLeafOpacity = hasSprout ? 1 : 0
         for shoot in SeedlingArt.shoots {
             for (index, leaflet) in shoot.leaflets.enumerated() {
                 // Only what this stage has actually put out. A leaflet belonging
@@ -265,6 +425,7 @@ struct SeedlingView: View {
         // reset would too. Without this the view keeps the state of the stage
         // it was in and the shoots stay on screen over a plant that has none.
         guard stage != .sprout else {
+            growSprout(into: stage, after: 0)
             withAnimation(Self.extensionAnimation) {
                 extended = 0
             }
@@ -280,9 +441,12 @@ struct SeedlingView: View {
             return
         }
 
-        withAnimation(Self.extensionAnimation.delay(delay)) {
+        // Into or out of the sapling, the long climb; every other step as before.
+        let climb = stage == .sapling || extended > 4.001 ? Self.saplingClimb : Self.extensionAnimation
+        withAnimation(climb.delay(delay)) {
             extended = stage.extended
         }
+        growSprout(into: stage, after: delay)
         // Overlapping the tail of the stem's climb rather than waiting it out,
         // so the plant never looks like it has stopped.
         shootProgress = 0
@@ -387,4 +551,39 @@ struct SeedlingView: View {
     SeedlingView(stage: .shoot)
         .frame(width: 320)
         .background(GardenPalette.parchment)
+}
+
+/// The canopy's top sprout's stalk: up from the fork, between the cotyledons,
+/// drawn out to `progress` of its length. Animatable on both, like
+/// `VectorStemShape`, so it rides the climbing fork and grows visibly.
+struct SproutStalkShape: Shape {
+    var extended: CGFloat
+    var progress: Double
+
+    var animatableData: AnimatablePair<CGFloat, Double> {
+        get { AnimatablePair(extended, progress) }
+        set { extended = newValue.first; progress = newValue.second }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let w = rect.width, h = rect.height
+        let fork = SeedlingArt.junction(extended: extended)
+        let tip = SeedlingArt.sproutFullTip(extended: extended)
+        // Sampled rather than one curve, so each point can be carried by the
+        // climb's warp onto the drawing's leader.
+        let base = CGPoint(x: fork.x, y: fork.y + 0.006)
+        let control = CGPoint(x: (base.x + tip.x) / 2 + 0.006, y: (base.y + tip.y) / 2)
+        let grown = CGFloat(min(max(progress, 0), 1))
+        var path = Path()
+        for step in 0...16 {
+            let t = CGFloat(step) / 16 * grown
+            let u = 1 - t
+            let p = CGPoint(x: u * u * base.x + 2 * u * t * control.x + t * t * tip.x,
+                            y: u * u * base.y + 2 * u * t * control.y + t * t * tip.y)
+            let g = SeedlingArt.warped(p, extended: extended)
+            let point = CGPoint(x: rect.minX + w * g.x, y: rect.minY + h * g.y)
+            if step == 0 { path.move(to: point) } else { path.addLine(to: point) }
+        }
+        return path
+    }
 }

@@ -4,6 +4,24 @@
 remembered.** Delete a section when it stops being true — this file is a plan,
 not a record, and the record is `semantic/JOURNAL.md` and `git log -p`.
 
+## Apple Photos: the policy allows server analysis; the app does not do it yet (2026-11-28)
+
+The privacy policy, the permission prompt and `PrivacyInfo.xcprivacy` now say a
+photo **may** be sent to our own servers for in-house computer vision and is
+deleted straight after. **The app still analyses on the phone only**
+(`PhotosDistiller`, Vision) and uploads nothing but summaries — so today the
+policy promises less than it permits, which is the safe direction. Owed before
+the upload path ships:
+
+- **The server**: where the in-house model runs (AWS, never RIS), an upload
+  that is processed in memory and deleted on completion, and a check that no
+  copy survives — storage, logs, backups, crash dumps.
+- **Nature and location in the summary**: captured vs saved vs screenshot is
+  not yet separated (screenshots are counted; camera-taken vs saved is not),
+  and locations are still only a count of distinct places, not general areas.
+- **App Store privacy answers** in App Store Connect must match before
+  release: Photos or Videos, linked, App Functionality.
+
 ## The careers pages are built, not yet deployed (2026-10-13)
 
 `/en-us/careers/` and `/en-us/careers/apply/` exist in the tree, the home

@@ -33,6 +33,12 @@ enum DebugLaunch {
     }
     /// `-stage N` → the screen as though the first N modalities were connected.
     /// 0 is the bare sprout, 4 the full plant.
+    /// `-sapling-art 0` → keep the sapling's artwork hidden, showing the plant
+    /// the climb to it grows into — for fitting that growth to the drawing.
+    static var hidesSaplingArt: Bool {
+        UserDefaults.standard.string(forKey: "sapling-art") == "0"
+    }
+
     static var forcedStage: Int? {
         UserDefaults.standard.string(forKey: "stage").flatMap(Int.init)
     }
@@ -313,7 +319,7 @@ enum DebugLaunch {
         UserDefaults.standard.string(forKey: "bio")
     }
 
-    /// `-pick music` / `-pick media` / `-pick lifestyle` → open that modality's
+    /// `-pick music|media|lifestyle|plans|games|pets` → open that modality's
     /// source picker shortly after launch. The sheet is only reachable through
     /// a "Connect …" button, and `simctl` can send no tap.
     static var pickTarget: Modality? {
@@ -321,6 +327,9 @@ enum DebugLaunch {
         case "music": return .music
         case "media": return .media
         case "lifestyle": return .lifestyle
+        case "plans": return .plans
+        case "games": return .games
+        case "pets": return .pets
         default: return nil
         }
     }
@@ -504,7 +513,7 @@ struct StageSheet: View {
         // Bottom-aligned, matching how the plant sits on the real screen — the
         // stem's foot is the fixed point, so a taller stage reads as taller.
         ZStack(alignment: .bottomLeading) {
-            SeedlingView(stage: stage)
+            PlantIllustration(stage: stage)
 
             Text("stage \(stage.rawValue)")
                 .font(.system(size: 11, weight: .medium, design: .monospaced))

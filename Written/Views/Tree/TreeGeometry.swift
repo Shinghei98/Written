@@ -112,7 +112,15 @@ struct PageShape: Shape {
 /// where the ground is even when the frame isn't square.
 enum TreeGeometry {
     /// The tree keeps its proportions and sits on the bottom edge of the frame.
-    static func scale(in rect: CGRect) -> CGFloat { min(rect.width, rect.height) }
+    ///
+    /// **Drawn 1.2× the square (owner, 2026-11-27).** Everything placed on the
+    /// plant goes through this — the drawing, the badges' positions, the
+    /// watering can — so they all grow together and stay pinned. It grows up and
+    /// out from the soil, since the drawing is bottom-aligned. Badge *sizes* are
+    /// measured against the square itself, not this, so the controls stay the
+    /// size they were.
+    static let plantEnlargement: CGFloat = 1.37
+    static func scale(in rect: CGRect) -> CGFloat { min(rect.width, rect.height) * plantEnlargement }
 
     static func projected(_ point: CGPoint, in rect: CGRect) -> CGPoint {
         let side = scale(in: rect)
@@ -132,9 +140,18 @@ enum TreeGeometry {
         let height = side / SeedlingArt.aspectRatio
         return CGPoint(
             x: rect.midX - side / 2 + point.x * side,
-            y: rect.maxY - height + point.y * height
+            y: rect.maxY - height + point.y * height + height * plantDrop
         )
     }
+
+    /// How far the drawing is lowered, as a fraction of its own height.
+    ///
+    /// The canvas carries an empty band under the ground line, and at
+    /// `plantEnlargement` that band grew with everything else — a wide gap
+    /// opened between the soil and the rows while the sapling's top climbed into
+    /// the subtitle. Lowering the drawing spends the gap on the top instead.
+    /// `TreeView` applies the same drop, so pinned things stay pinned.
+    static let plantDrop: CGFloat = 0.18
 }
 
 /// One limb, revealed along its own length so growth reads as drawing rather
