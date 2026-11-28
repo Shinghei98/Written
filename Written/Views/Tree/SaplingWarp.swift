@@ -57,6 +57,11 @@ final class SaplingWarp {
     /// the spline afresh for each was most of a frame's budget and the frames
     /// it cost were the jumps (measured: ~6.6 ms a frame for the stem alone).
     func map(_ point: CGPoint) -> CGPoint {
+        // **Never trap on a bad point.** Converting an infinite or NaN
+        // coordinate to `Int` for the memo key is a runtime trap, and a
+        // zero-sized layout produced exactly that — the app closed whenever a
+        // sheet (the Netflix sign-in) opened over a stage-5 garden.
+        guard point.x.isFinite, point.y.isFinite, abs(point.x) < 1_000, abs(point.y) < 1_000 else { return point }
         let key = Key(x: Int((point.x * 1_000_000).rounded()), y: Int((point.y * 1_000_000).rounded()))
         lock.lock()
         if let hit = memo[key] { lock.unlock(); return hit }

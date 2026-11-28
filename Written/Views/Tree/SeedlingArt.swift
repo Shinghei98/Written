@@ -1563,7 +1563,9 @@ struct VectorStemShape: Shape {
         // Every point drawn goes through the climb's warp (`SaplingWarp`),
         // identity below stage 4's end.
         func warp(_ p: CGPoint) -> CGPoint {
-            guard SeedlingArt.saplingMorph(extended: extended) > 0 else { return p }
+            // A zero-sized rect (a sheet presenting over the garden lays it out
+            // at zero for a frame) would divide by zero below.
+            guard w > 0, h > 0, SeedlingArt.saplingMorph(extended: extended) > 0 else { return p }
             let f = CGPoint(x: (p.x - rect.minX) / w, y: (p.y - rect.minY) / h)
             let g = SeedlingArt.warped(f, extended: extended)
             return CGPoint(x: rect.minX + w * g.x, y: rect.minY + h * g.y)

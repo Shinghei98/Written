@@ -415,8 +415,9 @@ and this file holds no statuses.
   that it **never leaves the phone**. Shelf's maker sends passwords to its own
   scraping service; here the login is in the Keychain, this-device-only, and
   the app types it into the service's own sign-in page itself.
-  - **The login is asked for in Written's own sheet under a sentence saying
-    what is kept and why**, stored `AfterFirstUnlockThisDeviceOnly`, not in the
+  - **The login is typed on the service's own sign-in page, under a line saying
+    what is kept and why**, kept only once that sign-in has worked, stored
+    `AfterFirstUnlockThisDeviceOnly`, not in the
     share extension's group, not synchronisable, and passed to the page as a
     script *argument*, never spliced into script text.
   - **Signing out and Disconnect all delete it** — a deletion control names

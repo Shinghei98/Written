@@ -18,20 +18,17 @@ struct StreamingDistiller {
         }
     }
 
-    /// Connect: ask for the login when none is stored (or `askAgain`), keep it,
-    /// sign in, read, parse.
+    /// Connect: the service's own sign-in page, typed into by the person (or
+    /// filled from a stored login, unless `askAgain`). What they typed is kept
+    /// **only after the read succeeded** — a login that failed is never stored.
     @MainActor
     func distill(askAgain: Bool = false) async throws -> [DistilledRecord] {
-        var login = askAgain ? nil : StreamingCredentials.read(service)
-        if login == nil {
-            let asked = try await StreamingCredentials.ask(serviceName: displayName)
-            StreamingCredentials.save(asked, for: service)
-            login = asked
-        }
         var config = self.config
-        config.login = login
-        let text = try await WebHistoryImporter.run(config)
-        let records = try parse(text, collectedAt: Date())
+        config.login = askAgain ? nil : StreamingCredentials.read(service)
+        config.notice = "Written keeps this login on this phone only, to refresh weekly."
+        let outcome = try await WebHistoryImporter.runCapturing(config)
+        let records = try parse(outcome.text, collectedAt: Date())
+        if let typed = outcome.typedLogin { StreamingCredentials.save(typed, for: service) }
         StreamingCredentials.markRefreshed(service)
         return records
     }
@@ -73,11 +70,15 @@ struct StreamingDistiller {
     private static let chewy = WebHistoryImporter.Config(
         title: "Chewy",
         startURL: URL(string: "https://www.chewy.com/app/account/orderhistory")!,
-        isLoginPage: { url in url.path.contains("/login") || url.host?.hasPrefix("login.") == true },
+        // Chewy signs in through its identity server, `/auth/realms/chewy-user/
+        // protocol/openid-connect/…`, reached via `/api/login/…`.
+        isLoginPage: { url in
+            url.path.contains("/login") || url.path.hasPrefix("/auth/") || url.host?.hasPrefix("login.") == true
+        },
         isReady: { url in url.host?.contains("chewy.com") == true && url.path.hasPrefix("/app/account") },
         redirect: { url in
             guard url.host?.contains("chewy.com") == true, !url.path.contains("/login"),
-                  !url.path.hasPrefix("/app/account") else { return nil }
+                  !url.path.hasPrefix("/auth/"), !url.path.hasPrefix("/app/account") else { return nil }
             return URL(string: "https://www.chewy.com/app/account/orderhistory")
         },
         script: retailScript(
@@ -96,7 +97,7 @@ struct StreamingDistiller {
         },
         redirect: { url in
             guard url.host?.contains("petsmart.com") == true, !url.path.contains("login"),
-                  !url.path.hasPrefix("/account") else { return nil }
+                  !url.path.contains("sign-in"), !url.path.hasPrefix("/account") else { return nil }
             return URL(string: "https://www.petsmart.com/account/")
         },
         script: retailScript(

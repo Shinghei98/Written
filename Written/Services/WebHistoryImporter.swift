@@ -5,10 +5,15 @@ import WebKit
 /// once** — how Netflix and Crunchyroll connect (owner, 2026-11-28). Neither has
 /// a public API (Netflix retired its own in 2014).
 ///
-/// With a stored login (`StreamingCredentials`, kept on the phone only, like
-/// Shelf keeps one — Shelf on its maker's servers), the app types it into the
-/// service's sign-in page itself (`Config.isLoginPage`, `fillScript`), and the
-/// page stays visible so a code or a profile picker can be finished by hand.
+/// **The first connection is the service's own sign-in page, typed into by the
+/// person** (owner, 2026-11-28: "shelf connect shows a netflix sign in sheet,
+/// ours doesnt") — not a Written dialog. What they type is noticed by a script
+/// in its own content world (`captureScript`) and handed back with the result,
+/// so the caller can keep it once the sign-in has *worked*. With a stored login
+/// (`StreamingCredentials`, kept on the phone only, like Shelf keeps one —
+/// Shelf on its maker's servers), the app types it into the sign-in page
+/// itself (`Config.isLoginPage`, `fillScript`), and the page stays visible so
+/// a code or a profile picker can be finished by hand.
 /// The weekly refresh runs the same flow off screen and gives up quietly on
 /// anything it cannot finish alone.
 ///
@@ -39,6 +44,15 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
         var login: StreamingCredentials.Login?
         /// False for the weekly refresh: off screen, timed out, silent.
         var presentsUI = true
+        /// Shown above the page, saying what happens to what is typed there.
+        var notice: String?
+    }
+
+    /// What the read returned, and the login the person typed on the page, if
+    /// they typed one.
+    struct Outcome {
+        let text: String
+        let typedLogin: StreamingCredentials.Login?
     }
 
     enum ImportError: LocalizedError {
@@ -60,6 +74,8 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
     private var running = false
     private var finished = false
     private var fills = 0
+    private var typedEmail = ""
+    private var typedPassword = ""
 
     private init(config: Config) {
         self.config = config
@@ -67,16 +83,55 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
 
     /// Runs the flow and returns what the read script returned.
     static func run(_ config: Config) async throws -> String {
+        try await runCapturing(config).text
+    }
+
+    /// Runs the flow, also returning the login the person typed on the page.
+    static func runCapturing(_ config: Config) async throws -> Outcome {
         let importer = WebHistoryImporter(config: config)
-        return try await withCheckedThrowingContinuation { continuation in
+        let text: String = try await withCheckedThrowingContinuation { continuation in
             importer.continuation = continuation
             importer.start()
         }
+        let typed = importer.typedEmail.isEmpty || importer.typedPassword.isEmpty
+            ? nil : StreamingCredentials.Login(email: importer.typedEmail, password: importer.typedPassword)
+        return Outcome(text: text, typedLogin: typed)
     }
+
+    /// A content world of its own, so the page's scripts can neither see the
+    /// capture nor post to its handler.
+    private static let captureWorld = WKContentWorld.world(name: "written-login-capture")
+
+    /// Notices the email and password fields as the person types and posts
+    /// their values to the app — only on the service's sign-in page (checked
+    /// again on the app side), only in this world.
+    private static let captureScript = """
+    (function () {
+      function post() {
+        const user = document.querySelector('input[name="userLoginId"], input[type="email"], input[name="email"], input[autocomplete="username"], input[name="username"]');
+        const pass = document.querySelector('input[type="password"]');
+        const message = {};
+        if (user && user.value) message.email = user.value;
+        if (pass && pass.value) message.password = pass.value;
+        if (message.email || message.password) window.webkit.messageHandlers.writtenLogin.postMessage(message);
+      }
+      document.addEventListener('input', post, true);
+      document.addEventListener('change', post, true);
+      document.addEventListener('submit', post, true);
+      document.addEventListener('click', post, true);
+    })();
+    """
 
     private func start() {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
+        if config.presentsUI {
+            let controller = configuration.userContentController
+            controller.add(LoginMessageProxy(self), contentWorld: Self.captureWorld, name: "writtenLogin")
+            controller.addUserScript(WKUserScript(
+                source: Self.captureScript, injectionTime: .atDocumentEnd,
+                forMainFrameOnly: true, in: Self.captureWorld))
+        }
         let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 800), configuration: configuration)
         webView.navigationDelegate = self
         webView.allowsBackForwardNavigationGestures = true
@@ -86,6 +141,7 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
             let controller = UIViewController()
             controller.view = webView
             controller.title = config.title
+            controller.navigationItem.prompt = config.notice
             controller.navigationItem.leftBarButtonItem = UIBarButtonItem(
                 systemItem: .cancel,
                 primaryAction: UIAction { [weak self] _ in self?.finish(.failure(ImportError.cancelled)) }
@@ -121,9 +177,16 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
         if config.isReady(url) {
             running = true
             Task { await read(in: webView) }
-        } else if config.isLoginPage(url), let login = config.login, fills < 3 {
-            fills += 1
-            Task { await fill(in: webView, login: login) }
+        } else if config.isLoginPage(url) {
+            // **A sign-in page is where the flow waits** — for the stored login
+            // to be typed, or for the person to type it. Never redirected:
+            // falling through to `redirect` with no stored login sent Chewy's
+            // and PetSmart's sign-in straight back to the account page, which
+            // sent it back to sign-in, round and round.
+            if let login = config.login, fills < 3 {
+                fills += 1
+                Task { await fill(in: webView, login: login) }
+            }
         } else if let next = config.redirect(url) {
             webView.load(URLRequest(url: next))
         }
@@ -162,6 +225,7 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
         let continuation = self.continuation
         self.continuation = nil
         webView?.navigationDelegate = nil
+        webView?.configuration.userContentController.removeAllScriptMessageHandlers()
         if !config.presentsUI { webView?.removeFromSuperview() }
         let resume: () -> Void = { continuation?.resume(with: result) }
         if let host, host.presentingViewController != nil {
@@ -177,6 +241,29 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
             .first?.rootViewController
         while let presented = top?.presentedViewController { top = presented }
         return top
+    }
+}
+
+extension WebHistoryImporter {
+    /// Keeps what was typed on the sign-in page; anything posted from any other
+    /// page is ignored.
+    fileprivate func received(_ message: WKScriptMessage) {
+        guard let url = message.frameInfo.request.url ?? webView?.url, config.isLoginPage(url),
+              let body = message.body as? [String: Any] else { return }
+        if let email = body["email"] as? String, !email.isEmpty {
+            typedEmail = email.trimmingCharacters(in: .whitespaces)
+        }
+        if let password = body["password"] as? String, !password.isEmpty { typedPassword = password }
+    }
+}
+
+/// A weak hop between WebKit and the importer: the content controller retains
+/// its handlers, and the importer owns the web view.
+private final class LoginMessageProxy: NSObject, WKScriptMessageHandler {
+    weak var importer: WebHistoryImporter?
+    init(_ importer: WebHistoryImporter) { self.importer = importer }
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        MainActor.assumeIsolated { importer?.received(message) }
     }
 }
 

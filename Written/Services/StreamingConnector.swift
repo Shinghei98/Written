@@ -6,8 +6,9 @@ import UIKit
 /// itself. Neither service has a public API; Shelf's maker hands the password
 /// to its own scraping service. **Here it never leaves the phone**:
 ///
-/// - It is asked for in Written's own sheet, under a sentence saying exactly
-///   what is kept and why (`ask`), and stored in the Keychain as
+/// - It is typed by the person into the service's own sign-in page, under a
+///   line saying what is kept and why, noticed there, and stored — only once
+///   that sign-in has worked — in the Keychain as
 ///   **this-device-only, after-first-unlock** — not in the share extension's
 ///   group, not migrated by a backup, not synced to iCloud, and never sent to
 ///   Written's servers.
@@ -69,48 +70,6 @@ enum StreamingCredentials {
     /// Sign-out and Disconnect all.
     static func deleteAll() {
         for service in services { delete(service) }
-    }
-
-    // MARK: - Asking
-
-    /// Written's own sheet for the login, saying in words what happens to it.
-    @MainActor
-    static func ask(serviceName: String) async throws -> Login {
-        try await withCheckedThrowingContinuation { continuation in
-            let alert = UIAlertController(
-                title: "Sign in to \(serviceName)",
-                message: "Written keeps your \(serviceName) email and password encrypted on this phone, uses them only to read your \(serviceName == "Chewy" || serviceName == "PetSmart" ? "pets and orders" : "viewing history") now and refresh it once a week, and never sends them to Written's servers. Disconnecting deletes them.",
-                preferredStyle: .alert)
-            alert.addTextField { field in
-                field.placeholder = "Email"
-                field.keyboardType = .emailAddress
-                field.textContentType = .username
-                field.autocapitalizationType = .none
-                field.autocorrectionType = .no
-            }
-            alert.addTextField { field in
-                field.placeholder = "Password"
-                field.isSecureTextEntry = true
-                field.textContentType = .password
-            }
-            alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in
-                continuation.resume(throwing: WebHistoryImporter.ImportError.cancelled)
-            })
-            alert.addAction(UIAlertAction(title: "Connect", style: .default) { _ in
-                let email = alert.textFields?[0].text?.trimmingCharacters(in: .whitespaces) ?? ""
-                let password = alert.textFields?[1].text ?? ""
-                if email.isEmpty || password.isEmpty {
-                    continuation.resume(throwing: WebHistoryImporter.ImportError.failed("Enter your \(serviceName) email and password."))
-                } else {
-                    continuation.resume(returning: Login(email: email, password: password))
-                }
-            })
-            guard let presenter = WebHistoryImporter.topViewController() else {
-                continuation.resume(throwing: WebHistoryImporter.ImportError.failed("Couldn't open the sign-in."))
-                return
-            }
-            presenter.present(alert, animated: true)
-        }
     }
 
     // MARK: - Refreshing
