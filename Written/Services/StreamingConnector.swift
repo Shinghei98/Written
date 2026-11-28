@@ -64,7 +64,7 @@ enum StreamingCredentials {
         UserDefaults.standard.removeObject(forKey: refreshedKey(service))
     }
 
-    static let services = ["netflix", "crunchyroll"]
+    static let services = ["netflix", "crunchyroll", "chewy", "petsmart"]
 
     /// Sign-out and Disconnect all.
     static func deleteAll() {
@@ -79,7 +79,7 @@ enum StreamingCredentials {
         try await withCheckedThrowingContinuation { continuation in
             let alert = UIAlertController(
                 title: "Sign in to \(serviceName)",
-                message: "Written keeps your \(serviceName) email and password encrypted on this phone, uses them only to read your viewing history now and refresh it once a week, and never sends them to Written's servers. Disconnecting deletes them.",
+                message: "Written keeps your \(serviceName) email and password encrypted on this phone, uses them only to read your \(serviceName == "Chewy" || serviceName == "PetSmart" ? "pets and orders" : "viewing history") now and refresh it once a week, and never sends them to Written's servers. Disconnecting deletes them.",
                 preferredStyle: .alert)
             alert.addTextField { field in
                 field.placeholder = "Email"

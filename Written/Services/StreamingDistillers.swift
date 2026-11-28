@@ -9,7 +9,14 @@ import Foundation
 struct StreamingDistiller {
     let service: String
 
-    var displayName: String { service == "netflix" ? "Netflix" : "Crunchyroll" }
+    var displayName: String {
+        switch service {
+        case "netflix": return "Netflix"
+        case "crunchyroll": return "Crunchyroll"
+        case "chewy": return "Chewy"
+        default: return "PetSmart"
+        }
+    }
 
     /// Connect: ask for the login when none is stored (or `askAgain`), keep it,
     /// sign in, read, parse.
@@ -45,8 +52,144 @@ struct StreamingDistiller {
     // MARK: - Pages and scripts
 
     private var config: WebHistoryImporter.Config {
-        service == "netflix" ? Self.netflix : Self.crunchyroll
+        switch service {
+        case "netflix": return Self.netflix
+        case "crunchyroll": return Self.crunchyroll
+        case "chewy": return Self.chewy
+        default: return Self.petsmart
+        }
     }
+
+    // MARK: Pet stores (owner, 2026-11-28)
+    //
+    // Chewy and PetSmart: the account's pets and the products bought, read
+    // from the account's own pages after sign-in. **Never payment details,
+    // addresses, phone numbers or emails, and never pharmacy or prescription
+    // items** — the script drops any field or product that looks like one,
+    // and so does `retailRows` after it. Both stores run strong bot detection;
+    // the visible sign-in lets a person pass a challenge, the silent weekly
+    // refresh often will not.
+
+    private static let chewy = WebHistoryImporter.Config(
+        title: "Chewy",
+        startURL: URL(string: "https://www.chewy.com/app/account/orderhistory")!,
+        isLoginPage: { url in url.path.contains("/login") || url.host?.hasPrefix("login.") == true },
+        isReady: { url in url.host?.contains("chewy.com") == true && url.path.hasPrefix("/app/account") },
+        redirect: { url in
+            guard url.host?.contains("chewy.com") == true, !url.path.contains("/login"),
+                  !url.path.hasPrefix("/app/account") else { return nil }
+            return URL(string: "https://www.chewy.com/app/account/orderhistory")
+        },
+        script: retailScript(
+            orders: ["/app/account/orderhistory", "/app/account/autoship"],
+            pets: ["/app/account/pets", "/app/account/pet-profiles", "/app/account/petprofile"],
+            productLink: #"\/dp\/\d+"#)
+    )
+
+    private static let petsmart = WebHistoryImporter.Config(
+        title: "PetSmart",
+        startURL: URL(string: "https://www.petsmart.com/account/")!,
+        isLoginPage: { url in url.path.contains("login") || url.path.contains("sign-in") },
+        isReady: { url in
+            url.host?.contains("petsmart.com") == true && url.path.hasPrefix("/account")
+                && !url.path.contains("login")
+        },
+        redirect: { url in
+            guard url.host?.contains("petsmart.com") == true, !url.path.contains("login"),
+                  !url.path.hasPrefix("/account") else { return nil }
+            return URL(string: "https://www.petsmart.com/account/")
+        },
+        script: retailScript(
+            orders: ["/order-history/", "/account/order-history/", "/account/orders/", "/orders/"],
+            pets: ["/account/my-pets/", "/account/pets/", "/my-pets/"],
+            productLink: #"-\d{4,}\.html"#)
+    )
+
+    /// One script for both stores: fetch each candidate page with the
+    /// signed-in session, read the JSON the page embeds and its product links,
+    /// and return products and pets — with personal and pharmacy fields gone.
+    private static func retailScript(orders: [String], pets: [String], productLink: String) -> String {
+        let head = "const ORDERS = \(jsArray(orders)), PETS = \(jsArray(pets));\nconst LINK = new RegExp(\(jsString(productLink)));\n"
+        return head + retailBody
+    }
+
+    private static func jsArray(_ items: [String]) -> String {
+        "[" + items.map(jsString).joined(separator: ", ") + "]"
+    }
+
+    private static func jsString(_ s: String) -> String {
+        let data = try? JSONSerialization.data(withJSONObject: [s])
+        let array = data.flatMap { String(data: $0, encoding: .utf8) } ?? "[\"\"]"
+        return String(array.dropFirst().dropLast())
+    }
+
+    private static let retailBody = #"""
+    const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+    await sleep(2000);
+    const PRIVATE = /address|street|city|zip|postal|card|payment|billing|phone|email|cvv|expir|account.?number/i;
+    const PHARMACY = /pharmacy|prescription|\brx\b|veterinar/i;
+    const pages = {};
+    const products = new Map();
+    const petsFound = new Map();
+    function walk(node, visit, depth = 0) {
+      if (!node || depth > 14 || typeof node !== 'object') return;
+      visit(node);
+      for (const k of Object.keys(node)) walk(node[k], visit, depth + 1);
+    }
+    function clean(o) {
+      const out = {};
+      for (const [k, v] of Object.entries(o)) {
+        if (PRIVATE.test(k) || v === null || typeof v === 'object') continue;
+        out[k] = v;
+      }
+      return out;
+    }
+    function jsonIn(doc) {
+      const blobs = [];
+      for (const s of doc.querySelectorAll('script[type="application/json"], script#__NEXT_DATA__, script[type="application/ld+json"]')) {
+        try { blobs.push(JSON.parse(s.textContent)); } catch (e) {}
+      }
+      return blobs;
+    }
+    async function read(path) {
+      try {
+        const r = await fetch(path, { credentials: 'include' });
+        pages[path] = r.status;
+        if (!r.ok) return null;
+        return new DOMParser().parseFromString(await r.text(), 'text/html');
+      } catch (e) { pages[path] = 'error'; return null; }
+    }
+    function addProduct(name, url, id, extra) {
+      if (!name || PHARMACY.test(name) || (url && PHARMACY.test(url))) return;
+      const key = id || url || name;
+      const p = products.get(key) || { name, url: url || '', id: id || '', seen: 0, ...extra };
+      p.seen += 1;
+      products.set(key, p);
+    }
+    for (const doc of [document, ...(await Promise.all(ORDERS.map(read)))].filter(Boolean)) {
+      for (const a of doc.querySelectorAll('a[href]')) {
+        const href = a.getAttribute('href') || '';
+        const name = (a.getAttribute('title') || a.textContent || '').trim().replace(/\s+/g, ' ');
+        if (LINK.test(href) && name.length > 3) addProduct(name, href.split('?')[0], '', {});
+      }
+      for (const blob of jsonIn(doc)) walk(blob, o => {
+        const id = o.sku || o.partNumber || o.catalogEntryId || o.productId;
+        const name = o.productName || o.itemName || (id ? o.name : null);
+        if (typeof name === 'string' && (id || o.price !== undefined))
+          addProduct(name, o.url || o.productUrl || '', String(id || ''), clean(o));
+      });
+    }
+    for (const doc of [document, ...(await Promise.all(PETS.map(read)))].filter(Boolean)) {
+      for (const blob of jsonIn(doc)) walk(blob, o => {
+        const name = o.petName || (o.species || o.breed || o.petType ? o.name : null);
+        if (typeof name === 'string' && (o.species || o.breed || o.petType || o.type === 'Dog' || o.type === 'Cat')) {
+          const c = clean(o);
+          petsFound.set(name + '|' + (c.species || c.petType || c.type || ''), c);
+        }
+      });
+    }
+    return JSON.stringify({ kind: 'retail', products: [...products.values()], pets: [...petsFound.values()], pages });
+    """#
 
     private static let netflix = WebHistoryImporter.Config(
         title: "Netflix",
@@ -155,6 +298,8 @@ struct StreamingDistiller {
                 : Self.crunchyrollRows(items, collectedAt: collectedAt)
         case "csv":
             return try Self.netflixCSVRows(body["text"] as? String ?? "", collectedAt: collectedAt)
+        case "retail":
+            return try Self.retailRows(source: service, displayName: displayName, body, collectedAt: collectedAt)
         case "error":
             throw WebHistoryImporter.ImportError.failed(
                 "\(displayName) didn't let us read your history (step: \(body["step"] as? String ?? "?")). Please try again.")
@@ -262,6 +407,50 @@ struct StreamingDistiller {
             return (id, title, show, date, ExtraFields.make(fields))
         }
         return try rows(source: "crunchyroll", viewings: viewings, collectedAt: collectedAt)
+    }
+}
+
+extension StreamingDistiller {
+    /// Pets and purchased products, with the personal and pharmacy filter
+    /// applied again on this side: what the page script drops, the parser
+    /// drops too.
+    static func retailRows(source: String, displayName: String, _ body: [String: Any], collectedAt: Date) throws -> [DistilledRecord] {
+        let privateKey = try! NSRegularExpression(
+            pattern: "address|street|city|zip|postal|card|payment|billing|phone|email|cvv|expir|account.?number",
+            options: .caseInsensitive)
+        let pharmacy = try! NSRegularExpression(pattern: #"pharmacy|prescription|\brx\b|veterinar"#, options: .caseInsensitive)
+        func matches(_ re: NSRegularExpression, _ s: String) -> Bool {
+            re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil
+        }
+        func safe(_ fields: [String: Any]) -> [String: Any] {
+            fields.filter { !matches(privateKey, $0.key) }
+        }
+        var records: [DistilledRecord] = []
+        for pet in body["pets"] as? [[String: Any]] ?? [] {
+            let fields = safe(pet)
+            let name = fields["petName"] as? String ?? fields["name"] as? String ?? "Pet"
+            let kind = (fields["species"] ?? fields["petType"] ?? fields["type"]).map { "\($0)" } ?? ""
+            let breed = (fields["breed"] ?? fields["breedName"]).map { "\($0)" } ?? ""
+            records.append(DistilledRecord(
+                source: source, dataType: "pet", itemID: "\(name)|\(kind)", name: name, creator: kind,
+                detail: [kind, breed].filter { !$0.isEmpty }.joined(separator: " · "),
+                extra: ExtraFields.make(fields, skipping: ["petName", "name"]), collectedAt: collectedAt))
+        }
+        for product in body["products"] as? [[String: Any]] ?? [] {
+            let fields = safe(product)
+            guard let name = fields["name"] as? String, !matches(pharmacy, name) else { continue }
+            let url = fields["url"] as? String ?? ""
+            let id = (fields["id"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? (url.isEmpty ? name : url)
+            records.append(DistilledRecord(
+                source: source, dataType: "purchased_product", itemID: id, name: name, creator: "",
+                detail: displayName, extra: ExtraFields.make(fields, skipping: ["name"]), collectedAt: collectedAt))
+        }
+        guard !records.isEmpty else {
+            let pages = (body["pages"] as? [String: Any] ?? [:]).map { "\($0.key) \($0.value)" }.sorted().joined(separator: ", ")
+            throw WebHistoryImporter.ImportError.failed(
+                "Couldn't find pets or orders in your \(displayName) account (\(pages.isEmpty ? "no pages" : pages)).")
+        }
+        return records
     }
 }
 

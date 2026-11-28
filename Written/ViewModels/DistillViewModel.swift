@@ -16,9 +16,12 @@ final class DistillViewModel: ObservableObject {
     /// Beta only; removed before the App Store build. See `Modality.sources`.
     @Published var spotifyStatus: SourceStatus = .idle
     @Published var steamStatus: SourceStatus = .idle
+    @Published var twitchStatus: SourceStatus = .idle
     @Published var photosStatus: SourceStatus = .idle
     @Published var netflixStatus: SourceStatus = .idle
     @Published var crunchyrollStatus: SourceStatus = .idle
+    @Published var chewyStatus: SourceStatus = .idle
+    @Published var petsmartStatus: SourceStatus = .idle
     @Published private(set) var records: [DistilledRecord] = []
 
     @Published var isExporterPresented = false
@@ -220,7 +223,7 @@ final class DistillViewModel: ObservableObject {
         var running: Set<String> = []
         for source in ["youtube", "apple_music", "health", "apple_podcasts",
                        "apple_calendar", "google_calendar", "outlook_calendar",
-                       "spotify", "steam", "photos", "netflix", "crunchyroll"]
+                       "spotify", "steam", "photos", "netflix", "crunchyroll", "chewy", "petsmart", "twitch"]
             where status(for: source).isRunning {
             running.insert(source)
         }
@@ -240,9 +243,12 @@ final class DistillViewModel: ObservableObject {
         case "outlook_calendar": return outlookCalendarStatus
         case "spotify": return spotifyStatus
         case "steam": return steamStatus
+        case "twitch": return twitchStatus
         case "photos": return photosStatus
         case "netflix": return netflixStatus
         case "crunchyroll": return crunchyrollStatus
+        case "chewy": return chewyStatus
+        case "petsmart": return petsmartStatus
         default: return .idle
         }
     }
@@ -302,8 +308,9 @@ final class DistillViewModel: ObservableObject {
         case "outlook_calendar": distillOutlookCalendar()
         case "spotify": distillSpotify()
         case "steam": distillSteam()
+        case "twitch": distillTwitch()
         case "photos": distillPhotos()
-        case "netflix", "crunchyroll": distillStreaming(source)
+        case "netflix", "crunchyroll", "chewy", "petsmart": distillStreaming(source)
         default: break
         }
     }
@@ -1122,6 +1129,25 @@ final class DistillViewModel: ObservableObject {
     /// through the `steam` edge function — see `SteamDistiller`. A library
     /// Steam will not show (private game details) fails with the setting to
     /// change, never as an empty connection.
+    /// **Twitch**, through its own consent screen and the `twitch` edge
+    /// function — see `TwitchDistiller`. The token is revoked as soon as the
+    /// follows are read.
+    func distillTwitch() {
+        guard !twitchStatus.isRunning else { return }
+        twitchStatus = .running
+        Task {
+            do {
+                let newRecords = try await TwitchDistiller().distill()
+                replaceRecords(from: "twitch", with: newRecords)
+                twitchStatus = .done(count: newRecords.count)
+            } catch TwitchDistiller.TwitchError.cancelled {
+                twitchStatus = .idle
+            } catch {
+                twitchStatus = Self.status(after: error)
+            }
+        }
+    }
+
     func distillSteam() {
         guard !steamStatus.isRunning else { return }
         steamStatus = .running
@@ -1180,7 +1206,12 @@ final class DistillViewModel: ObservableObject {
     }
 
     private func setStreamingStatus(_ source: String, _ status: SourceStatus) {
-        if source == "netflix" { netflixStatus = status } else { crunchyrollStatus = status }
+        switch source {
+        case "netflix": netflixStatus = status
+        case "crunchyroll": crunchyrollStatus = status
+        case "chewy": chewyStatus = status
+        default: petsmartStatus = status
+        }
     }
 
     /// The weekly refresh of a kept streaming login, from `AppShell` when the

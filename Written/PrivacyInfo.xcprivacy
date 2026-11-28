@@ -178,12 +178,22 @@
 		     Steam's terms keep the API key server-side, and stored with the
 		     rest. Steam is not in the raw archive below.
 
+		     From Twitch: the profile, every followed channel and what it
+		     streams, read once through the `twitch` edge function, whose token
+		     is revoked as soon as the reading is done.
+
 		     From Netflix and Crunchyroll: the viewing history of the chosen
 		     profile — every title and when — read by the app on the phone
 		     after signing in on the service's own page, and synced like any
 		     source. The login for each is kept in the Keychain, this device
 		     only, and never transmitted to us, so it is not "collected" in
 		     this manifest's sense; the privacy policy still says it is kept.
+
+		     From Chewy and PetSmart, the same way: the account's pets (name,
+		     species, breed, birthday, weight) and purchased product names and
+		     links. Fields that look like addresses, payment, phone or email are
+		     dropped by the page script and again by the parser, and pharmacy or
+		     prescription items are never read.
 
 		     And from Apple Photos, **results, not photographs**: what each
 		     photo shows, whether it was captured, saved or screenshotted, the

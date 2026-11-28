@@ -431,6 +431,18 @@ and this file holds no statuses.
   - **Never move the login to a server** without the privacy policy, the
     App Store answers and a security review moving with it.
 
+- **Chewy and PetSmart** (`StreamingDistiller`, same kept-login flow as
+  Netflix) — the Pets branch's sources (owner, 2026-11-28): the account's pets
+  and purchased products, read from its own pages after sign-in.
+  - **Never payment details, addresses, phone numbers or emails, and never
+    pharmacy or prescription items** — filtered twice, in the page script and
+    in `retailRows`, so one forgetting cannot leak what the other drops.
+  - **Both stores run strong bot detection**: the visible sign-in lets a person
+    pass a challenge; the silent weekly refresh often will not, and is allowed
+    to fail quietly.
+  - **Marks are the stores' own app icons**, supplied by the owner — as for
+    Steam, Netflix and Crunchyroll, every source wears its authentic logo.
+
 - **Apple Photos** (`PhotosDistiller`) — Lifestyle's second source (owner,
   2026-11-28), one system sheet like Health. Each photo is described by its
   **nature** (captured by the camera, saved from elsewhere, or a screenshot),
@@ -454,6 +466,18 @@ and this file holds no statuses.
     the same requests on the Mac, which uses the device's models.
   - **Cats and dogs found here do not connect Pets** (owner): Pets stays empty
     until it has a source of its own.
+
+- **Twitch** (`TwitchDistiller`, edge function `twitch`) — the Games branch's
+  second source (owner, 2026-11-28): an official API, so it connects like
+  Steam, not like Netflix — Twitch's own consent screen, `user:read:follows`
+  only, **no password in Written**.
+  - **The client secret lives in the function** (`TWITCH_CLIENT_SECRET`); the
+    app never needs even the client id, since the function starts the flow.
+  - **The token never travels raw**: it returns to the app AES-GCM-sealed in a
+    five-minute ticket, and **is revoked the moment the follows are read** —
+    nothing kept here or at Twitch. Deploy with JWT verification off.
+  - The registered OAuth redirect must be exactly the function's URL.
+  - No watch history is available to apps; follows and what they stream are.
 
 - **Google Health is not possible on iOS**, settled rather than deferred. Fit
   REST is closed to new signups and dies end of 2026; Health Connect is

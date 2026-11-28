@@ -2042,9 +2042,12 @@ struct AppMark: View {
         case "google_calendar": googleCalendar
         case "outlook_calendar": outlookCalendar
         case "steam": steam
+        case "twitch": twitch
         case "photos": photos
         case "netflix": netflix
         case "crunchyroll": crunchyroll
+        case "chewy": chewy
+        case "petsmart": petsmart
         default: unknown
         }
     }
@@ -2116,6 +2119,9 @@ struct AppMark: View {
     /// **No longer drawn by hand, after three wrong attempts.** Each was
     /// reasoned from a render and each got the geometry wrong in a different
     /// way; the coordinates now come from the SVG's own path data.
+    /// Twitch's mark: its own app icon (owner, 2026-11-28).
+    private var twitch: some View { appIcon("TwitchLogo") }
+
     /// Steam's mark: its own logo (owner, 2026-11-28), from the SVG they
     /// supplied, rendered to a vector PDF (`SteamLogo` asset).
     private var steam: some View {
@@ -2144,6 +2150,19 @@ struct AppMark: View {
     /// marks use.
     private var netflix: some View { whiteTile { NetflixMark().frame(width: diameter * 0.46, height: diameter * 0.74) } }
     private var crunchyroll: some View { whiteTile { CrunchyrollMark().frame(width: diameter * 0.74, height: diameter * 0.74) } }
+
+    /// Chewy's and PetSmart's marks: their own app icons (owner,
+    /// 2026-11-28), trimmed to the icon and clipped to the marks' corners.
+    private var chewy: some View { appIcon("ChewyLogo") }
+    private var petsmart: some View { appIcon("PetSmartLogo") }
+
+    private func appIcon(_ name: String) -> some View {
+        Image(name)
+            .resizable()
+            .interpolation(.high)
+            .frame(width: diameter, height: diameter)
+            .clipShape(RoundedRectangle(cornerRadius: diameter * 0.24, style: .continuous))
+    }
 
     private func whiteTile<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         RoundedRectangle(cornerRadius: diameter * 0.26)
@@ -2720,7 +2739,7 @@ struct SourcePickerSheet: View {
     static func note(forSource source: String) -> String? {
         switch source {
         case "health": return "Switch on what you'll share — or Turn On All — then Allow."
-        case "netflix", "crunchyroll": return "Your login is kept encrypted on this phone only."
+        case "netflix", "crunchyroll", "chewy", "petsmart": return "Your login is kept encrypted on this phone only."
         default: return nil
         }
     }

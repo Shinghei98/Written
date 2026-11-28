@@ -204,8 +204,13 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         // Steam first (owner, 2026-11-28): iOS cannot list installed apps,
         // so "Apple Games" has nothing to read; Steam's Web API has the whole
         // library. Pets has no integration yet: PetSmart / Chewy.
-        case .games: return ["steam"]
-        case .pets: return []
+        // Twitch beside Steam (owner, 2026-11-28): followed channels and the
+        // games they stream, through Twitch's own consent screen.
+        case .games: return ["steam", "twitch"]
+        // Chewy and PetSmart (owner, 2026-11-28): signed in on their own pages
+        // with the login kept on the phone, like Netflix — pets and products,
+        // never payment, address or pharmacy details.
+        case .pets: return ["chewy", "petsmart"]
         }
     }
 
@@ -217,7 +222,7 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         switch self {
         // Steam is live; nothing else for games is planned yet.
         case .games: return []
-        case .pets: return ["PetSmart", "Chewy"]
+        case .pets: return []
         default: return []
         }
     }
@@ -294,9 +299,12 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         case "google_calendar": return "Google Calendar"
         case "outlook_calendar": return "Outlook Calendar"
         case "steam": return "Steam"
+        case "twitch": return "Twitch"
         case "photos": return "Apple Photos"
         case "netflix": return "Netflix"
         case "crunchyroll": return "Crunchyroll"
+        case "chewy": return "Chewy"
+        case "petsmart": return "PetSmart"
         default: return source
         }
     }
@@ -313,9 +321,12 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         case "google_calendar": return "calendar.badge.clock"
         case "outlook_calendar": return "calendar.badge.plus"
         case "steam": return "gamecontroller.fill"
+        case "twitch": return "tv.and.mediabox"
         case "photos": return "photo.on.rectangle"
         case "netflix": return "tv.fill"
         case "crunchyroll": return "play.tv.fill"
+        case "chewy": return "pawprint.fill"
+        case "petsmart": return "cart.fill"
         default: return "app"
         }
     }
