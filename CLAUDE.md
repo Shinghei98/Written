@@ -467,6 +467,29 @@ and this file holds no statuses.
   - **Cats and dogs found here do not connect Pets** (owner): Pets stays empty
     until it has a source of its own.
 
+- **App Store** (`AppStoreDistiller`) — **`ARCHIVED-APPSTORE`: hidden (owner,
+  2026-11-28, "so unreliable")** — out of `Modality.sources` and with
+  `LSApplicationQueriesSchemes` emptied; restoring is the source string plus a
+  re-run of `tools/app_store_probes.py`. The Games branch's third source (owner,
+  2026-11-28): which of fifty popular **apps of every kind** are installed, via
+  `canOpenURL`; rows carry the app's category, so a game is told from the rest.
+  - **Fifty is iOS's hard limit**: since iOS 15 every `LSApplicationQueriesSchemes`
+    entry past the fiftieth is ignored, so the list is *chosen*, not complete.
+    `tools/app_store_probes.py` picks it from the owner's market chart CSV
+    (scored by rank, Written's markets ×3, the overall free chart above category
+    and paid charts, schemes shared by two apps skipped, `EXTRAS` always in) and
+    writes both `AppStoreProbeList.swift` and the plist entries — **re-run it
+    rather than editing either by hand**, and remember any other feature that
+    needs a queried scheme now competes for those fifty.
+  - **A missed app is a data gap, not a bug**: Clash of Clans was invisible
+    because the file carried only its China build, without a scheme. The
+    generator prints apps popular in Written's markets that lack a scheme;
+    verify one's scheme and add it to `EXTRAS`. Check against a real phone's
+    installed list (`devicectl device info apps --include-default-apps`).
+  - **App Review risk, accepted by the owner**: checking for installed apps to
+    build a profile is the kind of device fingerprinting reviewers question.
+    The policy says exactly what is checked and kept.
+
 - **Twitch** (`TwitchDistiller`, edge function `twitch`) — the Games branch's
   second source (owner, 2026-11-28): an official API, so it connects like
   Steam, not like Netflix — Twitch's own consent screen, `user:read:follows`

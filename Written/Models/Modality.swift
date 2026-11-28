@@ -206,6 +206,10 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         // library. Pets has no integration yet: PetSmart / Chewy.
         // Twitch beside Steam (owner, 2026-11-28): followed channels and the
         // games they stream, through Twitch's own consent screen.
+        // ARCHIVED-APPSTORE (owner, 2026-11-28: "hide the appstore for now,
+        // since it's so unreliable"): `"app_store"` comes back here, and
+        // `tools/app_store_probes.py` re-writes `LSApplicationQueriesSchemes`,
+        // which was emptied so the shipped app declares no unused schemes.
         case .games: return ["steam", "twitch"]
         // Chewy and PetSmart (owner, 2026-11-28): signed in on their own pages
         // with the login kept on the phone, like Netflix — pets and products,
@@ -300,6 +304,7 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         case "outlook_calendar": return "Outlook Calendar"
         case "steam": return "Steam"
         case "twitch": return "Twitch"
+        case "app_store": return "App Store"
         case "photos": return "Apple Photos"
         case "netflix": return "Netflix"
         case "crunchyroll": return "Crunchyroll"
@@ -322,6 +327,7 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         case "outlook_calendar": return "calendar.badge.plus"
         case "steam": return "gamecontroller.fill"
         case "twitch": return "tv.and.mediabox"
+        case "app_store": return "app.badge"
         case "photos": return "photo.on.rectangle"
         case "netflix": return "tv.fill"
         case "crunchyroll": return "play.tv.fill"

@@ -2043,6 +2043,7 @@ struct AppMark: View {
         case "outlook_calendar": outlookCalendar
         case "steam": steam
         case "twitch": twitch
+        case "app_store": appStore
         case "photos": photos
         case "netflix": netflix
         case "crunchyroll": crunchyroll
@@ -2119,6 +2120,16 @@ struct AppMark: View {
     /// **No longer drawn by hand, after three wrong attempts.** Each was
     /// reasoned from a render and each got the geometry wrong in a different
     /// way; the coordinates now come from the SVG's own path data.
+    /// The App Store's mark: its own logo (owner, 2026-11-28), from the SVG
+    /// supplied, rendered to a vector PDF (`AppStoreLogo`).
+    private var appStore: some View {
+        Image("AppStoreLogo")
+            .resizable()
+            .interpolation(.high)
+            .frame(width: diameter, height: diameter)
+            .clipShape(RoundedRectangle(cornerRadius: diameter * 0.24, style: .continuous))
+    }
+
     /// Twitch's mark: its own app icon (owner, 2026-11-28).
     private var twitch: some View { appIcon("TwitchLogo") }
 

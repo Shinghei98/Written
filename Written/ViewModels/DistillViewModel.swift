@@ -17,6 +17,7 @@ final class DistillViewModel: ObservableObject {
     @Published var spotifyStatus: SourceStatus = .idle
     @Published var steamStatus: SourceStatus = .idle
     @Published var twitchStatus: SourceStatus = .idle
+    @Published var appStoreStatus: SourceStatus = .idle
     @Published var photosStatus: SourceStatus = .idle
     @Published var netflixStatus: SourceStatus = .idle
     @Published var crunchyrollStatus: SourceStatus = .idle
@@ -223,7 +224,7 @@ final class DistillViewModel: ObservableObject {
         var running: Set<String> = []
         for source in ["youtube", "apple_music", "health", "apple_podcasts",
                        "apple_calendar", "google_calendar", "outlook_calendar",
-                       "spotify", "steam", "photos", "netflix", "crunchyroll", "chewy", "petsmart", "twitch"]
+                       "spotify", "steam", "photos", "netflix", "crunchyroll", "chewy", "petsmart", "twitch", "app_store"]
             where status(for: source).isRunning {
             running.insert(source)
         }
@@ -244,6 +245,7 @@ final class DistillViewModel: ObservableObject {
         case "spotify": return spotifyStatus
         case "steam": return steamStatus
         case "twitch": return twitchStatus
+        case "app_store": return appStoreStatus
         case "photos": return photosStatus
         case "netflix": return netflixStatus
         case "crunchyroll": return crunchyrollStatus
@@ -309,6 +311,7 @@ final class DistillViewModel: ObservableObject {
         case "spotify": distillSpotify()
         case "steam": distillSteam()
         case "twitch": distillTwitch()
+        case "app_store": distillAppStore()
         case "photos": distillPhotos()
         case "netflix", "crunchyroll", "chewy", "petsmart": distillStreaming(source)
         default: break
@@ -1144,6 +1147,24 @@ final class DistillViewModel: ObservableObject {
                 twitchStatus = .idle
             } catch {
                 twitchStatus = Self.status(after: error)
+            }
+        }
+    }
+
+    /// **App Store**: which of the fifty listed popular games are installed —
+    /// see `AppStoreDistiller`. Instant and on the phone; a short pause keeps
+    /// the watering visible, as a real read would.
+    func distillAppStore() {
+        guard !appStoreStatus.isRunning else { return }
+        appStoreStatus = .running
+        Task {
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            do {
+                let newRecords = try AppStoreDistiller().distill()
+                replaceRecords(from: "app_store", with: newRecords)
+                appStoreStatus = .done(count: newRecords.count)
+            } catch {
+                appStoreStatus = Self.status(after: error)
             }
         }
     }
