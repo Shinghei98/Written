@@ -158,7 +158,9 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         // after Apple Calendar — a podcast is hours of attention given to one
         // show over weeks, which is a stronger claim about a person than a
         // follow costs.
-        case .media: return ["apple_podcasts", "youtube"]
+        // Netflix and Crunchyroll (owner, 2026-11-28): signed in on their own
+        // pages with a login kept on the phone — see `StreamingConnector`.
+        case .media: return ["apple_podcasts", "youtube", "netflix", "crunchyroll"]
         // Not in `written_api.xlsx` — the first source that isn't. A calendar
         // is where a bought ticket lands by itself: Eventbrite, Ticketmaster
         // and Dice all write the booking straight in, so an event someone paid
@@ -293,6 +295,8 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         case "outlook_calendar": return "Outlook Calendar"
         case "steam": return "Steam"
         case "photos": return "Apple Photos"
+        case "netflix": return "Netflix"
+        case "crunchyroll": return "Crunchyroll"
         default: return source
         }
     }
@@ -310,6 +314,8 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         case "outlook_calendar": return "calendar.badge.plus"
         case "steam": return "gamecontroller.fill"
         case "photos": return "photo.on.rectangle"
+        case "netflix": return "tv.fill"
+        case "crunchyroll": return "play.tv.fill"
         default: return "app"
         }
     }

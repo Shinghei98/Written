@@ -2043,6 +2043,8 @@ struct AppMark: View {
         case "outlook_calendar": outlookCalendar
         case "steam": steam
         case "photos": photos
+        case "netflix": netflix
+        case "crunchyroll": crunchyroll
         default: unknown
         }
     }
@@ -2114,17 +2116,12 @@ struct AppMark: View {
     /// **No longer drawn by hand, after three wrong attempts.** Each was
     /// reasoned from a render and each got the geometry wrong in a different
     /// way; the coordinates now come from the SVG's own path data.
-    /// Steam's row mark: a controller on Steam's navy, not Valve's logo —
-    /// the terms license the logo for links to Steam, and a small mark beside
-    /// the other apps' is not that.
+    /// Steam's mark: its own logo (owner, 2026-11-28), from the SVG they
+    /// supplied, rendered to a vector PDF (`SteamLogo` asset).
     private var steam: some View {
-        RoundedRectangle(cornerRadius: diameter * 0.26)
-            .fill(Color(red: 0.09, green: 0.16, blue: 0.24))
-            .overlay {
-                Image(systemName: "gamecontroller.fill")
-                    .font(.system(size: diameter * 0.46, weight: .semibold))
-                    .foregroundStyle(Color(red: 0.40, green: 0.75, blue: 0.96))
-            }
+        Image("SteamLogo")
+            .resizable()
+            .interpolation(.high)
             .frame(width: diameter, height: diameter)
     }
 
@@ -2139,6 +2136,23 @@ struct AppMark: View {
                     .strokeBorder(GardenPalette.ink.opacity(0.10), lineWidth: 1)
             }
             .overlay { PhotosPinwheel().frame(width: diameter * 0.80, height: diameter * 0.80) }
+            .frame(width: diameter, height: diameter)
+    }
+
+    /// Netflix's and Crunchyroll's row marks (owner, 2026-11-28): their
+    /// logos, drawn rather than embedded, on the white tile the other app
+    /// marks use.
+    private var netflix: some View { whiteTile { NetflixMark().frame(width: diameter * 0.46, height: diameter * 0.74) } }
+    private var crunchyroll: some View { whiteTile { CrunchyrollMark().frame(width: diameter * 0.74, height: diameter * 0.74) } }
+
+    private func whiteTile<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        RoundedRectangle(cornerRadius: diameter * 0.26)
+            .fill(.white)
+            .overlay {
+                RoundedRectangle(cornerRadius: diameter * 0.26)
+                    .strokeBorder(GardenPalette.ink.opacity(0.10), lineWidth: 1)
+            }
+            .overlay { content() }
             .frame(width: diameter, height: diameter)
     }
 
@@ -2706,6 +2720,7 @@ struct SourcePickerSheet: View {
     static func note(forSource source: String) -> String? {
         switch source {
         case "health": return "Switch on what you'll share — or Turn On All — then Allow."
+        case "netflix", "crunchyroll": return "Your login is kept encrypted on this phone only."
         default: return nil
         }
     }
@@ -2771,7 +2786,8 @@ struct SourcePickerSheet: View {
         case 0 where !modality.plannedApps.isEmpty: return "Coming soon."
         case 0: return "Nothing here can be connected from this device."
         case 1: return "One tap, and the branch starts growing."
-        default: return "Either one grows the branch. Both grow it further."
+        case 2: return "Either one grows the branch. Both grow it further."
+        default: return "Any one grows the branch. Each more grows it further."
         }
     }
 
@@ -2840,17 +2856,10 @@ struct SourcePickerSheet: View {
                 // `Modality.icon(forSource:)` rather than a local guess — it
                 // already knows every source's mark, and the badges on the plant
                 // draw from the same place, so an app looks the same everywhere.
-                // Apple Photos shows its pinwheel here too (owner, 2026-11-28).
-                Group {
-                    if source == "photos" {
-                        PhotosPinwheel().frame(width: 22, height: 22)
-                    } else {
-                        Image(systemName: Modality.icon(forSource: source))
-                            .font(.system(size: 17))
-                            .foregroundStyle(GardenPalette.gold)
-                    }
-                }
-                .frame(width: 28)
+                // **The same coloured mark the app wears once connected**
+                // (owner, 2026-11-28): one picture of an app everywhere, rather
+                // than a gold glyph here and its real mark after.
+                AppMark(source: source, diameter: 28)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(Modality.displayName(forSource: source))
@@ -3024,6 +3033,63 @@ struct PhotosPinwheel: View {
             }
             .compositingGroup()
             .frame(width: geometry.size.width, height: geometry.size.height)
+        }
+    }
+}
+
+/// Netflix's ribbon N, measured off the logo (825 × 1470): two uprights in the
+/// darker red, the diagonal in the bright red over them, and the thin shadow
+/// where the diagonal leaves each upright.
+struct NetflixMark: View {
+    var body: some View {
+        Canvas { context, size in
+            let w = size.width, h = size.height
+            let bar = w * 0.355
+            let dark = Color(red: 0.69, green: 0.02, blue: 0.06)
+            let shade = Color(red: 0.59, green: 0.01, blue: 0.05)
+            let bright = Color(red: 0.90, green: 0.04, blue: 0.08)
+            func poly(_ points: [CGPoint]) -> Path {
+                var p = Path(); p.addLines(points); p.closeSubpath(); return p
+            }
+            // Uprights, the right one ending a touch lower, as drawn.
+            context.fill(poly([.init(x: 0, y: 0), .init(x: bar, y: 0), .init(x: bar, y: h * 0.985),
+                               .init(x: 0, y: h)]), with: .color(dark))
+            context.fill(poly([.init(x: w - bar, y: 0), .init(x: w, y: 0), .init(x: w, y: h),
+                               .init(x: w - bar, y: h * 0.985)]), with: .color(dark))
+            // The shadows the diagonal casts on each upright.
+            context.fill(poly([.init(x: 0, y: 0), .init(x: bar, y: h * 0.62), .init(x: bar, y: h * 0.70)]),
+                         with: .color(shade))
+            context.fill(poly([.init(x: w - bar, y: h * 0.30), .init(x: w - bar, y: h * 0.38), .init(x: w, y: h)]),
+                         with: .color(shade))
+            // The diagonal ribbon, top-left to bottom-right.
+            context.fill(poly([.init(x: 0, y: 0), .init(x: bar, y: 0), .init(x: w, y: h),
+                               .init(x: w - bar, y: h * 0.985)]), with: .color(bright))
+        }
+    }
+}
+
+/// Crunchyroll's mark, measured off the logo (≈ 400 × 380): an orange ring
+/// opening at the upper right, a disc set inside it toward the lower right,
+/// and the white eye at the disc's upper right.
+struct CrunchyrollMark: View {
+    var body: some View {
+        Canvas { context, size in
+            let s = min(size.width, size.height)
+            let orange = Color(red: 0.96, green: 0.55, blue: 0.13)
+            func circle(_ x: CGFloat, _ y: CGFloat, _ r: CGFloat) -> Path {
+                Path(ellipseIn: CGRect(x: (x - r) * s, y: (y - r) * s, width: 2 * r * s, height: 2 * r * s))
+            }
+            // In units of the mark's side, origin top-left.
+            context.fill(circle(0.49, 0.50, 0.49), with: .color(orange))
+            // The gap reaches past the ring's edge at the upper right, which is
+            // what opens the C.
+            // Cut out, not painted white, so whatever is behind shows through.
+            context.blendMode = .clear
+            context.fill(circle(0.60, 0.52, 0.43), with: .color(.black))
+            context.blendMode = .normal
+            context.fill(circle(0.60, 0.59, 0.345), with: .color(orange))
+            context.blendMode = .clear
+            context.fill(circle(0.78, 0.41, 0.135), with: .color(.black))
         }
     }
 }

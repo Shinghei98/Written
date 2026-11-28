@@ -408,6 +408,29 @@ and this file holds no statuses.
   - Steam's terms also require the privacy policy to say what Steam data is
     stored and in which country; `web/en-us/privacy/` does.
 
+- **Netflix and Crunchyroll** (`StreamingDistiller`, `WebHistoryImporter`,
+  `StreamingCredentials`) — Media sources with no public API (Netflix retired
+  its own in 2014). **The owner chose Shelf's model, 2026-11-28: keep the
+  user's login so the history refreshes without them** — with the difference
+  that it **never leaves the phone**. Shelf's maker sends passwords to its own
+  scraping service; here the login is in the Keychain, this-device-only, and
+  the app types it into the service's own sign-in page itself.
+  - **The login is asked for in Written's own sheet under a sentence saying
+    what is kept and why**, stored `AfterFirstUnlockThisDeviceOnly`, not in the
+    share extension's group, not synchronisable, and passed to the page as a
+    script *argument*, never spliced into script text.
+  - **Signing out and Disconnect all delete it** — a deletion control names
+    everything it removes, and a kept password is the one thing here that
+    would be worse to leave behind than a row.
+  - **The browser session is never kept** (non-persistent data store): only
+    the login persists. The weekly refresh (`refreshStreamingIfDue`, on
+    foreground) runs off screen and gives up quietly on a code or a captcha.
+  - **Their endpoints are undocumented and will change**; every failure names
+    the step that stopped. Netflix and Crunchyroll's terms forbid automated
+    access and password sharing — the owner was told and accepted the risk.
+  - **Never move the login to a server** without the privacy policy, the
+    App Store answers and a security review moving with it.
+
 - **Apple Photos** (`PhotosDistiller`) — Lifestyle's second source (owner,
   2026-11-28), one system sheet like Health. Each photo is described by its
   **nature** (captured by the camera, saved from elsewhere, or a screenshot),

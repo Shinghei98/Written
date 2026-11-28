@@ -17,6 +17,8 @@ final class DistillViewModel: ObservableObject {
     @Published var spotifyStatus: SourceStatus = .idle
     @Published var steamStatus: SourceStatus = .idle
     @Published var photosStatus: SourceStatus = .idle
+    @Published var netflixStatus: SourceStatus = .idle
+    @Published var crunchyrollStatus: SourceStatus = .idle
     @Published private(set) var records: [DistilledRecord] = []
 
     @Published var isExporterPresented = false
@@ -218,7 +220,8 @@ final class DistillViewModel: ObservableObject {
         var running: Set<String> = []
         for source in ["youtube", "apple_music", "health", "apple_podcasts",
                        "apple_calendar", "google_calendar", "outlook_calendar",
-                       "spotify", "steam", "photos"] where status(for: source).isRunning {
+                       "spotify", "steam", "photos", "netflix", "crunchyroll"]
+            where status(for: source).isRunning {
             running.insert(source)
         }
         return running
@@ -238,6 +241,8 @@ final class DistillViewModel: ObservableObject {
         case "spotify": return spotifyStatus
         case "steam": return steamStatus
         case "photos": return photosStatus
+        case "netflix": return netflixStatus
+        case "crunchyroll": return crunchyrollStatus
         default: return .idle
         }
     }
@@ -298,6 +303,7 @@ final class DistillViewModel: ObservableObject {
         case "spotify": distillSpotify()
         case "steam": distillSteam()
         case "photos": distillPhotos()
+        case "netflix", "crunchyroll": distillStreaming(source)
         default: break
         }
     }
@@ -335,6 +341,8 @@ final class DistillViewModel: ObservableObject {
     /// the session would be retention with extra steps.
     func signOutLocalState() {
         googleOAuth.disconnect()
+        // Kept streaming logins go with the account that kept them.
+        StreamingCredentials.deleteAll()
         BanList.clear()
         RecordStore.clear()
         LifestyleStore.clear()
@@ -1146,6 +1154,45 @@ final class DistillViewModel: ObservableObject {
                 photosStatus = .done(count: newRecords.count)
             } catch {
                 photosStatus = Self.status(after: error)
+            }
+        }
+    }
+
+    /// **Netflix and Crunchyroll.** Signed in on the service's own page with
+    /// the login kept on this phone; reconnecting asks for it again, so a
+    /// changed password can be put right. See `StreamingConnector`.
+    func distillStreaming(_ source: String) {
+        guard !status(for: source).isRunning else { return }
+        setStreamingStatus(source, .running)
+        Task {
+            do {
+                let hadLogin = StreamingCredentials.read(source) != nil
+                let newRecords = try await StreamingDistiller(service: source)
+                    .distill(askAgain: hadLogin && returnedSources.contains(source))
+                replaceRecords(from: source, with: newRecords)
+                setStreamingStatus(source, .done(count: newRecords.count))
+            } catch WebHistoryImporter.ImportError.cancelled {
+                setStreamingStatus(source, .idle)
+            } catch {
+                setStreamingStatus(source, Self.status(after: error))
+            }
+        }
+    }
+
+    private func setStreamingStatus(_ source: String, _ status: SourceStatus) {
+        if source == "netflix" { netflixStatus = status } else { crunchyrollStatus = status }
+    }
+
+    /// The weekly refresh of a kept streaming login, from `AppShell` when the
+    /// app comes to the foreground. Silent: no watering, no status, nothing on
+    /// screen if it cannot finish alone.
+    func refreshStreamingIfDue() {
+        guard !isDistilling else { return }
+        for source in StreamingCredentials.services where StreamingCredentials.isDue(source) {
+            Task {
+                if let records = await StreamingDistiller(service: source).refresh() {
+                    replaceRecords(from: source, with: records)
+                }
             }
         }
     }
@@ -2537,6 +2584,9 @@ final class DistillViewModel: ObservableObject {
             await googleOAuth.revoke()
             await googleCalendarOAuth.revoke()
             spotifyOAuth.disconnect()
+            // The kept Netflix and Crunchyroll logins: disconnecting is the
+            // promise that deletes them.
+            StreamingCredentials.deleteAll()
 
             if let failure = await SyncService.shared.deleteEverything() {
                 saveError = "Couldn't disconnect everything — \(failure)"
