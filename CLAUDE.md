@@ -571,7 +571,11 @@ and this file holds no statuses.
     recent photos in the private `library-photos` bucket (`0488`) for the
     team, gated twice — `api.am_collaborator()` before uploading and the
     storage policy on every write — so **a non-collaborator's photograph can
-    never land there**. No location in its manifest, no recognition. **No
+    never land there**. **Its manifest names where each photo was taken** (owner, 2026-11-29: "at
+    least what city or what restaurant") — city, neighbourhood and the nearest
+    venue via `PhotoPlaces`, never a coordinate — so **Precise Location is
+    declared** in the manifest and the App Privacy answers; the venue is the
+    closest one, an estimate. No recognition. **No
     deletion path yet** (owner: "ignore the delete part for now"); that is
     owed before the gate could ever be widened — `docs/NEXT-STEPS.md`. **Never to RIS**: the testing lane bypasses the privacy
     rules, and a real person's photographs are not testing data. Locations
@@ -1097,6 +1101,25 @@ the signed-in account isn't on it.
 - **Version a cache file when its model gains a field whose absence means
   something** (hence `written-chat-v2-`). **An optional that decodes to nil is a
   value, not a gap.**
+- **A connection must survive the person leaving the app** (owner,
+  2026-11-29), in three layers (`BackgroundWork.swift`). `distill(source:)`
+  wraps every connect in `ContinuedWork` — iOS 26's continued processing,
+  which **must report real progress** or iOS expires it — plus
+  `BackgroundTime` (~30 s) on every version. **Heavy uploads go through
+  `BackgroundUploads`**, a background `URLSession` that keeps sending after
+  the app is suspended or quit: render to a file first, queue the file, and
+  let the finished upload delete it — so an interruption costs time, never
+  data. **The photo upload shows no system progress indicator** (owner,
+  2026-11-29): it takes the grace time and leans on the upload queue, and a
+  continued task started on every open was failed by iOS each time the phone
+  locked. Store **names, never absolute paths**, in a queued task's
+  description: iOS moves the app's container on update. Sources read in a
+  hidden web page get the grace time only — iOS freezes web pages off screen,
+  and a system progress bar would promise what cannot happen. **Check who may
+  run before showing a progress indicator**: the photo uploader's team check
+  runs on every user's phone. **The simulator has no `BGTaskScheduler`**
+  ("not available on this platform") — prove continued processing on a
+  device.
 - Per-source failures surface in that source's card (`SourceStatus.failed`) and
   never abort the other sources.
 - **A call that can fail, a result nobody reads, and the symptom surfacing

@@ -23,6 +23,7 @@ Must agree with `Written/PrivacyInfo.xcprivacy` and `web/en-us/privacy/`.
 | User Content → Emails or Text Messages | App Functionality | in-app chat | — |
 | Identifiers → User ID | App Functionality | account id; **Steam ID, Twitch user id, Xbox gamertag/XUID** | **description** |
 | Location → Coarse Location | App Functionality | district; general areas photos were taken in, never coordinates | description |
+| **Location → Precise Location** | **Analytics** | **internal testers only**: the nearest named venue (restaurant, park…) to where each uploaded photo was taken; no coordinates stored | **new — was "No"** |
 | Health & Fitness → Fitness | App Functionality, **Analytics** | workouts, steps, activity totals from Apple Health | **purpose** |
 | **Purchases → Purchase History** | App Functionality, Analytics | **Amazon, Chewy, PetSmart and Petco products bought; games owned on Steam and PlayStation** | **new — was "No"** |
 | **Browsing History** | App Functionality, Analytics | **Netflix, Crunchyroll, Disney+, Hulu, Prime Video and HBO Max viewing history; Reddit communities, votes and saves; Quora topics followed; YouTube liked videos, subscriptions and playlists; Twitch follows** | **new — was "No"** |
@@ -41,7 +42,6 @@ work. "App Functionality" alone would understate that.
   the phone, twice, and never read.
 - **Search History** — nothing searched is read.
 - **Diagnostics** — no crash or analytics SDK.
-- **Precise Location** — areas only, never coordinates.
 - **Health** (clinical) — Apple Health biological sex never leaves the phone.
 - **Credentials are not "collected"**: the Netflix, Crunchyroll, Chewy,
   PetSmart, Petco, PlayStation, Amazon, Disney+, Hulu, Prime Video, HBO Max, Reddit and Quora logins stay in the phone's Keychain and never reach

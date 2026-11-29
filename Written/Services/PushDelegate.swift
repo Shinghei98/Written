@@ -33,7 +33,29 @@ final class PushDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCen
         // launch is delivered *during* start-up — a delegate assigned later has
         // already missed it.
         UNUserNotificationCenter.current().delegate = self
+        // Reattach to uploads the system kept sending while the app was gone,
+        // and hear how they ended (`BackgroundUploads`).
+        LibraryPhotoUploader.listen()
+        BackgroundUploads.shared.reconnect()
+        // The photo-upload troubleshooting log is retired (owner, 2026-11-29);
+        // remove the copy a test build left behind.
+        if let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first {
+            try? FileManager.default.removeItem(at: caches.appendingPathComponent("background-trace.log"))
+        }
         return true
+    }
+
+    /// iOS woke the app because background uploads finished; their results are
+    /// delivered to `BackgroundUploads`, which calls this back when done.
+    func application(
+        _ application: UIApplication,
+        handleEventsForBackgroundURLSession identifier: String,
+        completionHandler: @escaping () -> Void
+    ) {
+        guard identifier == BackgroundUploads.identifier else { completionHandler(); return }
+        LibraryPhotoUploader.listen()
+        BackgroundUploads.shared.systemCompletion = completionHandler
+        BackgroundUploads.shared.reconnect()
     }
 
     func application(

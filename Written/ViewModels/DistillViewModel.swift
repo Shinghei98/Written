@@ -326,7 +326,47 @@ final class DistillViewModel: ObservableObject {
         return .failed(message: error.localizedDescription)
     }
 
+    /// Every connect tap arrives here. **Robust to leaving the app** (owner,
+    /// 2026-11-29): the connection runs under `ContinuedWork`, so on iOS 26 it
+    /// carries on off screen with the system's progress indicator (and ~30 s of
+    /// grace everywhere else), ended the moment its status stops running.
     func distill(source: String) {
+        dispatchDistill(source: source)
+        keepGoingOffScreen(source)
+    }
+
+    /// Sources read inside a hidden web page, which iOS freezes off screen —
+    /// a system progress indicator would promise what cannot happen, so they
+    /// get the grace time only. Reddit is one only until its API client exists.
+    private func readsInWebPage(_ source: String) -> Bool {
+        if source == "reddit" { return !AppConfig.redditConfigured }
+        return ["netflix", "crunchyroll", "disney_plus", "hulu", "prime_video", "hbo_max",
+                "amazon", "playstation", "chewy", "petsmart", "petco", "quora", "twitter"].contains(source)
+    }
+
+    private func keepGoingOffScreen(_ source: String) {
+        guard status(for: source).isRunning else { return }   // refused to start
+        let name = Modality.displayName(forSource: source)
+        let work: AnyObject
+        if readsInWebPage(source) {
+            work = BackgroundTime.begin("connect-\(source)")
+        } else {
+            work = ContinuedWork.begin(source, title: "Connecting \(name)",
+                                       subtitle: "Written keeps going if you leave",
+                                       continues: UIApplication.shared.applicationState == .active)
+        }
+        Task { @MainActor [weak self] in
+            while let self, self.status(for: source).isRunning {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+            }
+            let failed: Bool
+            if case .failed = self?.status(for: source) { failed = true } else { failed = false }
+            (work as? ContinuedWork)?.end(success: !failed)
+            (work as? BackgroundTime)?.end()
+        }
+    }
+
+    private func dispatchDistill(source: String) {
         switch source {
         case "youtube": distillYouTube()
         case "apple_music": distillAppleMusic()
@@ -395,6 +435,7 @@ final class DistillViewModel: ObservableObject {
         // Kept streaming logins go with the account that kept them.
         StreamingCredentials.deleteAll()
         DuolingoDistiller.forget()
+        PhotoPlaces.forget()
         BanList.clear()
         RecordStore.clear()
         LifestyleStore.clear()
@@ -1378,6 +1419,8 @@ final class DistillViewModel: ObservableObject {
     /// app comes to the foreground. Silent: no watering, no status, nothing on
     /// screen if it cannot finish alone.
     func refreshStreamingIfDue() {
+        // A tester's photo upload that iOS cut short carries on.
+        LibraryPhotoUploader.resumeIfOwed()
         guard !isDistilling else { return }
         // Duolingo's weekly re-read, for per-language change over time.
         if DuolingoDistiller.isDue {
@@ -2789,6 +2832,7 @@ final class DistillViewModel: ObservableObject {
             // promise that deletes them.
             StreamingCredentials.deleteAll()
             DuolingoDistiller.forget()
+            PhotoPlaces.forget()
 
             if let failure = await SyncService.shared.deleteEverything() {
                 saveError = "Couldn't disconnect everything — \(failure)"

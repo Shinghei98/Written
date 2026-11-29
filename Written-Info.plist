@@ -33,6 +33,14 @@
 		     activity and an import token. See `SafariBrowserImport`. -->
 		<string>BEBrowserDataExchangeImportActivity</string>
 	</array>
+	<!-- Continued processing (iOS 26, `ContinuedWork`): a connection the
+	     person started keeps running off screen with the system's progress
+	     indicator. Wildcard, as Apple requires for this task type; each run
+	     submits `com.written.datingapp.connect.<source>.<id>`. -->
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>com.written.datingapp.connect.*</string>
+	</array>
 	<!-- The Google reviewer build only (`REVIEW_BUILD`, see `ReviewerSignIn`).
 	     Empty in every other build: the values are passed on the archive
 	     command line from ~/.written/env and never live in the repository. -->

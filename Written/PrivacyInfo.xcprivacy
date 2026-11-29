@@ -117,8 +117,8 @@
 			</array>
 		</dict>
 
-		<!-- Coarse, and only coarse: one reverse-geocoded fix, of which the
-		     district and city are kept and the coordinate is discarded. -->
+		<!-- Coarse: one reverse-geocoded fix, of which the district and city
+		     are kept and the coordinate is discarded. -->
 		<dict>
 			<key>NSPrivacyCollectedDataType</key>
 			<string>NSPrivacyCollectedDataTypeCoarseLocation</string>
@@ -129,6 +129,24 @@
 			<key>NSPrivacyCollectedDataTypePurposes</key>
 			<array>
 				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+			</array>
+		</dict>
+
+		<!-- Precise, for internal testers only (owner, 2026-11-29): the photo
+		     manifest names the nearest venue to where each photo was taken
+		     (a restaurant, a park), which locates a person as precisely as a
+		     coordinate would, though no coordinate is stored. Declared
+		     because over-declaring is safe and under-declaring is not. -->
+		<dict>
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypePreciseLocation</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<true/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array>
+				<string>NSPrivacyCollectedDataTypePurposeAnalytics</string>
 			</array>
 		</dict>
 
