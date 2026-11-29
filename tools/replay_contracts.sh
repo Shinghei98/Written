@@ -278,6 +278,11 @@ run_contract 0230_calibration_lifecycle_contract
 # `user_keep` and `user_correction`. Runs after `0330` widens the constraint.
 run_contract 0330_wrong_parent_reason_contract
 
+# **The library-photos gate answers both ways.** `api.am_collaborator()` is what
+# `0488`'s storage policies ask on every write, so it is seen saying yes to a
+# collaborator, no to another account and to nobody, and refusing anon.
+run_contract 0488_library_photos_collaborator_contract
+
 # **The overlay arms until its work is done and then stops.** Seeds a support
 # link against a superseded resolution row — the shape production was in — and
 # asserts `build_candidate_overlay` goes quiet. Runs here because it calls

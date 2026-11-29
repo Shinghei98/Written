@@ -24,7 +24,7 @@ Must agree with `Written/PrivacyInfo.xcprivacy` and `web/en-us/privacy/`.
 | Identifiers → User ID | App Functionality | account id; **Steam ID, Twitch user id, Xbox gamertag/XUID** | **description** |
 | Location → Coarse Location | App Functionality | district; general areas photos were taken in, never coordinates | description |
 | Health & Fitness → Fitness | App Functionality, **Analytics** | workouts, steps, activity totals from Apple Health | **purpose** |
-| **Purchases → Purchase History** | App Functionality, Analytics | **Amazon, Chewy and PetSmart products bought; games owned on Steam and PlayStation** | **new — was "No"** |
+| **Purchases → Purchase History** | App Functionality, Analytics | **Amazon, Chewy, PetSmart and Petco products bought; games owned on Steam and PlayStation** | **new — was "No"** |
 | **Browsing History** | App Functionality, Analytics | **Netflix and Crunchyroll viewing history; YouTube liked videos, subscriptions and playlists; Twitch follows** | **new — was "No"** |
 | Usage Data → Other Usage Data | App Functionality | likes, strikes, saved profiles | — |
 | Other Data → Other Data Types | App Functionality, **Analytics** | date of birth, gender, music library, podcasts, calendar events; **games played (Xbox, Steam, PlayStation, Twitch categories), pets, photo labels and totals, album names** | **purpose + description** |

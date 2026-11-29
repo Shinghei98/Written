@@ -83,7 +83,7 @@ LEGACY_ONLY_WRITERS = {
 }
 LEGACY_ONLY_SOURCES = {
     "photos", "steam", "twitch", "xbox", "netflix", "crunchyroll", "chewy",
-    "petsmart", "playstation", "amazon", "app_store", "safari",
+    "petsmart", "petco", "playstation", "amazon", "app_store", "safari",
 }
 APP_CONFIG_SWIFT = "Written/AppConfig.swift"
 

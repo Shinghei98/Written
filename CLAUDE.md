@@ -432,8 +432,9 @@ and this file holds no statuses.
   - **Never move the login to a server** without the privacy policy, the
     App Store answers and a security review moving with it.
 
-- **Chewy and PetSmart** (`StreamingDistiller`, same kept-login flow as
-  Netflix) — the Pets branch's sources (owner, 2026-11-28): the account's pets
+- **Chewy, PetSmart and Petco** (`StreamingDistiller`, same kept-login flow
+  as Netflix) — the Pets branch's sources (owner, 2026-11-28; Petco added the
+  same day, redirecting only from its home page, as Amazon taught): the account's pets
   and purchased products, read from its own pages after sign-in.
   - **Never payment details, addresses, phone numbers or emails, and never
     pharmacy or prescription items** — filtered twice, in the page script and
@@ -1634,6 +1635,10 @@ system Python. It runs the two checks that failed CI repeatedly in November:
   `semantic/integration/written_repository_baseline.json`
   (`accepted_drift_sha256`): what moved, and whether the semantic side must
   follow. The script prints the digest; the reason is the point.
+- **A new `api` function arrives with a contract** in `supabase/tests` that
+  calls it, registered with `run_contract` in `tools/replay_contracts.sh` —
+  seen answering both ways (`0488`'s `am_collaborator` shipped without one and
+  failed the replay).
 
 The workflow triggers on these Swift files too; it used to trigger only on the
 semantic tree, so Swift breakage surfaced on whichever later push touched a

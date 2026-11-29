@@ -16,6 +16,7 @@ struct StreamingDistiller {
         case "chewy": return "Chewy"
         case "playstation": return "PlayStation"
         case "amazon": return "Amazon"
+        case "petco": return "Petco"
         default: return "PetSmart"
         }
     }
@@ -56,6 +57,7 @@ struct StreamingDistiller {
         case "chewy": return Self.chewy
         case "playstation": return Self.playstation
         case "amazon": return Self.amazon
+        case "petco": return Self.petco
         default: return Self.petsmart
         }
     }
@@ -421,6 +423,36 @@ struct StreamingDistiller {
             productLink: #"-\d{4,}\.html"#)
     )
 
+    /// Petco (owner, 2026-11-28), the same way as PetSmart. Its pages answer
+    /// 403 to anything but a real browser, so the candidate paths are the
+    /// likely ones and the failure message names what each returned. Redirects
+    /// only from the home page — an unrecognised sign-in step is left alone.
+    private static let petco = WebHistoryImporter.Config(
+        title: "Petco",
+        startURL: URL(string: "https://www.petco.com/shop/en/petcostore/my-account")!,
+        isLoginPage: { url in
+            url.path.lowercased().range(of: #"login|sign-?in|logon|auth"#, options: .regularExpression) != nil
+                || url.host?.hasPrefix("login.") == true || url.host?.hasPrefix("auth.") == true
+                || url.host?.hasPrefix("account.") == true
+        },
+        isReady: { url in
+            url.host?.contains("petco.com") == true
+                && url.path.lowercased().range(of: #"login|sign-?in|logon"#, options: .regularExpression) == nil
+                && url.path.lowercased().contains("account")
+        },
+        redirect: { url in
+            guard url.host?.contains("petco.com") == true,
+                  url.path == "/" || url.path == "/shop/en/petcostore" || url.path == "/shop/en/petcostore/" else { return nil }
+            return URL(string: "https://www.petco.com/shop/en/petcostore/my-account")
+        },
+        script: retailScript(
+            orders: ["/shop/en/petcostore/order-history", "/shop/en/petcostore/my-account/order-history",
+                     "/shop/en/petcostore/my-account/orders", "/shop/en/petcostore/repeat-delivery"],
+            pets: ["/shop/en/petcostore/my-pets", "/shop/en/petcostore/my-account/my-pets",
+                   "/shop/en/petcostore/my-account/pets", "/shop/en/petcostore/pet-profiles"],
+            productLink: #"\/product\/[a-z0-9-]+"#)
+    )
+
     /// One script for both stores: fetch each candidate page with the
     /// signed-in session, read the JSON the page embeds and its product links,
     /// and return products and pets — with personal and pharmacy fields gone.
@@ -441,16 +473,101 @@ struct StreamingDistiller {
 
     private static let retailBody = #"""
     const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-    await sleep(2000);
+    await sleep(1200);
     const PRIVATE = /address|street|city|zip|postal|card|payment|billing|phone|email|cvv|expir|account.?number/i;
     const PHARMACY = /pharmacy|prescription|\brx\b|veterinar/i;
+    const NOT_A_PRODUCT = /^(gift ?cards?|shop all|see all|view all|buy again|reorder|track package|write a review|details?)$/i;
+    const ORDER = /order(?:s|-?details|history)?[\/=](?:details\/)?([0-9A-Za-z-]{6,})|orderI[dD]=([\w-]{6,})|orderNo=([\w-]{6,})/;
+    const DATE = /([A-Z][a-z]+\.? \d{1,2}, \d{4}|\d{1,2}\/\d{1,2}\/\d{2,4})/;
     const pages = {};
     const products = new Map();
     const petsFound = new Map();
-    function walk(node, visit, depth = 0) {
-      if (!node || depth > 14 || typeof node !== 'object') return;
+
+    // **Rendered, not fetched**, as Amazon taught: these stores build their
+    // account pages in JavaScript, so a fetched page is an empty shell. A
+    // hidden same-origin frame runs it; "Load more" is pressed until the list
+    // stops growing; then the finished page is read.
+    function render(path) {
+      return new Promise(resolve => {
+        const f = document.createElement('iframe');
+        f.style.cssText = 'position:fixed;left:-10000px;top:0;width:1024px;height:6000px;border:0';
+        let done = false;
+        const finish = async () => {
+          if (done) return;
+          done = true;
+          let doc = null, last = -1, steady = 0;
+          for (let i = 0; i < 30 && steady < 3; i++) {
+            await sleep(400);
+            try { doc = f.contentDocument; } catch (e) { doc = null; }
+            const n = doc ? doc.querySelectorAll('a[href], img[alt]').length : 0;
+            steady = (n === last && (n > 0 || i >= 8)) ? steady + 1 : 0;
+            last = n;
+          }
+          for (let i = 0; doc && i < 25; i++) {
+            const more = [...doc.querySelectorAll('button, a')].find(b => /^\s*(load|show|view|see) more( orders)?\s*$/i.test(b.textContent || ''));
+            if (!more) break;
+            const before = doc.querySelectorAll('a[href], img[alt]').length;
+            more.click();
+            for (let w = 0; w < 10; w++) { await sleep(400); if (doc.querySelectorAll('a[href], img[alt]').length > before) break; }
+          }
+          resolve({ doc, frame: f });
+        };
+        f.onload = finish;
+        setTimeout(finish, 25000);
+        f.src = path;
+        document.body.appendChild(f);
+      });
+    }
+    function chrome(el) { return !!el.closest('header, footer, nav, [role="navigation"], [role="banner"], [role="contentinfo"]'); }
+    function orderId(a) { const m = (a.getAttribute('href') || '').match(ORDER); return m ? (m[1] || m[2] || m[3]) : ''; }
+    function addProduct(name, url, order, date) {
+      name = (name || '').replace(/\s+/g, ' ').trim();
+      if (name.length < 4 || NOT_A_PRODUCT.test(name) || PHARMACY.test(name) || (url && PHARMACY.test(url))) return 0;
+      const key = (order || url || '') + '|' + name.toLowerCase();
+      if (products.has(key)) return 0;
+      products.set(key, { name, url: (url || '').split('?')[0], order: order || '', date: date || '' });
+      return 1;
+    }
+    function readOrders(doc) {
+      let added = 0, cards = 0, links = 0;
+      if (!doc || !doc.body) return { added, cards, links, title: 'no document' };
+      const byOrder = new Map();
+      for (const a of doc.querySelectorAll('a[href]')) {
+        const id = orderId(a);
+        if (!id || chrome(a)) continue;
+        let card = a;
+        while (card.parentElement && card.parentElement !== doc.body) {
+          const others = [...card.parentElement.querySelectorAll('a[href]')].some(x => { const o = orderId(x); return o && o !== id; });
+          if (others) break;
+          card = card.parentElement;
+        }
+        byOrder.set(id, card);
+      }
+      for (const [id, card] of byOrder) {
+        cards++;
+        const date = ((card.textContent || '').match(DATE) || [])[1] || '';
+        for (const el of card.querySelectorAll('a[href], img[alt]')) {
+          if (el.tagName === 'IMG') { added += addProduct(el.getAttribute('alt'), '', id, date); continue; }
+          if (!LINK.test(el.getAttribute('href') || '')) continue;
+          links++;
+          const img = el.querySelector('img');
+          added += addProduct(el.getAttribute('title') || el.textContent || (img && img.getAttribute('alt')), el.getAttribute('href'), id, date);
+        }
+      }
+      // No order cards: product links in the page body, menus and footers out.
+      if (!cards) for (const a of doc.querySelectorAll('a[href]')) {
+        if (chrome(a) || !LINK.test(a.getAttribute('href') || '')) continue;
+        links++;
+        const img = a.querySelector('img');
+        added += addProduct(a.getAttribute('title') || a.textContent || (img && img.getAttribute('alt')), a.getAttribute('href'), '', '');
+      }
+      return { added, cards, links, title: (doc.title || '').slice(0, 40) };
+    }
+    function walk(node, visit, depth = 0, seen = new Set()) {
+      if (!node || depth > 14 || typeof node !== 'object' || seen.has(node)) return;
+      seen.add(node);
       visit(node);
-      for (const k of Object.keys(node)) walk(node[k], visit, depth + 1);
+      for (const k of Object.keys(node)) { try { walk(node[k], visit, depth + 1, seen); } catch (e) {} }
     }
     function clean(o) {
       const out = {};
@@ -460,49 +577,43 @@ struct StreamingDistiller {
       }
       return out;
     }
-    function jsonIn(doc) {
+    function readPets(doc, win) {
+      let found = 0;
       const blobs = [];
-      for (const s of doc.querySelectorAll('script[type="application/json"], script#__NEXT_DATA__, script[type="application/ld+json"]')) {
+      if (doc) for (const s of doc.querySelectorAll('script[type="application/json"], script#__NEXT_DATA__, script[type="application/ld+json"]')) {
         try { blobs.push(JSON.parse(s.textContent)); } catch (e) {}
       }
-      return blobs;
-    }
-    async function read(path) {
-      try {
-        const r = await fetch(path, { credentials: 'include' });
-        pages[path] = r.status;
-        if (!r.ok) return null;
-        return new DOMParser().parseFromString(await r.text(), 'text/html');
-      } catch (e) { pages[path] = 'error'; return null; }
-    }
-    function addProduct(name, url, id, extra) {
-      if (!name || PHARMACY.test(name) || (url && PHARMACY.test(url))) return;
-      const key = id || url || name;
-      const p = products.get(key) || { name, url: url || '', id: id || '', seen: 0, ...extra };
-      p.seen += 1;
-      products.set(key, p);
-    }
-    for (const doc of [document, ...(await Promise.all(ORDERS.map(read)))].filter(Boolean)) {
-      for (const a of doc.querySelectorAll('a[href]')) {
-        const href = a.getAttribute('href') || '';
-        const name = (a.getAttribute('title') || a.textContent || '').trim().replace(/\s+/g, ' ');
-        if (LINK.test(href) && name.length > 3) addProduct(name, href.split('?')[0], '', {});
+      if (win) for (const k of ['__NEXT_DATA__', '__PRELOADED_STATE__', '__INITIAL_STATE__', '__APOLLO_STATE__', '__NUXT__']) {
+        try { if (win[k]) blobs.push(win[k]); } catch (e) {}
       }
-      for (const blob of jsonIn(doc)) walk(blob, o => {
-        const id = o.sku || o.partNumber || o.catalogEntryId || o.productId;
-        const name = o.productName || o.itemName || (id ? o.name : null);
-        if (typeof name === 'string' && (id || o.price !== undefined))
-          addProduct(name, o.url || o.productUrl || '', String(id || ''), clean(o));
-      });
-    }
-    for (const doc of [document, ...(await Promise.all(PETS.map(read)))].filter(Boolean)) {
-      for (const blob of jsonIn(doc)) walk(blob, o => {
-        const name = o.petName || (o.species || o.breed || o.petType ? o.name : null);
-        if (typeof name === 'string' && (o.species || o.breed || o.petType || o.type === 'Dog' || o.type === 'Cat')) {
+      for (const blob of blobs) walk(blob, o => {
+        const kind = o.species || o.petType || o.breed || o.animalType || (o.type === 'Dog' || o.type === 'Cat' ? o.type : null);
+        const name = o.petName || (kind ? o.name : null);
+        if (typeof name === 'string' && kind && name.length < 40) {
           const c = clean(o);
-          petsFound.set(name + '|' + (c.species || c.petType || c.type || ''), c);
+          const key = name + '|' + (c.species || c.petType || c.animalType || c.type || '');
+          if (!petsFound.has(key)) { petsFound.set(key, c); found++; }
         }
       });
+      return found;
+    }
+
+    const current = readOrders(document);
+    pages['(page)'] = `${current.added} items, ${current.cards} orders, ${current.links} links`;
+    for (const path of ORDERS) {
+      const { doc, frame } = await render(path);
+      const seen = readOrders(doc);
+      pages[path] = `${seen.added} items, ${seen.cards} orders, ${seen.links} links "${seen.title}"`;
+      frame.remove();
+    }
+    readPets(document, window);
+    for (const path of PETS) {
+      const { doc, frame } = await render(path);
+      let win = null;
+      try { win = frame.contentWindow; } catch (e) {}
+      const n = readPets(doc, win);
+      pages[path] = `${n} pets "${doc ? (doc.title || '').slice(0, 40) : 'no document'}"`;
+      frame.remove();
     }
     return JSON.stringify({ kind: 'retail', products: [...products.values()], pets: [...petsFound.values()], pages });
     """#
@@ -557,18 +668,31 @@ struct StreamingDistiller {
         // 3. The page itself, layout-free: "Show more" until it stops growing,
         //    then every link to a title, dated by the nearest date before it.
         for (let i = 0; i < 80; i++) {
-          const more = [...document.querySelectorAll('button, a')].find(b => /^\\s*show more\\s*$/i.test(b.textContent || ''));
+          // Any language: a Korean profile's button says 더 보기, and an
+          // English-only match read six rows of a long history.
+          const more = [...document.querySelectorAll('button, a')].find(b =>
+            /^\\s*(show more|더\\s?보기|顯示更多|显示更多|もっと見る|ver más|mostrar más|afficher plus|mehr anzeigen|mostra altro)\\s*$/i.test(b.textContent || '')
+            || /show-?more|load-?more/i.test(b.getAttribute('data-uia') || ''));
           if (!more) break;
           more.click();
           await sleep(700);
         }
+        // Year-first (Korean "2026. 11. 28.", Japanese and Chinese "2026/11/28")
+        // is normalised to yyyy-mm-dd; day- and month-first are kept as shown.
+        const YEARFIRST = /(\\d{4})\\s*[.\\/年-]\\s*(\\d{1,2})\\s*[.\\/月-]\\s*(\\d{1,2})/;
         const DATE = /(\\d{1,2}[\\/.]\\d{1,2}[\\/.]\\d{2,4})/;
         const out = [];
         let date = '';
         const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
         let node;
         while ((node = walker.nextNode())) {
-          if (node.nodeType === 3) { const m = (node.textContent || '').match(DATE); if (m) date = m[1]; continue; }
+          if (node.nodeType === 3) {
+            const t = node.textContent || '';
+            const y = t.match(YEARFIRST);
+            if (y) date = `${y[1]}-${y[2].padStart(2, '0')}-${y[3].padStart(2, '0')}`;
+            else { const m = t.match(DATE); if (m) date = m[1]; }
+            continue;
+          }
           if (node.tagName !== 'A') continue;
           const m = (node.getAttribute('href') || '').match(/\\/title\\/(\\d+)/);
           const title = (node.textContent || '').replace(/\\s+/g, ' ').trim();
@@ -576,7 +700,8 @@ struct StreamingDistiller {
         }
         if (out.length) {
           const text = 'Title,Date\\n' + out.map(o => `"${o.title.replace(/"/g, '""')}","${o.date}"`).join('\\n');
-          return JSON.stringify({ kind: 'csv', text });
+          tried.push(`page: ${out.length} titles`);
+          return JSON.stringify({ kind: 'csv', text, tried });
         }
         tried.push(`page: 0 titles at ${location.pathname}`);
         return JSON.stringify({ kind: 'error', step: tried.join('; ') });
@@ -645,7 +770,16 @@ struct StreamingDistiller {
                 ? Self.netflixRows(items, collectedAt: collectedAt)
                 : Self.crunchyrollRows(items, collectedAt: collectedAt)
         case "csv":
-            return try Self.netflixCSVRows(body["text"] as? String ?? "", collectedAt: collectedAt)
+            var rows = try Self.netflixCSVRows(body["text"] as? String ?? "", collectedAt: collectedAt)
+            // Which faster route failed and why, kept when the page route had
+            // to answer — the only way to see it from the server.
+            if let tried = body["tried"] as? [String], !tried.isEmpty {
+                rows.append(DistilledRecord(
+                    source: service, dataType: "history_scan", itemID: "scan", name: "\(displayName) history scan",
+                    creator: "", detail: "\(rows.count) rows", extra: ExtraFields.make(["tried": tried.joined(separator: " / ")]),
+                    collectedAt: collectedAt))
+            }
+            return rows
         case "playstation":
             return try Self.playstationRows(body, collectedAt: collectedAt)
         case "amazon":
@@ -724,7 +858,7 @@ struct StreamingDistiller {
             throw WebHistoryImporter.ImportError.failed("Couldn't read Netflix's viewing activity file.")
         }
         let dateIndex = header.firstIndex(of: "date")
-        let formats = ["M/d/yy", "d/M/yy", "M/d/yyyy", "d/M/yyyy", "yyyy-MM-dd", "dd.MM.yy"]
+        let formats = ["M/d/yy", "d/M/yy", "M/d/yyyy", "d/M/yyyy", "yyyy-MM-dd", "dd.MM.yy", "yyyy. M. d.", "yyyy. M. d", "yyyy/M/d"]
         func date(_ s: String) -> Date? {
             for format in formats {
                 let f = DateFormatter()
@@ -793,19 +927,50 @@ extension StreamingDistiller {
                 detail: [kind, breed].filter { !$0.isEmpty }.joined(separator: " · "),
                 extra: ExtraFields.make(fields, skipping: ["petName", "name"]), collectedAt: collectedAt))
         }
+        let notAProduct = try! NSRegularExpression(
+            pattern: #"^(gift ?cards?|shop all|see all|view all|buy again|reorder|track package|write a review|details?)$"#,
+            options: .caseInsensitive)
+        let slash = DateFormatter()
+        slash.locale = Locale(identifier: "en_US_POSIX")
+        slash.dateFormat = "M/d/yyyy"
+        let words = DateFormatter()
+        words.locale = Locale(identifier: "en_US_POSIX")
+        words.dateFormat = "MMMM d, yyyy"
+        let short = DateFormatter()
+        short.locale = Locale(identifier: "en_US_POSIX")
+        short.dateFormat = "MMM d, yyyy"
+        let month = DateFormatter()
+        month.locale = Locale(identifier: "en_US_POSIX")
+        month.dateFormat = "MMM yyyy"
+        let iso = ISO8601DateFormatter()
+        var products = 0
         for product in body["products"] as? [[String: Any]] ?? [] {
             let fields = safe(product)
-            guard let name = fields["name"] as? String, !matches(pharmacy, name) else { continue }
+            guard let name = fields["name"] as? String, !matches(pharmacy, name), !matches(notAProduct, name) else { continue }
             let url = fields["url"] as? String ?? ""
-            let id = (fields["id"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? (url.isEmpty ? name : url)
+            let order = fields["order"] as? String ?? ""
+            let raw = (fields["date"] as? String ?? "").replacingOccurrences(of: ".", with: "")
+            let date = slash.date(from: raw) ?? words.date(from: raw) ?? short.date(from: raw)
+            var extra: [String: Any] = [:]
+            if !url.isEmpty { extra["url"] = url }
+            if !order.isEmpty { extra["order"] = order }
+            if let date { extra["ordered"] = iso.string(from: date) }
             records.append(DistilledRecord(
-                source: source, dataType: "purchased_product", itemID: id, name: name, creator: "",
-                detail: displayName, extra: ExtraFields.make(fields, skipping: ["name"]), collectedAt: collectedAt))
+                source: source, dataType: "purchased_product",
+                itemID: order.isEmpty ? (url.isEmpty ? name : url) : "\(order)|\(name)",
+                name: name, creator: "",
+                detail: date.map { "Ordered \(month.string(from: $0))" } ?? displayName,
+                extra: ExtraFields.make(extra), collectedAt: collectedAt))
+            products += 1
         }
-        guard !records.isEmpty else {
-            let pages = (body["pages"] as? [String: Any] ?? [:]).map { "\($0.key) \($0.value)" }.sorted().joined(separator: ", ")
-            throw WebHistoryImporter.ImportError.failed(
-                "Couldn't find pets or orders in your \(displayName) account (\(pages.isEmpty ? "no pages" : pages)).")
+        // What each page showed — counts and page titles, never a product —
+        // saved even when nothing was read (internal testing), so a short read
+        // can be diagnosed from the server, as Amazon's was.
+        if let pages = body["pages"] as? [String: Any] {
+            records.append(DistilledRecord(
+                source: source, dataType: "order_scan", itemID: "scan", name: "\(displayName) account scan",
+                creator: "", detail: "\(products) products",
+                extra: ExtraFields.make(pages), collectedAt: collectedAt))
         }
         return records
     }

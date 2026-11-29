@@ -219,7 +219,7 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         // Chewy and PetSmart (owner, 2026-11-28): signed in on their own pages
         // with the login kept on the phone, like Netflix — pets and products,
         // never payment, address or pharmacy details.
-        case .pets: return ["chewy", "petsmart"]
+        case .pets: return ["chewy", "petsmart", "petco"]
         }
     }
 
@@ -319,6 +319,7 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         case "crunchyroll": return "Crunchyroll"
         case "chewy": return "Chewy"
         case "petsmart": return "PetSmart"
+        case "petco": return "Petco"
         default: return source
         }
     }
@@ -346,6 +347,7 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         case "crunchyroll": return "play.tv.fill"
         case "chewy": return "pawprint.fill"
         case "petsmart": return "cart.fill"
+        case "petco": return "cart.fill"
         default: return "app"
         }
     }

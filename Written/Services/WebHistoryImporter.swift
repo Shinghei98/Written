@@ -79,6 +79,8 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
     private var fills = 0
     /// True once the sheet has closed and the read carries on out of sight.
     private var readingHidden = false
+    /// Watches the address itself, not only finished loads — see `urlChanged`.
+    private var urlObservation: NSKeyValueObservation?
     private var typedEmail = ""
     private var typedPassword = ""
 
@@ -141,6 +143,9 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
         webView.navigationDelegate = self
         webView.allowsBackForwardNavigationGestures = true
         if let userAgent = config.userAgent { webView.customUserAgent = userAgent }
+        urlObservation = webView.observe(\.url, options: [.new]) { [weak self] webView, _ in
+            Task { @MainActor in self?.urlChanged(webView) }
+        }
         self.webView = webView
 
         if config.presentsUI {
@@ -196,6 +201,24 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
             }
         } else if let next = config.redirect(url) {
             webView.load(URLRequest(url: next))
+        }
+    }
+
+    /// **A site that signs in without loading a page.** Single-page sites
+    /// (PetSmart among them) move from the sign-in screen to the account by
+    /// rewriting the address in place — `history.pushState` — so `didFinish`
+    /// never fires and the sheet waited forever on a page that had arrived.
+    /// The address is observable whichever way it changes; once it is the
+    /// ready page and has stayed put a moment, the read starts.
+    private func urlChanged(_ webView: WKWebView) {
+        guard !finished, !running, let url = webView.url, config.isReady(url) else { return }
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard let self, !self.finished, !self.running,
+                  let now = webView.url, self.config.isReady(now) else { return }
+            self.running = true
+            self.handOffToBackground(webView)
+            await self.read(in: webView)
         }
     }
 
@@ -256,6 +279,8 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
         let continuation = self.continuation
         self.continuation = nil
         webView?.navigationDelegate = nil
+        urlObservation?.invalidate()
+        urlObservation = nil
         webView?.configuration.userContentController.removeAllScriptMessageHandlers()
         if !config.presentsUI || readingHidden { webView?.removeFromSuperview() }
         let resume: () -> Void = { continuation?.resume(with: result) }
