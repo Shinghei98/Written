@@ -162,8 +162,8 @@
 			</array>
 		</dict>
 
-		<!-- Reddit, X and Quora: the posts, comments, replies, questions and
-		     answers the person wrote there, read with their sign-in. -->
+		<!-- Reddit and Quora: the posts, comments, questions and answers the
+		     person wrote there, read with their sign-in. -->
 		<dict>
 			<key>NSPrivacyCollectedDataType</key>
 			<string>NSPrivacyCollectedDataTypeOtherUserContent</string>

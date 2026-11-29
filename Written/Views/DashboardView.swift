@@ -724,14 +724,19 @@ struct DashboardView: View {
                 // once enough sources were connected, stretching the page;
                 // the extra rows add their height to the header and to the
                 // content's inset (`extraIconRowsHeight`).
-                // Left-aligned (owner), flush with the cards' left edge below.
+                // **A centred grid** (owner, 2026-11-29): the block is exactly
+                // one full row wide (7 marks on a Pro Max) and centred, so full
+                // rows sit in the middle and the last row wraps beneath them
+                // from the block's left edge, as a grid does. Fewer marks than a
+                // row make the block narrower, so a single row is centred too.
                 FlowLayout(spacing: Self.iconSpacing) {
                     ForEach(connectedSources, id: \.self) { source in
                         AppMark(source: source, diameter: Self.iconDiameter)
                             .accessibilityLabel(Modality.displayName(forSource: source))
                     }
                 }
-                .padding(.horizontal, Self.iconSideInset)
+                .frame(width: iconBlockWidth)
+                .frame(maxWidth: .infinity)
             }
 
             Text(lastReadLine)
@@ -770,6 +775,18 @@ struct DashboardView: View {
     private static let iconDiameter: CGFloat = 42
     private static let iconSpacing: CGFloat = 12
     private static let iconSideInset: CGFloat = 20
+
+    /// Marks a full row holds at this width.
+    private var iconsPerRow: Int {
+        let width = max(headerWidth - Self.iconSideInset * 2, Self.iconDiameter)
+        return max(1, Int((width + Self.iconSpacing) / (Self.iconDiameter + Self.iconSpacing)))
+    }
+
+    /// One full row's width — or the marks' own width when they fit in one.
+    private var iconBlockWidth: CGFloat {
+        let n = CGFloat(min(iconsPerRow, max(connectedSources.count, 1)))
+        return n * Self.iconDiameter + (n - 1) * Self.iconSpacing
+    }
 
     /// How many rows the expanded icons wrap to at this width.
     private var iconRows: Int {

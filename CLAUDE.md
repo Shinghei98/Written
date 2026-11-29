@@ -461,6 +461,27 @@ and this file holds no statuses.
   `AppConfig.redditClientID` is real**, and commercial use needs Reddit's
   agreement. Every API call carries the descriptive User-Agent Reddit requires.
 
+- **Duolingo** (`DuolingoDistiller`) — Interests (owner, 2026-11-29), by
+  username only, from Duolingo's public, undocumented
+  `/2017-06-30/users?username=` endpoint: username → **"Is this you?"
+  preview** (name, streak, XP, languages) → confirm → rows. **The preview is
+  the safeguard** — a username can name anybody and profiles are public. No
+  password; the username is kept (account-scoped) for a weekly re-read that
+  computes per-language XP change and marks courses active or dormant, and is
+  forgotten on sign-out and Disconnect all. **XP is effort, never
+  proficiency** — no row calls it a level. Leagues and rankings are not on that
+  endpoint (signed-in only); the response's account-security flags are not
+  kept.
+
+- **X is `ARCHIVED-X`: hidden (owner, 2026-11-29)**, out of the Interests
+  sources with its policy entry removed; restoring is the source string plus
+  that entry. Measured before hiding: Google sign-in, the sheet hand-off and
+  bookmarks (326, labelled by X's own `Bookmarks` operation) worked; the
+  username must come only from `account/settings.json` or the `twid` cookie's
+  id (a loose match once read a stranger's profile as the person's); posts and
+  replies arrive as `UserOriginalsTimeline` / `UserRepliesTimeline`. X fights
+  in-app reading (x-safari redirect, frame-busting, renamed operations), so it
+  costs more than it yields.
 - **X and Quora** (`StreamingDistiller`, kept-login flow, `socialBody`) — Media
   (owner, 2026-11-29). Both build every list from their own internal APIs as
   the page scrolls (X's GraphQL with rotating query ids, Quora's

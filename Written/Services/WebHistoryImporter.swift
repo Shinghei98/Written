@@ -187,6 +187,10 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
+        // **Nothing plays by itself.** X's home timeline autoplayed a video in
+        // the sheet the moment sign-in landed there; a page being read has no
+        // business making noise or spending data.
+        configuration.mediaTypesRequiringUserActionForPlayback = .all
         if config.capturesResponses {
             configuration.userContentController.addUserScript(WKUserScript(
                 source: Self.responseCaptureScript, injectionTime: .atDocumentStart,
@@ -261,7 +265,21 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
     /// sign-in is read off the log rather than guessed at.
     static func trace(_ what: String, _ webView: WKWebView?) {
         let who = webView.map { $0.superview is WKWebView ? "popup" : "main" } ?? "-"
-        NSLog("[importer] %@ %@ %@", who, what, webView?.url?.absoluteString.prefix(220).description ?? "")
+        let line = "\(who) \(what) \(webView?.url?.absoluteString.prefix(220).description ?? "")"
+        NSLog("[importer] %@", line)
+        // Also to a file in the app's caches, so a trace from a device can be
+        // copied off it (`devicectl … copy from --domain-type appDataContainer`).
+        if let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first {
+            let file = dir.appendingPathComponent("importer-trace.log")
+            let stamped = "\(ISO8601DateFormatter().string(from: Date())) \(line)\n"
+            if let handle = try? FileHandle(forWritingTo: file) {
+                handle.seekToEndOfFile()
+                handle.write(Data(stamped.utf8))
+                try? handle.close()
+            } else {
+                try? Data(stamped.utf8).write(to: file)
+            }
+        }
     }
 #endif
 
@@ -457,9 +475,21 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
     /// Before this the sheet sat open for the whole read; a long Amazon history
     /// kept it up for minutes, and dragging it away cancelled the connection.
     private func handOffToBackground(_ webView: WKWebView) {
-        guard config.presentsUI, let host, host.presentingViewController != nil,
-              let window = UIApplication.shared.connectedScenes
-                .compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first else { return }
+        // Any window of the app will do; the key one can be in flux while a
+        // sheet is up, and a failed hand-off left the sheet showing for the
+        // whole read.
+        let window = webView.window?.windowScene?.windows.first(where: { $0.isKeyWindow })
+            ?? UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first
+            ?? UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.windows.first }).first
+        guard config.presentsUI, let host, host.presentingViewController != nil, let window else {
+#if DEBUG
+            Self.trace("hand-off skipped (presentsUI=\(config.presentsUI) host=\(host != nil) presented=\(host?.presentingViewController != nil) window=\(window != nil))", webView)
+#endif
+            return
+        }
+#if DEBUG
+        Self.trace("hand-off: sheet closing, read continues off screen", webView)
+#endif
         let size = webView.bounds.size
         (host as? UINavigationController)?.viewControllers.first?.view = UIView()
         webView.removeFromSuperview()

@@ -952,67 +952,120 @@ struct StreamingDistiller {
     }
 
     private static let xHead = #"""
-    const MAX_SCROLLS = 30;
+    // Fewer rounds per page so every page gets its share of the 45 seconds —
+    // bookmarks alone once took 30 rounds and left nothing for the rest.
+    const MAX_SCROLLS = 8;
     const CONCURRENCY = 1;
     // **X is one page app; its pages are switched, not loaded.** A hidden
     // frame got "no document" (X refuses to be framed beyond its header), so
     // the reader moves X's own router — `pushState` plus `popstate`, exactly
     // what its links do — and the page, its captures and this script survive.
     const SPA_NAV = true;
+    // One run that records the signed-in page as it is (owner, 2026-11-29:
+    // ten guesses was ten too many) — see `snapshot` in the shared reader.
+    const DIAGNOSE = true;
+    // Six pages; bookmarks alone stopped at 150 of 326 inside 45 seconds.
+    const READ_BUDGET_MS = 60000;
+    // **X's app must be on screen before anything is read.** The browser
+    // finishing a load is not that: a read that began then found a blank page
+    // (no title, no data, no sidebar), so the username and every page after it
+    // were missed. Waits for the main column and X's first data, up to 15 s.
+    async function WAIT_READY() {
+      for (let i = 0; i < 30; i++) {
+        const drawn = document.querySelector('[data-testid="primaryColumn"], main[role="main"]');
+        const fed = (window.__writtenCaptures || []).length > 0;
+        if (drawn && fed && document.title) return true;
+        await new Promise(r => setTimeout(r, 500));
+      }
+      return false;
+    }
     const PAGES = [['likes', '/{me}/likes'], ['bookmarks', '/i/bookmarks'], ['posts', '/{me}'],
                    ['replies', '/{me}/with_replies'], ['following', '/{me}/following'], ['lists', '/{me}/lists']];
+    // **Only the signed-in account, confirmed — never a guess.** A loose
+    // match ("the one name in a user lookup", "the profile icon's link") once
+    // took a stranger from the feed, and that stranger's profile pages were
+    // read as the person's own. Two sources say who is signed in: X's own
+    // `account/settings.json` (it fetched it during the run, per the
+    // snapshot), and the `twid` cookie's user id, which a name must match.
+    // Unconfirmed means the profile pages are skipped, not guessed.
     async function FIND_ME() {
-      // X's own data first: the viewer record its responses carry.
-      function fromData() {
+      function twidId() {
+        return decodeURIComponent((document.cookie.match(/(?:^|; )twid=([^;]+)/) || [])[1] || '').replace(/^u=/, '');
+      }
+      function fromSettings() {
+        for (const c of (window.__writtenCaptures || [])) {
+          if (!/account\/settings\.json/.test(c.url)) continue;
+          try { const j = JSON.parse(c.text); if (j.screen_name) return j.screen_name; } catch (e) {}
+        }
+        return '';
+      }
+      function fromTwid() {
+        const id = twidId();
+        if (!id) return '';
         for (const c of (window.__writtenCaptures || [])) {
           let found = '';
           try {
-            (function walk(o, d, path) {
+            (function walk(o, d) {
               if (found || !o || typeof o !== 'object' || d > 25) return;
-              if (/viewer/i.test(path)) {
+              if (String(o.rest_id || o.id_str || '') === id) {
                 const sn = o.legacy?.screen_name || o.core?.screen_name || o.screen_name;
-                if (typeof sn === 'string' && /^[A-Za-z0-9_]{1,15}$/.test(sn)) { found = sn; return; }
+                if (typeof sn === 'string') { found = sn; return; }
               }
-              for (const k of Object.keys(o)) walk(o[k], d + 1, path + '/' + k);
-            })(JSON.parse(c.text), 0, '');
+              for (const k of Object.keys(o)) walk(o[k], d + 1);
+            })(JSON.parse(c.text), 0);
           } catch (e) {}
           if (found) return found;
         }
         return '';
       }
-      for (let i = 0; i < 20; i++) {
-        const d = fromData();
-        if (d) return d;
-        for (const sel of ['a[data-testid="AppTabBar_Profile_Link"]', 'nav a[aria-label="Profile"]', 'a[aria-label="Profile"]']) {
-          const a = document.querySelector(sel);
-          const h = a && (a.getAttribute('href') || '').replace(/^\//, '').split('/')[0];
-          if (h && /^[A-Za-z0-9_]{1,15}$/.test(h)) return h;
-        }
+      async function askSettings() {
+        // X's own account endpoint, with the session's CSRF token, as its app calls it.
+        try {
+          const ct0 = (document.cookie.match(/(?:^|; )ct0=([^;]+)/) || [])[1] || '';
+          const r = await fetch('/i/api/1.1/account/settings.json', { credentials: 'include', headers: { 'x-csrf-token': ct0, 'x-twitter-active-user': 'yes' } });
+          if (r.ok) { const j = await r.json(); return j.screen_name || ''; }
+        } catch (e) {}
+        return '';
+      }
+      for (let i = 0; i < 8; i++) {
+        const d = fromSettings() || fromTwid();
+        if (d) { pages.me_source = fromSettings() ? 'account/settings.json' : 'twid'; return d; }
         await new Promise(r => setTimeout(r, 500));
       }
+      const asked = await askSettings();
+      if (asked) { pages.me_source = 'asked account/settings.json'; return asked; }
       return '';
     }
-    function EXTRACT(o, page, me, path) {
+
+    // **Labelled by what X fetched, never by the page on screen.** A post
+    // arrives inside a named GraphQL operation (`Likes`, `Bookmarks`,
+    // `UserTweets`, …); labelling by page called 326 feed and History posts
+    // "bookmarked". Feed posts are not the person's acts and are not kept.
+    function EXTRACT(o, page, me, path, op) {
       const userOf = (u) => u && (u.legacy?.screen_name || u.core?.screen_name);
       if (o.__typename === 'Tweet' && o.legacy && typeof o.legacy.full_text === 'string') {
         const author = userOf(o.core?.user_results?.result) || '';
         const mine = me && author.toLowerCase() === me.toLowerCase();
-        const type = page === 'likes' ? 'liked_post' : page === 'bookmarks' ? 'bookmarked_post'
-                   : page === 'posts' && mine ? (o.legacy.retweeted_status_result ? 'reposted' : 'posted')
-                   : page === 'replies' && mine && o.legacy.in_reply_to_status_id_str ? 'replied' : null;
+        const type = op === 'Likes' ? 'liked_post' : op === 'Bookmarks' ? 'bookmarked_post'
+                   // Names from the 2026-11-29 snapshot: X now serves a profile's
+                   // posts as `UserOriginalsTimeline` and replies as
+                   // `UserRepliesTimeline`; the older names stay accepted.
+                   : (op === 'UserTweets' || op === 'UserTweetsAndReplies' || op === 'UserOriginalsTimeline' || op === 'UserRepliesTimeline') && mine
+                     ? (o.legacy.retweeted_status_result ? 'reposted' : (o.legacy.in_reply_to_status_id_str ? 'replied' : 'posted'))
+                   : null;
         if (!type) return null;
         return { type, id: o.rest_id, title: o.legacy.full_text.slice(0, 280), author: '@' + author, date: o.legacy.created_at || '',
           extra: { likes: o.legacy.favorite_count, reposts: o.legacy.retweet_count, lang: o.legacy.lang,
             hashtags: (o.legacy.entities?.hashtags || []).map(h => h.text).join(','),
             links: (o.legacy.entities?.urls || []).map(u => { try { return new URL(u.expanded_url).hostname; } catch (e) { return ''; } }).join(',') } };
       }
-      if (o.__typename === 'User' && page === 'following') {
+      if (o.__typename === 'User' && (op === 'Following' || (!op && page === 'following'))) {
         const handle = userOf(o);
         if (!handle || (me && handle.toLowerCase() === me.toLowerCase())) return null;
         return { type: 'following', id: o.rest_id, title: '@' + handle, author: o.legacy?.name || o.core?.name || '', date: '',
           extra: { bio: (o.legacy?.description || o.profile_bio?.description || '').slice(0, 300), followers: o.legacy?.followers_count, verified: !!(o.is_blue_verified || o.legacy?.verified) } };
       }
-      if (o.__typename === 'List' && page === 'lists' && o.name) {
+      if (o.__typename === 'List' && o.name && (/List/.test(op) || page === 'lists')) {
         return { type: 'list', id: o.id_str || o.id, title: o.name, author: '', date: '', extra: { members: o.member_count, description: (o.description || '').slice(0, 200) } };
       }
       return null;
@@ -1176,11 +1229,49 @@ struct StreamingDistiller {
     // **A hard budget for the whole read.** Scrolling stops at the deadline and
     // what was captured is kept: a long list read partly beats a person
     // watching the watering for minutes.
-    const DEADLINE = Date.now() + 45000;
+    const BUDGET = typeof READ_BUDGET_MS !== 'undefined' ? READ_BUDGET_MS : 45000;
+    const DEADLINE = Date.now() + BUDGET;
     const pages = {};
     const items = new Map();
     const typeCounts = {};
+    const opCounts = {};
+    // **A snapshot of the page as it actually is**, so a fix comes from the
+    // page rather than from memory: data-testids present, where @handles
+    // appear, title, load state, captured operations, cookie names (never
+    // values), page-state keys.
+    function snapshot() {
+      const ids = {};
+      for (const el of document.querySelectorAll('[data-testid]')) {
+        const t = el.getAttribute('data-testid');
+        ids[t] = (ids[t] || 0) + 1;
+      }
+      const handles = {};
+      for (const m of (document.body ? document.body.innerText : '').matchAll(/@([A-Za-z0-9_]{1,15})/g)) handles[m[1]] = (handles[m[1]] || 0) + 1;
+      const ops = {};
+      for (const c of (window.__writtenCaptures || [])) {
+        const op = (String(c.url).match(/graphql\/[^/]+\/(\w+)/) || [])[1] || String(c.url).split('?')[0].split('/').slice(-2).join('/');
+        ops[op] = (ops[op] || 0) + 1;
+      }
+      let state = 'none';
+      try { if (window.__INITIAL_STATE__) state = Object.keys(window.__INITIAL_STATE__).slice(0, 15).join(','); } catch (e) {}
+      const accountButton = document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]');
+      return [
+        `title="${document.title}" ready=${document.readyState} at=${location.pathname} width=${innerWidth}`,
+        `captures=${(window.__writtenCaptures || []).length} ops=${Object.entries(ops).sort((a, b) => b[1] - a[1]).slice(0, 12).map(([k, n]) => k + ':' + n).join(' ')}`,
+        `cookies=${document.cookie.split(';').map(c => c.split('=')[0].trim()).filter(Boolean).join(',')}`,
+        `state=${state}`,
+        `accountButton=${accountButton ? JSON.stringify((accountButton.textContent || '').slice(0, 60)) : 'absent'}`,
+        `handles=${Object.entries(handles).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, n]) => k + ':' + n).join(' ')}`,
+        `testids=${Object.keys(ids).length}: ${Object.keys(ids).slice(0, 70).join(' ')}`,
+      ].join(' | ');
+    }
     let me = '';
+    if (typeof WAIT_READY === 'function') {
+      let ready = false;
+      try { ready = await WAIT_READY(); } catch (e) {}
+      pages.ready = ready ? 'yes' : 'timed out';
+    }
+    if (typeof DIAGNOSE !== 'undefined' && DIAGNOSE) { try { pages.diag_start = snapshot(); } catch (e) { pages.diag_start = 'failed ' + e; } }
     try { me = (await FIND_ME()) || ''; } catch (e) {}
     pages.me = me ? 'found' : 'not found';
     function harvest(win, page) {
@@ -1192,13 +1283,15 @@ struct StreamingDistiller {
         c.__read = true;
         let j;
         try { j = JSON.parse(c.text); } catch (e) { continue; }
+        const op = (String(c.url).match(/graphql\/[^/]+\/(\w+)/) || [])[1] || '';
+        if (op) opCounts[op] = (opCounts[op] || 0) + 1;
         (function walk(o, d, seen, path) {
           if (!o || typeof o !== 'object' || d > 30 || seen.has(o)) return;
           seen.add(o);
           if (!Array.isArray(o) && o.__typename) typeCounts[o.__typename] = (typeCounts[o.__typename] || 0) + 1;
           if (!Array.isArray(o)) {
             let got = null;
-            try { got = EXTRACT(o, page, me, path); } catch (e) {}
+            try { got = EXTRACT(o, page, me, path, op); } catch (e) {}
             if (got && got.title) {
               const key = got.type + '|' + (got.id || got.title);
               if (!items.has(key)) { items.set(key, got); added++; }
@@ -1212,8 +1305,29 @@ struct StreamingDistiller {
     // Each page rendered in a hidden frame and scrolled until it stops
     // loading more — infinite lists fetch the next page as you scroll.
     async function spaRender(path) {
-      history.pushState({}, '', path);
-      dispatchEvent(new PopStateEvent('popstate', { state: {} }));
+      // **Tap the site's own link when there is one.** Changing the address in
+      // place left X on the profile for /likes (the snapshot: no `Likes`
+      // fetched, the profile's title kept); a click goes through its router
+      // exactly as a person's would. The address change is the fallback.
+      const link = [...document.querySelectorAll('a[href]')].find(a => a.getAttribute('href') === path);
+      if (link) { link.click(); }
+      else {
+        history.pushState({}, '', path);
+        dispatchEvent(new PopStateEvent('popstate', { state: {} }));
+      }
+      await sleep(800);
+      if (location.pathname !== path) {
+        // Not there yet (the link may only exist on the parent page): go to the
+        // parent, then tap.
+        const parent = path.split('/').slice(0, -1).join('/') || '/';
+        if (parent !== '/' && location.pathname !== parent) {
+          history.pushState({}, '', parent);
+          dispatchEvent(new PopStateEvent('popstate', { state: {} }));
+          await sleep(1500);
+        }
+        const again = [...document.querySelectorAll('a[href]')].find(a => a.getAttribute('href') === path);
+        if (again) again.click();
+      }
       await sleep(2500);
       let stale = 0, last = -1;
       for (let i = 0; i < MAX_SCROLLS && stale < 3 && Date.now() < DEADLINE; i++) {
@@ -1281,10 +1395,12 @@ struct StreamingDistiller {
     for (let i = 0; i < PAGES.length; i += CONCURRENCY) {
       await Promise.all(PAGES.slice(i, i + CONCURRENCY).map(([page, template]) => one(page, template)));
     }
-    pages.seconds = Math.round((Date.now() - (DEADLINE - 45000)) / 1000);
+    pages.seconds = Math.round((Date.now() - (DEADLINE - BUDGET)) / 1000);
     pages.skipped_not_followed = window.__writtenSkipped || 0;
     if (window.__writtenParents) pages.space_sections = Object.entries(window.__writtenParents).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([k, n]) => k + ':' + n).join(' ');
     if (window.__writtenFlags) pages.space_fields = Object.keys(window.__writtenFlags).slice(0, 30).join(',');
+    if (typeof DIAGNOSE !== 'undefined' && DIAGNOSE) { try { pages.diag_end = snapshot(); } catch (e) { pages.diag_end = 'failed ' + e; } }
+    pages.operations = Object.entries(opCounts).sort((a, b) => b[1] - a[1]).slice(0, 15).map(([t, n]) => t + ':' + n).join(' ');
     pages.types = Object.entries(typeCounts).sort((a, b) => b[1] - a[1]).slice(0, 15).map(([t, n]) => t + ':' + n).join(' ');
     return JSON.stringify({ kind: 'social', items: [...items.values()], pages });
     """#

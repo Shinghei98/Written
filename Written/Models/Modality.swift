@@ -151,7 +151,12 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         // `.plans` keeps its for "Events": renaming it would touch every switch
         // and stored raw value for a word nobody sees. Apple Music and its
         // device library moved to Media; Spotify, archived, would go with them.
-        case .music: return ["reddit", "quora", "twitter"]
+        // ARCHIVED-X (owner, 2026-11-29: "hide X"): X actively pushes in-app
+        // browsers out (x-safari redirect, frame-busting, renamed operations),
+        // and after the debug-trace work only bookmarks read reliably. The
+        // connector, the sign-in fixes and the diagnostic snapshot stay; `"twitter"`
+        // comes back here with its policy entry.
+        case .music: return ["reddit", "quora", "duolingo"]
         // **YouTube is back in every build (2026-11-26)**: Google verified the
         // OAuth consent screen for `youtube.readonly` and
         // `calendar.events.owned.readonly`, so the 100-account Testing
@@ -330,6 +335,7 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         case "petsmart": return "PetSmart"
         case "petco": return "Petco"
         case "reddit": return "Reddit"
+        case "duolingo": return "Duolingo"
         case "twitter": return "X"
         case "quora": return "Quora"
         case "disney_plus": return "Disney+"
@@ -365,6 +371,7 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         case "petsmart": return "cart.fill"
         case "petco": return "cart.fill"
         case "reddit": return "bubble.left.and.bubble.right"
+        case "duolingo": return "character.book.closed"
         case "twitter": return "bird"
         case "quora": return "questionmark.bubble"
         case "disney_plus": return "play.tv"

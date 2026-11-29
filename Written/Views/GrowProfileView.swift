@@ -672,6 +672,7 @@ struct GrowProfileView: View {
             if let modality = DebugLaunch.pickTarget, DebugLaunch.firesOnce("pick") {
                 Task {
                     try? await Task.sleep(nanoseconds: delay)
+                    requestedModality = modality
                     pickedModality = modality
                 }
             }
@@ -699,7 +700,13 @@ struct GrowProfileView: View {
                 // **Then games, then pets** (owner, 2026-11-27): the sequence
                 // ends with the offered branches, so past stage 4 the banner
                 // named nothing and the header went blank through the watering.
-                distillingModality = requestedModality ?? viewModel.treeState.nextModality
+                // **The source being distilled says its branch** — X is
+                // Interests whichever route opened its picker. The tapped branch
+                // and the sequence are only fallbacks: a picker opened without
+                // recording one (the `-pick` route) named the next branch in the
+                // sequence, and X watered as "Games".
+                distillingModality = started.compactMap { Modality.owning(source: $0) }.first
+                    ?? requestedModality ?? viewModel.treeState.nextModality
                     ?? upcomingModalities.first
                 // Survives the run, unlike the two above. Set here rather than
                 // at the tap so every route in — picker, badge, `-connect` —
@@ -2004,6 +2011,8 @@ struct AppMark: View {
         // Reddit's, Quora's and X's own icons, supplied by the owner (2026-11-29).
         // X's is a circle, so it is clipped as one rather than squared off.
         case "reddit": appIcon("RedditLogo")
+        // Duolingo's own icon, supplied by the owner (2026-11-29).
+        case "duolingo": appIcon("DuolingoLogo")
         case "quora": appIcon("QuoraLogo")
         case "twitter":
             Image("XLogo")

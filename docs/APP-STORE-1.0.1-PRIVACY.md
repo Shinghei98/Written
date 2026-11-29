@@ -25,10 +25,10 @@ Must agree with `Written/PrivacyInfo.xcprivacy` and `web/en-us/privacy/`.
 | Location → Coarse Location | App Functionality | district; general areas photos were taken in, never coordinates | description |
 | Health & Fitness → Fitness | App Functionality, **Analytics** | workouts, steps, activity totals from Apple Health | **purpose** |
 | **Purchases → Purchase History** | App Functionality, Analytics | **Amazon, Chewy, PetSmart and Petco products bought; games owned on Steam and PlayStation** | **new — was "No"** |
-| **Browsing History** | App Functionality, Analytics | **Netflix, Crunchyroll, Disney+, Hulu, Prime Video and HBO Max viewing history; Reddit communities, votes and saves; X likes, bookmarks and follows; Quora topics, spaces, follows and upvotes; YouTube liked videos, subscriptions and playlists; Twitch follows** | **new — was "No"** |
-| **User Content → Other User Content** | App Functionality | **Reddit posts and comments, X posts and replies, Quora questions and answers the person wrote** | **new** |
+| **Browsing History** | App Functionality, Analytics | **Netflix, Crunchyroll, Disney+, Hulu, Prime Video and HBO Max viewing history; Reddit communities, votes and saves; Quora topics followed; YouTube liked videos, subscriptions and playlists; Twitch follows** | **new — was "No"** |
+| **User Content → Other User Content** | App Functionality | **Reddit posts and comments, Quora questions and answers the person wrote** | **new** |
 | Usage Data → Other Usage Data | App Functionality | likes, strikes, saved profiles | — |
-| Other Data → Other Data Types | App Functionality, **Analytics** | date of birth, gender, music library, podcasts, calendar events; **games played (Xbox, Steam, PlayStation, Twitch categories), pets, photo labels and totals, album names** | **purpose + description** |
+| Other Data → Other Data Types | App Functionality, **Analytics** | date of birth, gender, music library, podcasts, calendar events; **games played (Xbox, Steam, PlayStation, Twitch categories), pets, photo labels and totals, album names; Duolingo courses, XP and streaks** | **purpose + description** |
 | Sensitive Info | App Functionality | who you would like to meet — with gender, indicates sexual orientation | — |
 
 **Why Analytics:** distilled data is pooled for the team's analysis during
@@ -44,7 +44,7 @@ work. "App Functionality" alone would understate that.
 - **Precise Location** — areas only, never coordinates.
 - **Health** (clinical) — Apple Health biological sex never leaves the phone.
 - **Credentials are not "collected"**: the Netflix, Crunchyroll, Chewy,
-  PetSmart, Petco, PlayStation, Amazon, Disney+, Hulu, Prime Video, HBO Max, Reddit, X and Quora logins stay in the phone's Keychain and never reach
+  PetSmart, Petco, PlayStation, Amazon, Disney+, Hulu, Prime Video, HBO Max, Reddit and Quora logins stay in the phone's Keychain and never reach
   Written's servers.
 
 ## Before publishing

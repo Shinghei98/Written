@@ -29,6 +29,7 @@ final class DistillViewModel: ObservableObject {
     @Published var redditStatus: SourceStatus = .idle
     @Published var twitterStatus: SourceStatus = .idle
     @Published var quoraStatus: SourceStatus = .idle
+    @Published var duolingoStatus: SourceStatus = .idle
     @Published var playstationStatus: SourceStatus = .idle
     @Published var photosStatus: SourceStatus = .idle
     @Published var netflixStatus: SourceStatus = .idle
@@ -237,7 +238,7 @@ final class DistillViewModel: ObservableObject {
         var running: Set<String> = []
         for source in ["youtube", "apple_music", "health", "apple_podcasts",
                        "apple_calendar", "google_calendar", "outlook_calendar",
-                       "spotify", "steam", "photos", "netflix", "crunchyroll", "chewy", "petsmart", "twitch", "app_store", "xbox", "playstation", "safari", "amazon", "petco", "disney_plus", "hulu", "prime_video", "hbo_max", "reddit", "twitter", "quora"]
+                       "spotify", "steam", "photos", "netflix", "crunchyroll", "chewy", "petsmart", "twitch", "app_store", "xbox", "playstation", "safari", "amazon", "petco", "disney_plus", "hulu", "prime_video", "hbo_max", "reddit", "twitter", "quora", "duolingo"]
             where status(for: source).isRunning {
             running.insert(source)
         }
@@ -272,6 +273,7 @@ final class DistillViewModel: ObservableObject {
         case "reddit": return redditStatus
         case "twitter": return twitterStatus
         case "quora": return quoraStatus
+        case "duolingo": return duolingoStatus
         case "netflix": return netflixStatus
         case "crunchyroll": return crunchyrollStatus
         case "chewy": return chewyStatus
@@ -339,6 +341,7 @@ final class DistillViewModel: ObservableObject {
         case "reddit": distillReddit()
         case "twitter": distillStreaming("twitter")
         case "quora": distillStreaming("quora")
+        case "duolingo": distillDuolingo()
         case "xbox": distillXbox()
         case "playstation": distillStreaming("playstation")
         case "app_store": distillAppStore()
@@ -391,6 +394,7 @@ final class DistillViewModel: ObservableObject {
         xboxOAuth.disconnect()
         // Kept streaming logins go with the account that kept them.
         StreamingCredentials.deleteAll()
+        DuolingoDistiller.forget()
         BanList.clear()
         RecordStore.clear()
         LifestyleStore.clear()
@@ -1195,6 +1199,24 @@ final class DistillViewModel: ObservableObject {
         }
     }
 
+    /// **Duolingo**: username → "Is this you?" → rows, compared with the last
+    /// read kept here for per-language XP change — see `DuolingoDistiller`.
+    func distillDuolingo() {
+        guard !duolingoStatus.isRunning else { return }
+        duolingoStatus = .running
+        Task {
+            do {
+                let newRecords = try await DuolingoDistiller().distill(previous: records.filter { $0.source == "duolingo" })
+                replaceRecords(from: "duolingo", with: newRecords)
+                duolingoStatus = .done(count: newRecords.count)
+            } catch DuolingoDistiller.DuolingoError.cancelled {
+                duolingoStatus = .idle
+            } catch {
+                duolingoStatus = Self.status(after: error)
+            }
+        }
+    }
+
     func distillTwitch() {
         guard !twitchStatus.isRunning else { return }
         twitchStatus = .running
@@ -1357,6 +1379,15 @@ final class DistillViewModel: ObservableObject {
     /// screen if it cannot finish alone.
     func refreshStreamingIfDue() {
         guard !isDistilling else { return }
+        // Duolingo's weekly re-read, for per-language change over time.
+        if DuolingoDistiller.isDue {
+            let previous = records.filter { $0.source == "duolingo" }
+            Task {
+                if let fresh = await DuolingoDistiller.refresh(previous: previous) {
+                    replaceRecords(from: "duolingo", with: fresh)
+                }
+            }
+        }
         for source in StreamingCredentials.services where StreamingCredentials.isDue(source) {
             Task {
                 if let records = await StreamingDistiller(service: source).refresh() {
@@ -2757,6 +2788,7 @@ final class DistillViewModel: ObservableObject {
             // The kept Netflix and Crunchyroll logins: disconnecting is the
             // promise that deletes them.
             StreamingCredentials.deleteAll()
+            DuolingoDistiller.forget()
 
             if let failure = await SyncService.shared.deleteEverything() {
                 saveError = "Couldn't disconnect everything — \(failure)"

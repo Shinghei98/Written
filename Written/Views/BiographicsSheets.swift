@@ -36,6 +36,8 @@ struct BiographicsSheet<Content: View>: View {
     /// too.
     var dim: Double = 0.18
     var confirmTitle = "Confirm"
+    /// A title that is itself the field's label ("Username") reads as one, bold.
+    var boldTitle = false
     let onConfirm: () -> Void
     let onCancel: () -> Void
     @ViewBuilder var content: Content
@@ -48,8 +50,11 @@ struct BiographicsSheet<Content: View>: View {
 
             VStack(spacing: 14) {
                 VStack(spacing: 4) {
+                    // Quicksand ships here in Regular only, so `.bold()` has no
+                    // face to reach for; a bold title is the rounded system face,
+                    // which sits beside it rather than faking a weight.
                     Text(title)
-                        .font(BrandFont.body(18))
+                        .font(boldTitle ? .system(size: 18, weight: .bold, design: .rounded) : BrandFont.body(18))
                         .foregroundStyle(GardenPalette.ink)
                         .multilineTextAlignment(.center)
 
