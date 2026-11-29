@@ -432,6 +432,38 @@ and this file holds no statuses.
   - **Never move the login to a server** without the privacy policy, the
     App Store answers and a security review moving with it.
 
+- **Disney+, Hulu, Prime Video and HBO Max** (`StreamingDistiller`, kept-login
+  flow, `videoBody`) — Media (owner, 2026-11-28), built from every lesson the
+  earlier sign-in sources taught: sign-in detected broadly and never redirected
+  away, the address watched, the sheet closed once signed in, pages rendered in
+  a hidden frame with "more" pressed in any language, titles read layout-free
+  with any-locale dates, a `history_scan` row on every connect. Disney+, Hulu
+  and HBO Max present as desktop Safari (their phone sites send a browser to the
+  app); Prime Video stays on Amazon's phone pages and **fills from a stored
+  Amazon login**. **Disney+ and HBO Max show no full history to their own
+  users** — Continue Watching and the watchlist are what is read. Each wears
+  its own app icon, supplied by the owner.
+  - **The app's own data is read, not only the page** (`capturesResponses`):
+    a document-start script records the JSON the service's web app fetches
+    (Continue Watching, progress, watchlist) in every frame, and the read picks
+    titles, ids, progress and last-watched out of it — how Trakt and Shelf read
+    Disney+, which has no history page. **90% or more is watched.** The
+    captures never leave the page; only those fields do. Rows that load on
+    scroll are scrolled into view first.
+  - **Taste and intent beside history** (`extraRows`): Netflix ratings
+    (`ratinghistory`, thumbs down/up/two up) and My List; Crunchyroll's
+    watchlist and Crunchylists; each a row type of its own (`rating`,
+    `my_list`, `watchlist`, `custom_list`) so a list is never read as a
+    viewing. Netflix also reads `viewedItems` out of what its own page fetched
+    when its API route fails.
+  - **Only the profile the person picks.** Histories are per profile, and the
+    other profiles on a shared account are usually other people; reading them
+    would be taking a household's data on one member's say-so. Account
+    data-download requests are complete but take days — not one-button.
+  - **Apple TV is settled, not deferred**: no API reaches the TV app's
+    history, and the only route is an Apple ID password in a web view, which
+    Apple forbids apps to request. Do not build it.
+
 - **Chewy, PetSmart and Petco** (`StreamingDistiller`, same kept-login flow
   as Netflix) — the Pets branch's sources (owner, 2026-11-28; Petco added the
   same day, redirecting only from its home page, as Amazon taught): the account's pets

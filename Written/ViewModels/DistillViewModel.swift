@@ -22,6 +22,10 @@ final class DistillViewModel: ObservableObject {
     @Published var safariStatus: SourceStatus = .idle
     @Published var amazonStatus: SourceStatus = .idle
     @Published var petcoStatus: SourceStatus = .idle
+    @Published var disneyPlusStatus: SourceStatus = .idle
+    @Published var huluStatus: SourceStatus = .idle
+    @Published var primeVideoStatus: SourceStatus = .idle
+    @Published var hboMaxStatus: SourceStatus = .idle
     @Published var playstationStatus: SourceStatus = .idle
     @Published var photosStatus: SourceStatus = .idle
     @Published var netflixStatus: SourceStatus = .idle
@@ -230,7 +234,7 @@ final class DistillViewModel: ObservableObject {
         var running: Set<String> = []
         for source in ["youtube", "apple_music", "health", "apple_podcasts",
                        "apple_calendar", "google_calendar", "outlook_calendar",
-                       "spotify", "steam", "photos", "netflix", "crunchyroll", "chewy", "petsmart", "twitch", "app_store", "xbox", "playstation", "safari", "amazon", "petco"]
+                       "spotify", "steam", "photos", "netflix", "crunchyroll", "chewy", "petsmart", "twitch", "app_store", "xbox", "playstation", "safari", "amazon", "petco", "disney_plus", "hulu", "prime_video", "hbo_max"]
             where status(for: source).isRunning {
             running.insert(source)
         }
@@ -258,6 +262,10 @@ final class DistillViewModel: ObservableObject {
         case "safari": return safariStatus
         case "amazon": return amazonStatus
         case "petco": return petcoStatus
+        case "disney_plus": return disneyPlusStatus
+        case "hulu": return huluStatus
+        case "prime_video": return primeVideoStatus
+        case "hbo_max": return hboMaxStatus
         case "netflix": return netflixStatus
         case "crunchyroll": return crunchyrollStatus
         case "chewy": return chewyStatus
@@ -329,6 +337,10 @@ final class DistillViewModel: ObservableObject {
         case "safari": distillSafari()
         case "amazon": distillStreaming("amazon")
         case "petco": distillStreaming("petco")
+        case "disney_plus": distillStreaming("disney_plus")
+        case "hulu": distillStreaming("hulu")
+        case "prime_video": distillStreaming("prime_video")
+        case "hbo_max": distillStreaming("hbo_max")
         case "netflix", "crunchyroll", "chewy", "petsmart": distillStreaming(source)
         default: break
         }
@@ -1298,6 +1310,10 @@ final class DistillViewModel: ObservableObject {
         case "playstation": playstationStatus = status
         case "amazon": amazonStatus = status
         case "petco": petcoStatus = status
+        case "disney_plus": disneyPlusStatus = status
+        case "hulu": huluStatus = status
+        case "prime_video": primeVideoStatus = status
+        case "hbo_max": hboMaxStatus = status
         default: petsmartStatus = status
         }
     }

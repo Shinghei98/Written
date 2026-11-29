@@ -2052,6 +2052,11 @@ struct AppMark: View {
         case "amazon": appIcon("AmazonLogo")
         // Petco's own app icon, supplied by the owner (2026-11-28).
         case "petco": appIcon("PetcoLogo")
+        // The services' own app icons, supplied by the owner (2026-11-28).
+        case "disney_plus": appIcon("DisneyPlusLogo")
+        case "hulu": appIcon("HuluLogo")
+        case "prime_video": appIcon("PrimeVideoLogo")
+        case "hbo_max": appIcon("HBOMaxLogo")
         case "netflix": netflix
         case "crunchyroll": crunchyroll
         case "chewy": chewy

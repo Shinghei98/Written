@@ -49,6 +49,9 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
         /// The browser the page should believe it is talking to, when the
         /// phone layout cannot be read (Amazon: desktop pages are stable).
         var userAgent: String?
+        /// Record the JSON the service's own web app fetches (`responseCaptureScript`),
+        /// for services whose history lives in that data rather than on a page.
+        var capturesResponses = false
     }
 
     /// What the read returned, and the login the person typed on the page, if
@@ -129,9 +132,54 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
     })();
     """
 
+    /// **What the service's own app loads, kept in the page.** Disney+ shows
+    /// its users no history page, yet its web app fetches Continue Watching,
+    /// progress and the watchlist as JSON — which is how Trakt and Shelf read
+    /// it. Installed at document start in every frame, so the hidden frames the
+    /// read renders are captured too. Nothing leaves the page but what the read
+    /// script picks out of it.
+    private static let responseCaptureScript = """
+    (function () {
+      if (window.__writtenCaptures) return;
+      const store = window.__writtenCaptures = [];
+      const wanted = (url) => /api|graphql|explore|content|bookmark|watch|progress|history|continue|profile|collection|hub|page/i.test(url || '');
+      function keep(url, text) {
+        if (store.length >= 400 || !text || text.length > 3000000) return;
+        if (text[0] !== '{' && text[0] !== '[') return;
+        store.push({ url: String(url).slice(0, 300), text });
+      }
+      const realFetch = window.fetch;
+      window.fetch = async function (...args) {
+        const response = await realFetch.apply(this, args);
+        try {
+          const url = (args[0] && args[0].url) || args[0];
+          if (wanted(url)) response.clone().text().then(t => keep(url, t)).catch(() => {});
+        } catch (e) {}
+        return response;
+      };
+      const open = XMLHttpRequest.prototype.open;
+      XMLHttpRequest.prototype.open = function (method, url, ...rest) {
+        this.__writtenURL = url;
+        return open.call(this, method, url, ...rest);
+      };
+      const send = XMLHttpRequest.prototype.send;
+      XMLHttpRequest.prototype.send = function (...args) {
+        this.addEventListener('load', () => {
+          try { if (wanted(this.__writtenURL) && typeof this.responseText === 'string') keep(this.__writtenURL, this.responseText); } catch (e) {}
+        });
+        return send.apply(this, args);
+      };
+    })();
+    """
+
     private func start() {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
+        if config.capturesResponses {
+            configuration.userContentController.addUserScript(WKUserScript(
+                source: Self.responseCaptureScript, injectionTime: .atDocumentStart,
+                forMainFrameOnly: false, in: .page))
+        }
         if config.presentsUI {
             let controller = configuration.userContentController
             controller.add(LoginMessageProxy(self), contentWorld: Self.captureWorld, name: "writtenLogin")

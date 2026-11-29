@@ -17,6 +17,10 @@ struct StreamingDistiller {
         case "playstation": return "PlayStation"
         case "amazon": return "Amazon"
         case "petco": return "Petco"
+        case "disney_plus": return "Disney+"
+        case "hulu": return "Hulu"
+        case "prime_video": return "Prime Video"
+        case "hbo_max": return "HBO Max"
         default: return "PetSmart"
         }
     }
@@ -27,7 +31,10 @@ struct StreamingDistiller {
     @MainActor
     func distill(askAgain: Bool = false) async throws -> [DistilledRecord] {
         var config = self.config
-        config.login = askAgain ? nil : StreamingCredentials.read(service)
+        // Prime Video signs in with the Amazon account: a stored Amazon login
+        // fills it, so connecting both is one sign-in.
+        config.login = askAgain ? nil : (StreamingCredentials.read(service)
+            ?? (service == "prime_video" ? StreamingCredentials.read("amazon") : nil))
         let outcome = try await WebHistoryImporter.runCapturing(config)
         let records = try parse(outcome.text, collectedAt: Date())
         if let typed = outcome.typedLogin { StreamingCredentials.save(typed, for: service) }
@@ -52,12 +59,19 @@ struct StreamingDistiller {
 
     private var config: WebHistoryImporter.Config {
         switch service {
-        case "netflix": return Self.netflix
+        case "netflix":
+            var c = Self.netflix
+            c.capturesResponses = true
+            return c
         case "crunchyroll": return Self.crunchyroll
         case "chewy": return Self.chewy
         case "playstation": return Self.playstation
         case "amazon": return Self.amazon
         case "petco": return Self.petco
+        case "disney_plus": return Self.disneyPlus
+        case "hulu": return Self.hulu
+        case "prime_video": return Self.primeVideo
+        case "hbo_max": return Self.hboMax
         default: return Self.petsmart
         }
     }
@@ -453,6 +467,312 @@ struct StreamingDistiller {
             productLink: #"\/product\/[a-z0-9-]+"#)
     )
 
+    // MARK: Video services (owner, 2026-11-28)
+    //
+    // Disney+, Hulu, Prime Video and HBO Max: no public API or OAuth for watch
+    // history, so the Netflix flow, built with every lesson the earlier sources
+    // taught — sign-in detected broadly and never redirected away, the address
+    // watched (single-page sites), the sheet closed once signed in, each page
+    // rendered in a hidden frame with "more" pressed in any language, titles
+    // read layout-free with any-locale dates, and a scan row saved even when
+    // nothing is read. The desktop identity is for the three whose phone sites
+    // send a browser to the app instead of the account; Prime Video stays on
+    // Amazon's phone pages, which Amazon's own source already reads.
+    // **Disney+ and HBO Max show no full history to their own users** — what is
+    // reachable is Continue Watching and the watchlist, and that is what these
+    // read. **Apple TV is not built**: its history has no API, and the only
+    // route is an Apple ID password in a web view, which Apple forbids apps to
+    // ask for.
+
+    private static let desktopSafari = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
+
+    private static func videoScript(paths: [String], titleLink: String) -> String {
+        "const PATHS = \(jsArray(paths));\nconst TITLE = new RegExp(\(jsString(titleLink)));\n" + videoBody
+    }
+
+    private static let disneyPlus: WebHistoryImporter.Config = {
+        var c = WebHistoryImporter.Config(
+            title: "Disney+",
+            startURL: URL(string: "https://www.disneyplus.com/home")!,
+            isLoginPage: { url in
+                url.path.lowercased().range(of: #"login|sign-?in|identity|enter-email|password"#, options: .regularExpression) != nil
+                    || url.host?.hasPrefix("auth.") == true || url.host?.hasPrefix("login.") == true
+            },
+            isReady: { url in
+                url.host?.contains("disneyplus.com") == true
+                    && (url.path.hasPrefix("/home") || url.path.hasPrefix("/watchlist") || url.path.hasPrefix("/browse"))
+            },
+            redirect: { url in
+                guard url.host?.contains("disneyplus.com") == true, url.path == "/" else { return nil }
+                return URL(string: "https://www.disneyplus.com/home")
+            },
+            script: videoScript(paths: ["/home", "/watchlist"],
+                                titleLink: #"\/(browse\/entity-|series\/|movies\/|video\/)[\w-]+"#))
+        c.userAgent = desktopSafari
+        c.capturesResponses = true
+        return c
+    }()
+
+    private static let hulu: WebHistoryImporter.Config = {
+        var c = WebHistoryImporter.Config(
+            title: "Hulu",
+            startURL: URL(string: "https://www.hulu.com/hub/home")!,
+            isLoginPage: { url in
+                url.host?.hasPrefix("auth.") == true
+                    || url.path.lowercased().range(of: #"login|sign-?in|welcome"#, options: .regularExpression) != nil
+            },
+            isReady: { url in url.host == "www.hulu.com" && url.path.hasPrefix("/hub/") },
+            redirect: { url in
+                guard url.host?.contains("hulu.com") == true, url.path == "/" || url.path == "/profiles" else { return nil }
+                return URL(string: "https://www.hulu.com/hub/home")
+            },
+            script: videoScript(paths: ["/hub/home", "/hub/keep-watching", "/hub/watch-history", "/my-stuff"],
+                                titleLink: #"\/(series|movie|watch)\/[\w-]+"#))
+        c.userAgent = desktopSafari
+        c.capturesResponses = true
+        return c
+    }()
+
+    private static let primeVideo: WebHistoryImporter.Config = {
+        var c = primeVideoPage
+        c.capturesResponses = true
+        return c
+    }()
+
+    private static let primeVideoPage = WebHistoryImporter.Config(
+        title: "Prime Video",
+        startURL: URL(string: "https://www.amazon.com/gp/video/settings/watch-history")!,
+        isLoginPage: { url in
+            url.host?.contains("amazon.com") == true
+                && (url.path.hasPrefix("/ap/") || url.path.hasPrefix("/ax/") || url.path.contains("signin"))
+        },
+        isReady: { url in url.host?.contains("amazon.com") == true && url.path.hasPrefix("/gp/video") },
+        redirect: { url in
+            guard url.host?.contains("amazon.com") == true, url.path == "/" else { return nil }
+            return URL(string: "https://www.amazon.com/gp/video/settings/watch-history")
+        },
+        script: videoScript(paths: ["/gp/video/settings/watch-history", "/gp/video/mystuff/watchlist"],
+                            titleLink: #"\/(gp\/video\/detail|dp)\/[A-Z0-9]{10}"#))
+
+    private static let hboMax: WebHistoryImporter.Config = {
+        var c = WebHistoryImporter.Config(
+            title: "HBO Max",
+            startURL: URL(string: "https://play.hbomax.com/")!,
+            isLoginPage: { url in
+                url.host?.hasPrefix("auth.") == true
+                    || url.path.lowercased().range(of: #"login|sign-?in|signin"#, options: .regularExpression) != nil
+            },
+            isReady: { url in
+                url.host == "play.hbomax.com"
+                    && url.path.lowercased().range(of: #"login|sign-?in|profile"#, options: .regularExpression) == nil
+            },
+            redirect: { url in
+                guard url.host?.contains("hbomax.com") == true, url.host != "play.hbomax.com", url.path == "/" else { return nil }
+                return URL(string: "https://play.hbomax.com/")
+            },
+            script: videoScript(paths: ["/", "/my-stuff"],
+                                titleLink: #"\/(show|movie|video\/watch|series|feature)\/[\w-]+"#))
+        c.userAgent = desktopSafari
+        c.capturesResponses = true
+        return c
+    }()
+
+    static func videoRows(source: String, displayName: String, _ body: [String: Any], collectedAt: Date) throws -> [DistilledRecord] {
+        let formats = ["yyyy-MM-dd", "MMMM d, yyyy", "MMM d, yyyy", "d MMMM yyyy", "M/d/yy", "M/d/yyyy", "d/M/yyyy", "dd.MM.yy"]
+        func date(_ s: String) -> Date? {
+            let raw = s.replacingOccurrences(of: ".", with: s.contains("-") ? "." : "")
+            for format in formats {
+                let f = DateFormatter()
+                f.locale = Locale(identifier: "en_US_POSIX")
+                f.dateFormat = format
+                if let d = f.date(from: raw) ?? f.date(from: s) { return d }
+            }
+            return nil
+        }
+        let viewings = (body["items"] as? [[String: Any]] ?? []).compactMap { item -> (id: String, title: String, show: String, date: Date?, extra: String)? in
+            guard let title = item["title"] as? String, !title.isEmpty else { return nil }
+            let href = item["href"] as? String ?? ""
+            let raw = item["date"] as? String ?? ""
+            let from = item["from"] as? String ?? ""
+            let parts = title.components(separatedBy: ": ")
+            var extra: [String: Any] = ["url": href, "date_raw": raw, "page": from]
+            if let progress = item["progress"] as? Double { extra["progress"] = Int(progress.rounded()) }
+            if let watched = item["watched"] as? Bool { extra["watched"] = watched }
+            return ("\(href.isEmpty ? title : href)|\(raw)", title, parts.count >= 2 ? parts[0] : "", date(raw),
+                    ExtraFields.make(extra))
+        }
+        var records = viewings.isEmpty ? [] : try rows(source: source, viewings: viewings, collectedAt: collectedAt)
+        if let pages = body["pages"] as? [String: Any] {
+            records.append(DistilledRecord(
+                source: source, dataType: "history_scan", itemID: "scan", name: "\(displayName) history scan",
+                creator: "", detail: "\(viewings.count) titles", extra: ExtraFields.make(pages), collectedAt: collectedAt))
+        }
+        return records
+    }
+
+    private static let videoBody = #"""
+    const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+    await sleep(1200);
+    const MORE = /^\s*(show more|load more|see more|view more|more|더\s?보기|顯示更多|显示更多|もっと見る|ver más|mostrar más|afficher plus|mehr anzeigen|mostra altro)\s*$/i;
+    const YEARFIRST = /(\d{4})\s*[.\/年-]\s*(\d{1,2})\s*[.\/月-]\s*(\d{1,2})/;
+    const WORDS = /([A-Z][a-z]+\.? \d{1,2}, \d{4}|\d{1,2} [A-Z][a-z]+ \d{4})/;
+    const SLASH = /(\d{1,2}[\/.]\d{1,2}[\/.]\d{2,4})/;
+    const items = new Map();
+    const pages = {};
+    function dateIn(t) {
+      const y = t.match(YEARFIRST);
+      if (y) return `${y[1]}-${y[2].padStart(2, '0')}-${y[3].padStart(2, '0')}`;
+      const w = t.match(WORDS); if (w) return w[1];
+      const s = t.match(SLASH); return s ? s[1] : '';
+    }
+    // Rendered in a hidden frame, "more" pressed until the list stops growing.
+    function render(path) {
+      return new Promise(resolve => {
+        const f = document.createElement('iframe');
+        f.style.cssText = 'position:fixed;left:-10000px;top:0;width:1280px;height:6000px;border:0';
+        let done = false;
+        const finish = async () => {
+          if (done) return;
+          done = true;
+          let doc = null, last = -1, steady = 0;
+          for (let i = 0; i < 30 && steady < 3; i++) {
+            await sleep(400);
+            try { doc = f.contentDocument; } catch (e) { doc = null; }
+            const n = doc ? doc.querySelectorAll('a[href]').length : 0;
+            steady = (n === last && (n > 0 || i >= 8)) ? steady + 1 : 0;
+            last = n;
+          }
+          // Rows load as they come into view: scroll to the bottom first.
+          try {
+            const win = f.contentWindow;
+            for (let i = 0; win && i < 12; i++) {
+              const h = doc ? doc.body.scrollHeight : 0;
+              win.scrollTo(0, h);
+              await sleep(500);
+              if (doc && doc.body.scrollHeight === h && i > 2) break;
+            }
+          } catch (e) {}
+          for (let i = 0; doc && i < 40; i++) {
+            const more = [...doc.querySelectorAll('button, a')].find(b => MORE.test(b.textContent || '') || /show-?more|load-?more/i.test(b.getAttribute('data-uia') || b.getAttribute('data-testid') || ''));
+            if (!more) break;
+            const before = doc.querySelectorAll('a[href]').length;
+            more.click();
+            for (let w = 0; w < 10; w++) { await sleep(400); if (doc.querySelectorAll('a[href]').length > before) break; }
+          }
+          resolve({ doc, frame: f });
+        };
+        f.onload = finish;
+        setTimeout(finish, 25000);
+        f.src = path;
+        document.body.appendChild(f);
+      });
+    }
+    // Layout-free: every link to a title page, dated by the nearest date before it.
+    function read(doc, from) {
+      let added = 0, links = 0, date = '';
+      if (!doc || !doc.body) return { added, links, title: 'no document' };
+      const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+      let node;
+      while ((node = walker.nextNode())) {
+        if (node.nodeType === 3) { const d = dateIn(node.textContent || ''); if (d) date = d; continue; }
+        if (node.tagName !== 'A') continue;
+        const href = (node.getAttribute('href') || '').split('?')[0];
+        if (!TITLE.test(href) || node.closest('header, footer, nav')) continue;
+        links++;
+        const img = node.querySelector('img');
+        const title = (node.getAttribute('aria-label') || node.getAttribute('title') || node.textContent || (img && img.getAttribute('alt')) || '').replace(/\s+/g, ' ').trim();
+        if (title.length < 2 || title.length > 200) continue;
+        const key = href + '|' + date;
+        if (items.has(key)) continue;
+        items.set(key, { title, href, date, from });
+        added++;
+      }
+      return { added, links, title: (doc.title || '').slice(0, 40) };
+    }
+    // **The app's own data**, captured as it loaded (`responseCaptureScript`): every
+    // object that names a title and identifies it, with its progress and last
+    // watched time where the service states them. 90% or more is watched —
+    // Trakt's reading of the same Disney+ data.
+    const TITLE_KEYS = ['title', 'name', 'displayName', 'seriesTitle', 'programTitle', 'showTitle', 'episodeTitle'];
+    const ID_KEYS = ['contentId', 'programId', 'seriesId', 'encodedSeriesId', 'familyId', 'id', 'urn', 'eab', 'asin', 'titleId'];
+    const PROGRESS_KEYS = ['progress', 'percentWatched', 'percentComplete', 'playhead', 'playheadSeconds', 'bookmark', 'position', 'completionPercentage'];
+    const TIME_KEYS = ['lastWatched', 'lastWatchedDate', 'dateLastWatched', 'watchedAt', 'lastViewed', 'lastPlayed', 'lastModified', 'updatedAt', 'timestamp'];
+    const fromData = new Map();
+    let responses = 0;
+    function digContent(x, d) {
+      if (!x || d > 7 || typeof x !== 'object') return '';
+      for (const kk of Object.keys(x)) {
+        const y = x[kk];
+        if (kk === 'content' && typeof y === 'string' && y.length > 1) return y;
+        const found = digContent(y, d + 1);
+        if (found) return found;
+      }
+      return '';
+    }
+    function textTitle(o) {
+      // Disney+ nests the name: text → title → full → series|program → default → content.
+      if (o.text && typeof o.text === 'object') {
+        const t = digContent(o.text.title || o.text, 0);
+        if (t) return t;
+      }
+      for (const k of TITLE_KEYS) {
+        const v = o[k];
+        if (typeof v === 'string' && v.length > 1 && v.length < 200 && !/^https?:/.test(v)) return v;
+        if (v && typeof v === 'object') {
+          let found = '';
+          (function dig(x, d) { if (found || !x || d > 6 || typeof x !== 'object') return; for (const kk of Object.keys(x)) { const y = x[kk]; if (kk === 'content' && typeof y === 'string') { found = y; return; } dig(y, d + 1); } })(v, 0);
+          if (found) return found;
+        }
+      }
+      return '';
+    }
+    function scan(node, depth, seenSet) {
+      if (!node || typeof node !== 'object' || depth > 18 || seenSet.has(node)) return;
+      seenSet.add(node);
+      if (!Array.isArray(node)) {
+        const title = textTitle(node);
+        const id = ID_KEYS.map(k => node[k]).find(v => typeof v === 'string' || typeof v === 'number');
+        if (title && id !== undefined) {
+          let progress = null, when = '';
+          for (const k of PROGRESS_KEYS) if (typeof node[k] === 'number') { progress = node[k]; break; }
+          for (const k of TIME_KEYS) if (node[k]) { when = String(node[k]); break; }
+          const key = String(id);
+          const prev = fromData.get(key);
+          if (!prev || (progress !== null && prev.progress === null)) fromData.set(key, { title, id: key, progress, when });
+        }
+      }
+      for (const k of Object.keys(node)) { try { scan(node[k], depth + 1, seenSet); } catch (e) {} }
+    }
+    function harvest(win) {
+      let list = [];
+      try { list = win.__writtenCaptures || []; } catch (e) {}
+      for (const c of list) {
+        try { scan(JSON.parse(c.text), 0, new Set()); responses++; } catch (e) {}
+      }
+    }
+
+    const here = read(document, location.pathname);
+    pages['(page)'] = `${here.added} titles, ${here.links} links "${here.title}"`;
+    harvest(window);
+    for (const path of PATHS) {
+      const { doc, frame } = await render(path);
+      const seen = read(doc, path);
+      let win = null;
+      try { win = frame.contentWindow; } catch (e) {}
+      const before = fromData.size;
+      if (win) harvest(win);
+      pages[path] = `${seen.added} titles, ${seen.links} links, ${fromData.size - before} from data "${seen.title}"`;
+      frame.remove();
+    }
+    pages.data = `${responses} responses, ${fromData.size} titles`;
+    for (const t of fromData.values()) {
+      const pct = t.progress === null ? null : (t.progress > 1 ? t.progress : t.progress * 100);
+      const key = 'data:' + t.id;
+      if (!items.has(key)) items.set(key, { title: t.title, href: 'id:' + t.id, date: dateIn(t.when) || t.when.slice(0, 10), from: 'data', progress: pct, watched: pct !== null && pct >= 90 });
+    }
+    return JSON.stringify({ kind: 'history', items: [...items.values()], pages });
+    """#
+
     /// One script for both stores: fetch each candidate page with the
     /// signed-in session, read the JSON the page embeds and its product links,
     /// and return products and pets — with personal and pharmacy fields gone.
@@ -636,6 +956,48 @@ struct StreamingDistiller {
         const sleep = (ms) => new Promise(r => setTimeout(r, ms));
         await sleep(1500);
         const tried = [];
+        // **Ratings and My List**, beside the history: a thumbs up or down is
+        // the strongest taste signal Netflix holds, and My List is intent.
+        // Ratings from the page's own API; My List read off its rendered page.
+        async function extras(buildId) {
+          const ratings = [], mylist = [];
+          for (const id of [buildId, 'mre'].filter(Boolean)) {
+            for (let pg = 0; pg < 50; pg++) {
+              const r = await fetch(`/api/shakti/${id}/ratinghistory?pg=${pg}&pgsize=100`, { credentials: 'include' });
+              if (!r.ok) { tried.push(`ratings ${id}: http ${r.status}`); break; }
+              let j; try { j = await r.json(); } catch (e) { break; }
+              const got = j.ratingItems || j.items || [];
+              ratings.push(...got.map(x => ({ title: x.title || '', id: String(x.movieID || x.id || ''), rating: x.yourRating ?? x.rating ?? '', type: x.ratingType || '', date: x.date || x.timestamp || '' })));
+              if (got.length < 100) break;
+            }
+            if (ratings.length) break;
+          }
+          try {
+            await new Promise(resolve => {
+              const f = document.createElement('iframe');
+              f.style.cssText = 'position:fixed;left:-10000px;top:0;width:1280px;height:6000px;border:0';
+              f.onload = async () => {
+                await sleep(2500);
+                try {
+                  for (let i = 0; i < 8; i++) { f.contentWindow.scrollTo(0, f.contentDocument.body.scrollHeight); await sleep(400); }
+                  const seen = new Set();
+                  for (const a of f.contentDocument.querySelectorAll('a[href*="/title/"], a[href*="/watch/"]')) {
+                    const m = (a.getAttribute('href') || '').match(/\\/(?:title|watch)\\/(\\d+)/);
+                    const title = (a.getAttribute('aria-label') || a.textContent || '').replace(/\\s+/g, ' ').trim();
+                    if (m && title && !seen.has(m[1])) { seen.add(m[1]); mylist.push({ title, id: m[1] }); }
+                  }
+                } catch (e) {}
+                f.remove();
+                resolve();
+              };
+              setTimeout(() => { f.remove(); resolve(); }, 20000);
+              f.src = '/browse/my-list';
+              document.body.appendChild(f);
+            });
+          } catch (e) {}
+          tried.push(`ratings ${ratings.length}, my list ${mylist.length}`);
+          return { ratings, mylist };
+        }
         // 1. The viewing-activity page's own API, every page of it — under the
         //    page's build id when it carries one, and under Netflix's newer
         //    fixed path, `mre`.
@@ -651,7 +1013,7 @@ struct StreamingDistiller {
             all = all.concat(items);
             if (items.length < 100) break;
           }
-          if (all.length) return JSON.stringify({ kind: 'json', items: all });
+          if (all.length) return JSON.stringify({ kind: 'json', items: all, ...(await extras(build)), tried });
           if (!tried.some(t => t.startsWith(`api ${id === build ? 'build' : id}`))) tried.push(`api ${id}: empty`);
         }
         if (!build) tried.push('no build id');
@@ -661,10 +1023,20 @@ struct StreamingDistiller {
           const r = await fetch(href, { credentials: 'include' });
           if (r.ok) {
             const text = await r.text();
-            if (/^\\uFEFF?\\s*"?Title/i.test(text)) return JSON.stringify({ kind: 'csv', text });
+            if (/^\\uFEFF?\\s*"?Title/i.test(text)) return JSON.stringify({ kind: 'csv', text, ...(await extras(build)), tried });
             tried.push('csv: not a csv');
           } else tried.push(`csv: http ${r.status}`);
         }
+        // 2b. What the page's own app already fetched (`responseCaptureScript`):
+        //     its viewing-activity calls carry `viewedItems`, whatever their URL.
+        try {
+          const captured = [];
+          for (const c of (window.__writtenCaptures || [])) {
+            try { const j = JSON.parse(c.text); if (Array.isArray(j.viewedItems)) captured.push(...j.viewedItems); } catch (e) {}
+          }
+          tried.push(`captured ${captured.length}`);
+          if (captured.length) return JSON.stringify({ kind: 'json', items: captured, ...(await extras(build)), tried });
+        } catch (e) {}
         // 3. The page itself, layout-free: "Show more" until it stops growing,
         //    then every link to a title, dated by the nearest date before it.
         for (let i = 0; i < 80; i++) {
@@ -701,7 +1073,7 @@ struct StreamingDistiller {
         if (out.length) {
           const text = 'Title,Date\\n' + out.map(o => `"${o.title.replace(/"/g, '""')}","${o.date}"`).join('\\n');
           tried.push(`page: ${out.length} titles`);
-          return JSON.stringify({ kind: 'csv', text, tried });
+          return JSON.stringify({ kind: 'csv', text, ...(await extras(build)), tried });
         }
         tried.push(`page: 0 titles at ${location.pathname}`);
         return JSON.stringify({ kind: 'error', step: tried.join('; ') });
@@ -752,7 +1124,23 @@ struct StreamingDistiller {
           items = items.concat(data);
           if (data.length < 100) break;
         }
-        return JSON.stringify({ kind: 'json', items });
+        // The watchlist and Crunchylists: what somebody means to watch, a
+        // different signal from what they watched. Same token, same API.
+        const tried = [];
+        let watchlist = [], lists = [];
+        try {
+          const w = await fetch(`/content/v2/discover/${account}/watchlist?order=desc&n=500&locale=en-US`, { headers: auth });
+          if (w.ok) watchlist = ((await w.json()).data || []).map(x => ({ title: x.panel?.title || x.title || '', id: x.panel?.id || x.id || '', series: x.panel?.episode_metadata?.series_title || '' }));
+          tried.push('watchlist ' + w.status);
+          const l = await fetch(`/content/v2/${account}/custom-lists?locale=en-US`, { headers: auth });
+          tried.push('lists ' + l.status);
+          if (l.ok) for (const list of ((await l.json()).data || []).slice(0, 10)) {
+            const r = await fetch(`/content/v2/${account}/custom-lists/${list.list_id}?locale=en-US`, { headers: auth });
+            if (!r.ok) continue;
+            for (const x of ((await r.json()).data || [])) lists.push({ title: x.panel?.title || x.title || '', id: x.panel?.id || x.id || '', list: list.title || '' });
+          }
+        } catch (e) { tried.push('lists error'); }
+        return JSON.stringify({ kind: 'json', items, watchlist, lists, tried });
         """
     )
 
@@ -766,11 +1154,12 @@ struct StreamingDistiller {
         switch body["kind"] as? String {
         case "json":
             let items = body["items"] as? [[String: Any]] ?? []
-            return try service == "netflix"
+            return try (service == "netflix"
                 ? Self.netflixRows(items, collectedAt: collectedAt)
-                : Self.crunchyrollRows(items, collectedAt: collectedAt)
+                : Self.crunchyrollRows(items, collectedAt: collectedAt)) + extraRows(body, collectedAt: collectedAt)
         case "csv":
             var rows = try Self.netflixCSVRows(body["text"] as? String ?? "", collectedAt: collectedAt)
+                + extraRows(body, collectedAt: collectedAt)
             // Which faster route failed and why, kept when the page route had
             // to answer — the only way to see it from the server.
             if let tried = body["tried"] as? [String], !tried.isEmpty {
@@ -784,6 +1173,8 @@ struct StreamingDistiller {
             return try Self.playstationRows(body, collectedAt: collectedAt)
         case "amazon":
             return try Self.amazonRows(body, collectedAt: collectedAt)
+        case "history":
+            return try Self.videoRows(source: service, displayName: displayName, body, collectedAt: collectedAt)
         case "retail":
             return try Self.retailRows(source: service, displayName: displayName, body, collectedAt: collectedAt)
         case "error":
@@ -792,6 +1183,43 @@ struct StreamingDistiller {
         default:
             throw WebHistoryImporter.ImportError.failed("Couldn't find your \(displayName) viewing activity.")
         }
+    }
+
+    /// Ratings, watchlists and lists beside a history — intent and taste, kept
+    /// as their own row types so nothing mistakes a list for a viewing. A
+    /// `scan` row carries what each extra step returned.
+    func extraRows(_ body: [String: Any], collectedAt: Date) -> [DistilledRecord] {
+        var records: [DistilledRecord] = []
+        func add(_ type: String, _ list: [[String: Any]], detail: (([String: Any]) -> String)) {
+            var seen = Set<String>()
+            for item in list {
+                guard let title = item["title"] as? String, !title.isEmpty else { continue }
+                let id = "\(item["id"] ?? title)|\(item["list"] ?? "")"
+                guard seen.insert(id).inserted else { continue }
+                records.append(DistilledRecord(
+                    source: service, dataType: type, itemID: id, name: title,
+                    creator: item["series"] as? String ?? item["list"] as? String ?? "",
+                    detail: detail(item), extra: ExtraFields.make(item, skipping: ["title"]), collectedAt: collectedAt))
+            }
+        }
+        add("rating", body["ratings"] as? [[String: Any]] ?? []) { item in
+            switch "\(item["rating"] ?? "")" {
+            case "1": return "Thumbs down"
+            case "2": return "Thumbs up"
+            case "3": return "Two thumbs up"
+            default: return "Rated \(item["rating"] ?? "")"
+            }
+        }
+        add("my_list", body["mylist"] as? [[String: Any]] ?? []) { _ in "On My List" }
+        add("watchlist", body["watchlist"] as? [[String: Any]] ?? []) { _ in "On the watchlist" }
+        add("custom_list", body["lists"] as? [[String: Any]] ?? []) { item in "In \(item["list"] ?? "a list")" }
+        if let tried = body["tried"] as? [String], !tried.isEmpty, (body["kind"] as? String) == "json" {
+            records.append(DistilledRecord(
+                source: service, dataType: "history_scan", itemID: "scan", name: "\(displayName) history scan",
+                creator: "", detail: "\(records.count) list rows", extra: ExtraFields.make(["tried": tried.joined(separator: " / ")]),
+                collectedAt: collectedAt))
+        }
+        return records
     }
 
     private static let day: DateFormatter = {

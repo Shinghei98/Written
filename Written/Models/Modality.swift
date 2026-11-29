@@ -160,7 +160,9 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         // follow costs.
         // Netflix and Crunchyroll (owner, 2026-11-28): signed in on their own
         // pages with a login kept on the phone — see `StreamingConnector`.
-        case .media: return ["apple_podcasts", "youtube", "netflix", "crunchyroll"]
+        // Apple TV is deliberately absent: no API reaches its history, and the
+        // only route is an Apple ID password in a web view (owner, 2026-11-28).
+        case .media: return ["apple_podcasts", "youtube", "netflix", "crunchyroll", "disney_plus", "hulu", "prime_video", "hbo_max"]
         // Not in `written_api.xlsx` — the first source that isn't. A calendar
         // is where a bought ticket lands by itself: Eventbrite, Ticketmaster
         // and Dice all write the booking straight in, so an event someone paid
@@ -320,6 +322,10 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         case "chewy": return "Chewy"
         case "petsmart": return "PetSmart"
         case "petco": return "Petco"
+        case "disney_plus": return "Disney+"
+        case "hulu": return "Hulu"
+        case "prime_video": return "Prime Video"
+        case "hbo_max": return "HBO Max"
         default: return source
         }
     }
@@ -348,6 +354,10 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         case "chewy": return "pawprint.fill"
         case "petsmart": return "cart.fill"
         case "petco": return "cart.fill"
+        case "disney_plus": return "play.tv"
+        case "hulu": return "play.tv"
+        case "prime_video": return "play.tv"
+        case "hbo_max": return "play.tv"
         default: return "app"
         }
     }
