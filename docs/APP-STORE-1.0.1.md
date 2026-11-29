@@ -1,0 +1,79 @@
+﻿# Written 1.0.1 — App Store launch plan
+
+1.0 (build 58) is live; build 62 (1.0.1) is in TestFlight. This is what stands
+between 1.0.1 and the public App Store. The App Privacy answers are in
+`docs/APP-STORE-1.0.1-PRIVACY.md`; the listing copy carried over from 1.0 is in
+`docs/APP-STORE-1.0.md`.
+
+## 1. Decisions the owner must make first
+
+### 1a. Spotify's purge (CLAUDE.md: "both edits must be reversed")
+
+Spotify is already out of `Modality.sources` and `semanticIngestionSources`.
+The second edit — `AppShell`'s `.task { viewModel.purgeArchivedSources() }` —
+is still commented out. **Restoring it deletes each account's Spotify rows from
+`distilled_records` and `source_connections` on that person's next launch**:
+~3,640 rows from the collaborators who gave them for training.
+
+- **Restore it** — what CLAUDE.md prescribes for launch; the training rows go.
+- **Leave it off** — no new Spotify rows can arrive (the source is hidden), the
+  existing rows stay, and the line is restored after a training export.
+
+### 1b. The kept-login sources and App Review 5.2.2
+
+Guideline 5.2.2: an app that "uses, accesses … or displays content from a
+third-party service" must be "specifically permitted to do so under the
+service's terms of use", with authorisation on request. These sources sign in
+on the service's page and read it automatically, which their terms forbid:
+
+Netflix, Crunchyroll, Disney+, Hulu, Prime Video, HBO Max · Amazon · PlayStation
+· Chewy, PetSmart, Petco
+
+- **Archive them for the public build** (`ARCHIVED-` one line each, as with
+  Safari) — the submission carries only API sources: Apple Music, Podcasts,
+  YouTube, the three calendars, Health, Photos, Steam, Xbox, Twitch.
+  Pets would be empty; Media keeps Podcasts and YouTube.
+- **Submit as is** — the owner's accepted risk; expect a 5.2.2 rejection and
+  possibly questions under 5.1.1 about stored third-party passwords.
+
+## 2. Ready now
+
+- **Build:** bump `CURRENT_PROJECT_VERSION` 62 → 63 (8 of 8) once 1a/1b are
+  decided — build 62 predates the manifest that matches the App Privacy label.
+- **Verify the archive:** iOS 26+ SDK (`DTSDKName`), `MinimumOSVersion` 16.0
+  on the app and `NotificationService`, entitlements (HealthKit, Sign in with
+  Apple, communication notifications), no `LSApplicationQueriesSchemes`.
+- **CI:** green on `7042a94`; `tools/ci/check_before_push.sh` passes.
+- **Privacy policy:** current in the repo; **`wrangler deploy` owed** for the
+  Petco and video-service entries (whatever 1b decides, the policy must match
+  the build that ships).
+
+## 3. App Store Connect, in order
+
+1. **App Privacy** — enter `docs/APP-STORE-1.0.1-PRIVACY.md`, Publish.
+2. **New version 1.0.1** — attach build 63; "What's New" below.
+3. **App Review information** — demo account as for 1.0 (the test phone
+   number, ten national digits, `SMS_TEST_OTP` not expired); Notes below.
+4. **Submit for review.** Phased release recommended.
+
+### What's New (4000)
+
+> Your garden grows in more directions. Connect Steam, Xbox and Twitch to bring
+> your games into your profile, and Apple Photos to show the life you actually
+> live — the places, pets and pastimes in your pictures, analysed on your phone.
+> Memories now lists every app you've connected, and the garden keeps up however
+> many you add.
+
+(Extend with the media, shopping and pet sources if 1b keeps them.)
+
+### Review Notes
+
+> Sign-up is by phone number only. Use the demo account above and tap "Create
+> account" — Sign in with Apple and Google sign in to existing accounts only.
+> Connections are optional and each is one tap on the provider's own sheet.
+> Apple Photos is analysed on the device; only summaries are stored.
+
+## 4. After approval
+
+- Remove the demo phone number (or let `SMS_TEST_OTP_VALID_UNTIL` lapse).
+- Expire build 62 in TestFlight once 63 is live.
