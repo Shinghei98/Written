@@ -442,6 +442,9 @@ private struct WordTag: View {
 /// because this sits inside a page with its own horizontal padding.
 struct FlowLayout: Layout {
     var spacing: CGFloat = 8
+    /// Rows centred in the width rather than flush left — the Memories header's
+    /// app icons, which sit under a centred title.
+    var centred = false
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let rows = rows(for: subviews, width: proposal.replacingUnspecifiedDimensions().width)
@@ -459,6 +462,11 @@ struct FlowLayout: Layout {
         var y = bounds.minY
         for row in rows(for: subviews, width: bounds.width) {
             var x = bounds.minX
+            if centred {
+                let used = row.indices.reduce(CGFloat.zero) { $0 + subviews[$1].sizeThatFits(.unspecified).width }
+                    + spacing * CGFloat(max(row.indices.count - 1, 0))
+                x += max(0, (bounds.width - used) / 2)
+            }
             for index in row.indices {
                 let size = subviews[index].sizeThatFits(.unspecified)
                 subviews[index].place(

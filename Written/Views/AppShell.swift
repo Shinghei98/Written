@@ -330,7 +330,10 @@ struct AppShell: View {
             // A kept Netflix or Crunchyroll login refreshes its history at most
             // weekly, silently, when the app comes back — see
             // `StreamingConnector`.
-            if phase == .active { viewModel.refreshStreamingIfDue() }
+            if phase == .active {
+                viewModel.refreshStreamingIfDue()
+                viewModel.importSafariIfDelivered()
+            }
             // **`.inactive` as well as `.background`, and `.inactive` is the one
             // that matters.** Raising the app switcher makes the app inactive
             // *before* the swipe kills it, so this is what gives a force-quit

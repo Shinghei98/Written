@@ -178,6 +178,14 @@
 		     Steam's terms keep the API key server-side, and stored with the
 		     rest. Steam is not in the raw archive below.
 
+		     From Xbox (Microsoft sign-in, XboxLive.signin): the gamertag and
+		     every title played, with last played, achievements, gamerscore,
+		     genres and publisher.
+
+		     From PlayStation (Sony's sign-in page; the login kept in the
+		     Keychain on the phone only): games played on PS4/PS5 and games
+		     owned.
+
 		     From Twitch: the profile, every followed channel and what it
 		     streams, read once through the `twitch` edge function, whose token
 		     is revoked as soon as the reading is done.

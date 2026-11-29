@@ -150,6 +150,9 @@ struct DashboardView: View {
     /// legacy domain rows, which carry no block.
     @State private var pendingBlock: String?
     @State private var favouriteText = ""
+    /// The header's width, measured, so the icon rows and the height they
+    /// need are known before they are drawn.
+    @State private var headerWidth: CGFloat = 390
     @FocusState private var isFavouriteFocused: Bool
 
 
@@ -237,7 +240,7 @@ struct DashboardView: View {
                     .padding(.horizontal, 20)
                     // Clear of the pinned header at its tallest; the content
                     // slides *under* it from there, as in the reference.
-                    .padding(.top, Self.expandedHeaderHeight)
+                    .padding(.top, Self.expandedHeaderHeight + extraIconRowsHeight)
                     // **And clear of the tab bar at the bottom.** The bar
                     // overlays and never insets — that rule is why the garden's
                     // plant stays where it is — so every page that scrolls has
@@ -393,6 +396,11 @@ struct DashboardView: View {
                 header
             }
             .background(GardenPalette.parchment)
+            .background(GeometryReader { geo in
+                Color.clear
+                    .onAppear { headerWidth = geo.size.width }
+                    .onChange(of: geo.size.width) { headerWidth = $0 }
+            })
         }
         // A tap anywhere puts the armed entry away — the page is the "outside"
         // of whichever row is wobbling. Simultaneous rather than exclusive so
@@ -703,7 +711,7 @@ struct DashboardView: View {
                 expandedSummary.opacity(Double(1 - min(collapse * 1.6, 1)))
                 collapsedSummary.opacity(Double(max(collapse * 1.6 - 0.6, 0)))
             }
-            .frame(height: 76 - 52 * collapse)
+            .frame(height: 76 + extraIconRowsHeight - (52 + extraIconRowsHeight) * collapse)
         }
         .frame(maxWidth: .infinity)
         .padding(.bottom, 14)
@@ -712,12 +720,18 @@ struct DashboardView: View {
     private var expandedSummary: some View {
         VStack(spacing: 14) {
             if !connectedSources.isEmpty {
-                HStack(spacing: 12) {
+                // **Wraps, never widens.** One `HStack` ran past both edges
+                // once enough sources were connected, stretching the page;
+                // the extra rows add their height to the header and to the
+                // content's inset (`extraIconRowsHeight`).
+                // Left-aligned (owner), flush with the cards' left edge below.
+                FlowLayout(spacing: Self.iconSpacing) {
                     ForEach(connectedSources, id: \.self) { source in
-                        AppMark(source: source, diameter: 42)
+                        AppMark(source: source, diameter: Self.iconDiameter)
                             .accessibilityLabel(Modality.displayName(forSource: source))
                     }
                 }
+                .padding(.horizontal, Self.iconSideInset)
             }
 
             Text(lastReadLine)
@@ -730,9 +744,17 @@ struct DashboardView: View {
     /// temperature and a condition together.
     private var collapsedSummary: some View {
         HStack(spacing: 8) {
-            ForEach(connectedSources, id: \.self) { source in
+            // One line however many are connected: as many as fit beside the
+            // date, then a count.
+            let shown = collapsedIconCount
+            ForEach(connectedSources.prefix(shown), id: \.self) { source in
                 AppMark(source: source, diameter: 20)
                     .accessibilityLabel(Modality.displayName(forSource: source))
+            }
+            if connectedSources.count > shown {
+                Text("+\(connectedSources.count - shown)")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(GardenPalette.muted.opacity(0.75))
             }
 
             if !connectedSources.isEmpty {
@@ -743,6 +765,30 @@ struct DashboardView: View {
                 .font(.system(size: 14))
                 .foregroundStyle(GardenPalette.muted.opacity(0.75))
         }
+    }
+
+    private static let iconDiameter: CGFloat = 42
+    private static let iconSpacing: CGFloat = 12
+    private static let iconSideInset: CGFloat = 20
+
+    /// How many rows the expanded icons wrap to at this width.
+    private var iconRows: Int {
+        let width = max(headerWidth - Self.iconSideInset * 2, Self.iconDiameter)
+        let perRow = max(1, Int((width + Self.iconSpacing) / (Self.iconDiameter + Self.iconSpacing)))
+        return max(1, (connectedSources.count + perRow - 1) / perRow)
+    }
+
+    /// The height the rows past the first add — to the header, and to the
+    /// content's inset so nothing starts underneath it.
+    private var extraIconRowsHeight: CGFloat {
+        CGFloat(iconRows - 1) * (Self.iconDiameter + Self.iconSpacing)
+    }
+
+    /// Icons that fit on the collapsed line beside the date and a "+N".
+    private var collapsedIconCount: Int {
+        let available = headerWidth - 40 - 170 - 36
+        let fit = max(1, Int(available / 28))
+        return connectedSources.count <= fit ? connectedSources.count : max(1, fit - 1)
     }
 
     private var connectedSources: [String] {

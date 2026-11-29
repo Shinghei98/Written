@@ -28,6 +28,10 @@
 	<key>NSUserActivityTypes</key>
 	<array>
 		<string>INSendMessageIntent</string>
+		<!-- Safari's history, handed over by BrowserKit's browser-data
+		     exchange (iOS 26.4+): the system returns to Written with this
+		     activity and an import token. See `SafariBrowserImport`. -->
+		<string>BEBrowserDataExchangeImportActivity</string>
 	</array>
 	<!-- The Google reviewer build only (`REVIEW_BUILD`, see `ReviewerSignIn`).
 	     Empty in every other build: the values are passed on the archive

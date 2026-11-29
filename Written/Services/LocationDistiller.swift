@@ -47,6 +47,11 @@ final class LocationDistiller: NSObject {
 
     /// Asks, fixes, reverse-geocodes, and returns the one record worth keeping.
     func distill() async throws -> DistilledRecord {
+#if DEBUG
+        // `-skip-location 1`: no permission alert over a screen being
+        // screenshotted from a script, which cannot tap one away.
+        if UserDefaults.standard.bool(forKey: "skip-location") { throw LocationError.denied }
+#endif
         if needsPermission {
             manager.requestWhenInUseAuthorization()
             // The delegate resumes `pending` when the answer arrives; a fix

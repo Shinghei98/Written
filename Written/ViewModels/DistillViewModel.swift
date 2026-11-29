@@ -18,6 +18,9 @@ final class DistillViewModel: ObservableObject {
     @Published var steamStatus: SourceStatus = .idle
     @Published var twitchStatus: SourceStatus = .idle
     @Published var appStoreStatus: SourceStatus = .idle
+    @Published var xboxStatus: SourceStatus = .idle
+    @Published var safariStatus: SourceStatus = .idle
+    @Published var playstationStatus: SourceStatus = .idle
     @Published var photosStatus: SourceStatus = .idle
     @Published var netflixStatus: SourceStatus = .idle
     @Published var crunchyrollStatus: SourceStatus = .idle
@@ -157,6 +160,7 @@ final class DistillViewModel: ObservableObject {
     /// other — see `OAuthProvider.googleCalendar`.
     private let googleCalendarOAuth = OAuthPKCEService(provider: .googleCalendar)
     private let outlookCalendarOAuth = OAuthPKCEService(provider: .outlookCalendar)
+    private let xboxOAuth = OAuthPKCEService(provider: .xbox)
     private let spotifyOAuth = OAuthPKCEService(provider: .spotify)
 
     init() {
@@ -224,7 +228,7 @@ final class DistillViewModel: ObservableObject {
         var running: Set<String> = []
         for source in ["youtube", "apple_music", "health", "apple_podcasts",
                        "apple_calendar", "google_calendar", "outlook_calendar",
-                       "spotify", "steam", "photos", "netflix", "crunchyroll", "chewy", "petsmart", "twitch", "app_store"]
+                       "spotify", "steam", "photos", "netflix", "crunchyroll", "chewy", "petsmart", "twitch", "app_store", "xbox", "playstation", "safari"]
             where status(for: source).isRunning {
             running.insert(source)
         }
@@ -245,8 +249,11 @@ final class DistillViewModel: ObservableObject {
         case "spotify": return spotifyStatus
         case "steam": return steamStatus
         case "twitch": return twitchStatus
+        case "xbox": return xboxStatus
+        case "playstation": return playstationStatus
         case "app_store": return appStoreStatus
         case "photos": return photosStatus
+        case "safari": return safariStatus
         case "netflix": return netflixStatus
         case "crunchyroll": return crunchyrollStatus
         case "chewy": return chewyStatus
@@ -311,8 +318,11 @@ final class DistillViewModel: ObservableObject {
         case "spotify": distillSpotify()
         case "steam": distillSteam()
         case "twitch": distillTwitch()
+        case "xbox": distillXbox()
+        case "playstation": distillStreaming("playstation")
         case "app_store": distillAppStore()
         case "photos": distillPhotos()
+        case "safari": distillSafari()
         case "netflix", "crunchyroll", "chewy", "petsmart": distillStreaming(source)
         default: break
         }
@@ -351,6 +361,7 @@ final class DistillViewModel: ObservableObject {
     /// the session would be retention with extra steps.
     func signOutLocalState() {
         googleOAuth.disconnect()
+        xboxOAuth.disconnect()
         // Kept streaming logins go with the account that kept them.
         StreamingCredentials.deleteAll()
         BanList.clear()
@@ -1151,6 +1162,50 @@ final class DistillViewModel: ObservableObject {
         }
     }
 
+    /// **Safari**: Safari's own Export screen, then the exported file — see
+    /// `SafariHistoryDistiller`. Read once; there is nothing to refresh from.
+    func distillSafari(token: UUID? = nil) {
+        guard !safariStatus.isRunning else { return }
+        safariStatus = .running
+        Task {
+            do {
+                let distiller = SafariHistoryDistiller()
+                let newRecords: [DistilledRecord]
+                if let token { newRecords = try await distiller.distill(token: token) } else { newRecords = try await distiller.distill() }
+                replaceRecords(from: "safari", with: newRecords)
+                safariStatus = .done(count: newRecords.count)
+            } catch SafariHistoryDistiller.SafariError.cancelled {
+                safariStatus = .idle
+            } catch {
+                safariStatus = Self.status(after: error)
+            }
+        }
+    }
+
+    /// A Safari transfer that arrived with nobody waiting — started from
+    /// Safari's side — imported as soon as the app is active.
+    func importSafariIfDelivered() {
+        if let token = SafariImportBroker.shared.takeUnsolicited() { distillSafari(token: token) }
+    }
+
+    /// **Xbox**: Microsoft's sign-in sheet, then the account's title history —
+    /// see `XboxDistiller`. No password in Written.
+    func distillXbox() {
+        guard !xboxStatus.isRunning else { return }
+        xboxStatus = .running
+        Task {
+            do {
+                let newRecords = try await XboxDistiller(oauth: xboxOAuth).distill()
+                replaceRecords(from: "xbox", with: newRecords)
+                xboxStatus = .done(count: newRecords.count)
+            } catch OAuthPKCEService.OAuthError.cancelled {
+                xboxStatus = .idle
+            } catch {
+                xboxStatus = Self.status(after: error)
+            }
+        }
+    }
+
     /// **App Store**: which of the fifty listed popular games are installed —
     /// see `AppStoreDistiller`. Instant and on the phone; a short pause keeps
     /// the watering visible, as a real read would.
@@ -1231,6 +1286,7 @@ final class DistillViewModel: ObservableObject {
         case "netflix": netflixStatus = status
         case "crunchyroll": crunchyrollStatus = status
         case "chewy": chewyStatus = status
+        case "playstation": playstationStatus = status
         default: petsmartStatus = status
         }
     }
@@ -2636,6 +2692,7 @@ final class DistillViewModel: ObservableObject {
             await googleOAuth.revoke()
             await googleCalendarOAuth.revoke()
             spotifyOAuth.disconnect()
+            xboxOAuth.disconnect()
             // The kept Netflix and Crunchyroll logins: disconnecting is the
             // promise that deletes them.
             StreamingCredentials.deleteAll()

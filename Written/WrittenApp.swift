@@ -45,12 +45,23 @@ struct WrittenApp: App {
                 OutlookMarkDebugView()
             } else {
             RootView()
+                .onContinueUserActivity(SafariImportBroker.activityType) { SafariImportBroker.shared.deliver($0) }
+                .task {
+                    // `-probe safari-import`: ask for a transfer on launch and
+                    // print the system's answer, for diagnosing a refusal.
+                    if UserDefaults.standard.string(forKey: "probe") == "safari-import", #available(iOS 26.4, *) {
+                        try? await Task.sleep(nanoseconds: 2_000_000_000)
+                        print("[SafariImport] requested:", await SafariBrowserImport.request())
+                    }
+                }
                 .modifier(MediaSurveyAlert())
                 .modifier(ProbeAlert())
                 .dynamicTypeSize(...Self.largestSupportedText)
             }
 #else
-            RootView().dynamicTypeSize(...Self.largestSupportedText)
+            RootView()
+                .onContinueUserActivity(SafariImportBroker.activityType) { SafariImportBroker.shared.deliver($0) }
+                .dynamicTypeSize(...Self.largestSupportedText)
 #endif
         }
     }

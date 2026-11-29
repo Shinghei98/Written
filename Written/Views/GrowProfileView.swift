@@ -2043,8 +2043,11 @@ struct AppMark: View {
         case "outlook_calendar": outlookCalendar
         case "steam": steam
         case "twitch": twitch
+        case "xbox": brandSymbol("xbox.logo", tint: Color(red: 0.063, green: 0.486, blue: 0.063))
+        case "playstation": brandSymbol("playstation.logo", tint: Color(red: 0.0, green: 0.263, blue: 0.612))
         case "app_store": appStore
         case "photos": photos
+        case "safari": brandSymbol("safari.fill", tint: Color(red: 0.0, green: 0.48, blue: 1.0))
         case "netflix": netflix
         case "crunchyroll": crunchyroll
         case "chewy": chewy
@@ -2132,6 +2135,21 @@ struct AppMark: View {
 
     /// Twitch's mark: its own app icon (owner, 2026-11-28).
     private var twitch: some View { appIcon("TwitchLogo") }
+
+    /// Xbox and PlayStation: their own logos as Apple ships them in SF Symbols,
+    /// white on the brand's colour in the same rounded square as the app icons.
+    private func brandSymbol(_ name: String, tint: Color) -> some View {
+        RoundedRectangle(cornerRadius: diameter * 0.24, style: .continuous)
+            .fill(tint)
+            .frame(width: diameter, height: diameter)
+            .overlay(
+                Image(systemName: name)
+                    .resizable()
+                    .scaledToFit()
+                    .foregroundStyle(.white)
+                    .padding(diameter * 0.2)
+            )
+    }
 
     /// Steam's mark: its own logo (owner, 2026-11-28), from the SVG they
     /// supplied, rendered to a vector PDF (`SteamLogo` asset).
@@ -2735,25 +2753,13 @@ struct SourcePickerSheet: View {
     /// hiding whatever app happens not to be installed.
     private var sources: [String] { SourceAvailability.sources(for: modality) }
 
-    /// The line under a source's name, for the one case where tapping it leads
-    /// somewhere the name does not prepare you for.
-    ///
-    /// **Health only, and it stays a dead end without it.** Its sheet opens with
-    /// every category off and keeps "Allow" *disabled* until one is switched on,
-    /// so a tester tapped Allow, nothing happened, and reported the app frozen.
-    /// Nothing can be drawn over that sheet and no message afterwards reaches
-    /// somebody who never got past it, so it has to be said here or not at all.
-    ///
-    /// Podcasts had one describing what it reads, and it is gone: nothing about
-    /// tapping it fails or surprises. That is the bar — a note earns its place
-    /// by preventing a dead end, not by explaining a source.
-    static func note(forSource source: String) -> String? {
-        switch source {
-        case "health": return "Switch on what you'll share — or Turn On All — then Allow."
-        case "netflix", "crunchyroll", "chewy", "petsmart": return "Your login is kept encrypted on this phone only."
-        default: return nil
-        }
-    }
+    /// The line under a source's name. **None, by the owner's decision
+    /// (2026-11-28: "remove all the caveat next to the pull up sheet for every
+    /// connect app")** — including Health's, which was there because its
+    /// system sheet keeps Allow disabled until a category is switched on and a
+    /// tester read that as a frozen app. Kept as a function so a line can come
+    /// back for one source without re-plumbing the row or the sheet's height.
+    static func note(forSource source: String) -> String? { nil }
 
     /// The height the sheet asks for: the header, plus a row each.
     ///

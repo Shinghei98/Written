@@ -14,6 +14,7 @@ struct StreamingDistiller {
         case "netflix": return "Netflix"
         case "crunchyroll": return "Crunchyroll"
         case "chewy": return "Chewy"
+        case "playstation": return "PlayStation"
         default: return "PetSmart"
         }
     }
@@ -25,7 +26,6 @@ struct StreamingDistiller {
     func distill(askAgain: Bool = false) async throws -> [DistilledRecord] {
         var config = self.config
         config.login = askAgain ? nil : StreamingCredentials.read(service)
-        config.notice = "Written keeps this login on this phone only, to refresh weekly."
         let outcome = try await WebHistoryImporter.runCapturing(config)
         let records = try parse(outcome.text, collectedAt: Date())
         if let typed = outcome.typedLogin { StreamingCredentials.save(typed, for: service) }
@@ -53,8 +53,106 @@ struct StreamingDistiller {
         case "netflix": return Self.netflix
         case "crunchyroll": return Self.crunchyroll
         case "chewy": return Self.chewy
+        case "playstation": return Self.playstation
         default: return Self.petsmart
         }
+    }
+
+    // MARK: PlayStation (owner, 2026-11-28)
+    //
+    // **Sony offers no OAuth and no public API**, so PlayStation connects like
+    // Netflix: Sony's own sign-in page, the login kept on the phone, and the
+    // game library read by the library page's own session from the GraphQL
+    // endpoint that page itself calls (`web.np.playstation.com`). Two lists:
+    // the games played on PS4/PS5 (with when), and the games owned. If Sony
+    // rotates the persisted-query hashes, the page's own tiles are read
+    // instead, and failing both the message names the step.
+
+    private static let playstation = WebHistoryImporter.Config(
+        title: "PlayStation",
+        startURL: URL(string: "https://library.playstation.com/recently-played")!,
+        isLoginPage: { url in
+            (url.host?.hasSuffix("account.sony.com") == true && !url.path.contains("/api/"))
+                || url.path.contains("signin")
+        },
+        isReady: { $0.host == "library.playstation.com" },
+        redirect: { url in
+            guard url.host?.hasSuffix("playstation.com") == true, url.host != "library.playstation.com",
+                  !url.path.contains("signin") else { return nil }
+            return URL(string: "https://library.playstation.com/recently-played")
+        },
+        script: """
+        const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+        await sleep(2500);
+        async function op(name, hash, variables) {
+          const q = new URLSearchParams({
+            operationName: name,
+            variables: JSON.stringify(variables),
+            extensions: JSON.stringify({ persistedQuery: { version: 1, sha256Hash: hash } }),
+          });
+          const r = await fetch('https://web.np.playstation.com/api/graphql/v1/op?' + q, {
+            credentials: 'include', headers: { 'content-type': 'application/json' } });
+          if (!r.ok) return { status: r.status };
+          return await r.json();
+        }
+        const played = [], owned = [];
+        const steps = [];
+        try {
+          const j = await op('getUserGameList', 'e780a6d8b921ef0c59ec01ea5c5255671272ca0d819edb61320914cf7a78b3ae',
+            { limit: 500, categories: 'ps4_game,ps5_native_game' });
+          played.push(...(j?.data?.gameLibraryTitlesRetrieve?.games || []));
+          steps.push('played:' + (j.status || played.length));
+        } catch (e) { steps.push('played:error'); }
+        try {
+          for (let start = 0; start < 5000; start += 200) {
+            const j = await op('getPurchasedGameList', '2c045408b0a4d0264bb5a3edfed4efd49fb4749cf8d216be9043768adff905e2',
+              { isActive: true, platform: ['ps4', 'ps5'], size: 200, start, sortBy: 'ACTIVE_DATE', sortDirection: 'desc', subscriptionService: 'NONE' });
+            const games = j?.data?.purchasedTitlesRetrieve?.games || [];
+            owned.push(...games);
+            if (games.length < 200) { steps.push('owned:' + (j.status || owned.length)); break; }
+          }
+        } catch (e) { steps.push('owned:error'); }
+        // The page's own tiles, if the queries changed under us.
+        let tiles = [];
+        if (!played.length && !owned.length) {
+          for (let i = 0; i < 12; i++) { window.scrollTo(0, document.body.scrollHeight); await sleep(400); }
+          tiles = [...document.querySelectorAll('[data-qa*="game-title"], [data-qa*="gameTitle"], h3, .game-tile__title')]
+            .map(e => (e.textContent || '').trim()).filter(t => t && t.length < 120);
+          tiles = [...new Set(tiles)];
+        }
+        if (!played.length && !owned.length && !tiles.length) return JSON.stringify({ kind: 'error', step: steps.join(',') || 'library' });
+        const strip = (g) => { const o = {}; for (const [k, v] of Object.entries(g)) if (v === null || typeof v !== 'object') o[k] = v; return o; };
+        return JSON.stringify({ kind: 'playstation', played: played.map(strip), owned: owned.map(strip), tiles });
+        """
+    )
+
+    static func playstationRows(_ body: [String: Any], collectedAt: Date) throws -> [DistilledRecord] {
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let month = DateFormatter()
+        month.locale = Locale(identifier: "en_US_POSIX")
+        month.dateFormat = "MMM yyyy"
+        var records: [DistilledRecord] = []
+        var seen = Set<String>()
+        func add(_ game: [String: Any], type: String) {
+            let name = game["name"] as? String ?? ""
+            guard !name.isEmpty else { return }
+            let id = "\(game["titleId"] ?? game["productId"] ?? game["conceptId"] ?? name)"
+            guard seen.insert("\(type)|\(id)").inserted else { return }
+            let last = (game["lastPlayedDateTime"] as? String).flatMap { iso.date(from: $0) ?? ISO8601DateFormatter().date(from: $0) }
+            records.append(DistilledRecord(
+                source: "playstation", dataType: type, itemID: id, name: name,
+                creator: (game["platform"] as? String ?? "").uppercased(),
+                detail: last.map { "Last played \(month.string(from: $0))" } ?? (type == "owned_game" ? "Owned" : "Played"),
+                extra: ExtraFields.make(game, skipping: ["name"]), collectedAt: collectedAt))
+        }
+        for game in body["played"] as? [[String: Any]] ?? [] { add(game, type: "played_game") }
+        for game in body["owned"] as? [[String: Any]] ?? [] { add(game, type: "owned_game") }
+        for title in body["tiles"] as? [String] ?? [] { add(["name": title], type: "library_game") }
+        guard !records.isEmpty else {
+            throw WebHistoryImporter.ImportError.failed("That PlayStation account has no games in its library yet.")
+        }
+        return records
     }
 
     // MARK: Pet stores (owner, 2026-11-28)
@@ -299,6 +397,8 @@ struct StreamingDistiller {
                 : Self.crunchyrollRows(items, collectedAt: collectedAt)
         case "csv":
             return try Self.netflixCSVRows(body["text"] as? String ?? "", collectedAt: collectedAt)
+        case "playstation":
+            return try Self.playstationRows(body, collectedAt: collectedAt)
         case "retail":
             return try Self.retailRows(source: service, displayName: displayName, body, collectedAt: collectedAt)
         case "error":

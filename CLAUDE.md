@@ -491,6 +491,24 @@ and this file holds no statuses.
     build a profile is the kind of device fingerprinting reviewers question.
     The policy says exactly what is checked and kept.
 
+- **Xbox** (`XboxDistiller`, `OAuthProvider.xbox`) — Games, by OAuth (owner,
+  2026-11-28: "check oauth first"): Microsoft's sheet, `XboxLive.signin
+  offline_access` on **the same registration as Outlook**, but the
+  **`consumers`** authority — `XboxLive.signin` errors on `common` or a
+  tenant. Microsoft token → `user.auth.xboxlive.com` (RPS, `d=` ticket) →
+  `xsts.auth.xboxlive.com` (relying party `http://xboxlive.com`) →
+  `titlehub` title history. **No password in Written.** The token chain is
+  what Xbox's own apps use; titlehub is undocumented, so each failure names
+  its step, and XSTS's `XErr` names a missing Xbox profile or a child account.
+
+- **PlayStation** (`StreamingDistiller`, same kept-login flow as Netflix) —
+  Games (owner, 2026-11-28). **Sony offers no OAuth and no public API**, so
+  Sony's own sign-in page, the login kept on the phone, and the library page's
+  own GraphQL (`getUserGameList` played, `getPurchasedGameList` owned) read by
+  that page's session — the page's tiles if Sony rotates the query hashes.
+  **Never the npsso exchange with the PlayStation App's client id**: that is
+  impersonating Sony's app, not reading a page somebody signed into.
+
 - **Twitch** (`TwitchDistiller`, edge function `twitch`) — the Games branch's
   second source (owner, 2026-11-28): an official API, so it connects like
   Steam, not like Netflix — Twitch's own consent screen, `user:read:follows`
@@ -502,6 +520,38 @@ and this file holds no statuses.
     nothing kept here or at Twitch. Deploy with JWT verification off.
   - The registered OAuth redirect must be exactly the function's URL.
   - No watch history is available to apps; follows and what they stream are.
+
+- **Safari** (`SafariHistoryDistiller`) — **`ARCHIVED-SAFARI`: hidden (owner,
+  2026-11-28)**, out of `Modality.sources` with its policy and manifest
+  entries removed; restoring is the source string plus both entries back.
+  **BrowserKit's transfer is refused to Written**: `browserkitd` rejects the
+  XPC peer ("Peer connection was rejected by the listener") — only apps with
+  the default-browser entitlement (`com.apple.developer.web-browser`) may
+  receive browser data, and a dating app does not honestly qualify. Lifestyle's
+  third source (owner, 2026-11-28). **No app can read Safari's history**; what exists is Safari's
+  own Export Browsing Data (iOS 18.2+), a ZIP with one history JSON per
+  profile. **First route: BrowserKit's browser-data exchange** (iOS 26.4+,
+  `SafariBrowserImport`): `requestImport` → the person picks Safari and
+  approves in Apple's flow → the system returns with an
+  `NSUserActivity` `BEBrowserDataExchangeImportActivity` (declared in
+  `Written-Info.plist`'s `NSUserActivityTypes`, caught by
+  `.onContinueUserActivity` at the root) whose token streams
+  `BEBrowserDataHistoryVisit`s, bookmarks, reading list and extensions. A
+  token with nobody waiting (started from Safari's side) is imported on the
+  next foreground. Whether it needs a browser entitlement is undocumented: a
+  test build shows the system's refusal before falling back to the export.
+  **Fallback: the export file.** On iOS 26+ `SFSafariSettings.openExportBrowsingDataSettings` opens
+  that screen and the file picker follows the moment Written is active again;
+  below 26 an alert names the path. A few taps, not one — the export is the
+  person's own act, and that is the whole licence for reading it.
+  - **iOS ships no unzip**: `ZipReader` reads the central directory and
+    inflates through Compression (`COMPRESSION_ZLIB` is raw DEFLATE).
+  - **The schema is undocumented**, so the parser takes any array of objects
+    carrying `url`, tolerant of time and count field names. Check it against a
+    real export before trusting a field.
+  - **Query strings, fragments and credentials are stripped before anything
+    is kept**, and private addresses dropped — tokens and searches live there.
+    What a site *is* is the ontology's question, never guessed at the parse.
 
 - **Google Health is not possible on iOS**, settled rather than deferred. Fit
   REST is closed to new signups and dies end of 2026; Health Connect is
@@ -564,8 +614,10 @@ refusal. Five rules:
   guessed delay.
 
 **Its Allow button is disabled until a category is switched on**, which reads as
-a frozen app — hence the Health row's second line and
-`SourcePickerSheet.privacyNotice` under the rows. **It only happens to people who
+a frozen app — hence `SourcePickerSheet.privacyNotice` under the rows. **The
+Health row's own second line was removed by the owner (2026-11-28) with every
+other per-source note**; if the frozen-Allow report returns, that line is the
+first thing to restore (`SourcePickerSheet.note(forSource:)`). **It only happens to people who
 have never been asked, so testing Health on your own phone proves nothing**
 (`xcrun simctl erase`, or Reset Location & Privacy).
 

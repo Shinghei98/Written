@@ -200,6 +200,11 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         case .plans: return ["apple_calendar", "google_calendar", "outlook_calendar"]
         // Apple Photos beside Health (owner, 2026-11-28): read on the phone,
         // summaries only — see `PhotosDistiller`.
+        // ARCHIVED-SAFARI (owner, 2026-11-28: "hide safari for now"): not one
+        // tap. BrowserKit's transfer is refused to non-browser apps
+        // (browserkitd rejects the connection without the web-browser
+        // entitlement) and the export file is ~five taps. `"safari"` comes
+        // back here; its policy entry comes back with it.
         case .lifestyle: return ["health", "photos"]
         // Steam first (owner, 2026-11-28): iOS cannot list installed apps,
         // so "Apple Games" has nothing to read; Steam's Web API has the whole
@@ -210,7 +215,7 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         // since it's so unreliable"): `"app_store"` comes back here, and
         // `tools/app_store_probes.py` re-writes `LSApplicationQueriesSchemes`,
         // which was emptied so the shipped app declares no unused schemes.
-        case .games: return ["steam", "twitch"]
+        case .games: return ["steam", "xbox", "playstation", "twitch"]
         // Chewy and PetSmart (owner, 2026-11-28): signed in on their own pages
         // with the login kept on the phone, like Netflix — pets and products,
         // never payment, address or pharmacy details.
@@ -304,8 +309,11 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         case "outlook_calendar": return "Outlook Calendar"
         case "steam": return "Steam"
         case "twitch": return "Twitch"
+        case "xbox": return "Xbox"
+        case "playstation": return "PlayStation"
         case "app_store": return "App Store"
         case "photos": return "Apple Photos"
+        case "safari": return "Safari"
         case "netflix": return "Netflix"
         case "crunchyroll": return "Crunchyroll"
         case "chewy": return "Chewy"
@@ -327,8 +335,11 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         case "outlook_calendar": return "calendar.badge.plus"
         case "steam": return "gamecontroller.fill"
         case "twitch": return "tv.and.mediabox"
+        case "xbox": return "xbox.logo"
+        case "playstation": return "playstation.logo"
         case "app_store": return "app.badge"
         case "photos": return "photo.on.rectangle"
+        case "safari": return "safari"
         case "netflix": return "tv.fill"
         case "crunchyroll": return "play.tv.fill"
         case "chewy": return "pawprint.fill"

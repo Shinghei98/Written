@@ -158,6 +158,28 @@ struct OAuthProvider {
         )
     }
 
+    /// **Xbox: the Outlook registration again, asking for Xbox Live** (owner,
+    /// 2026-11-28). `XboxLive.signin` is granted only on the **`consumers`**
+    /// authority — `common` or a tenant answers with an error — so a work or
+    /// school account cannot connect Xbox, which is right: Xbox profiles
+    /// belong to personal Microsoft accounts. A distinct `name`, so its
+    /// refresh token never shares Outlook's Keychain entry.
+    static var xbox: OAuthProvider {
+        OAuthProvider(
+            name: "Xbox",
+            authorizationURL: "https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize",
+            tokenURL: "https://login.microsoftonline.com/consumers/oauth2/v2.0/token",
+            clientID: AppConfig.microsoftClientID,
+            redirectScheme: AppConfig.microsoftRedirectScheme,
+            redirectURI: AppConfig.microsoftRedirectURI,
+            scope: "XboxLive.signin offline_access",
+            extraAuthParameters: [:],
+            configHint: "AppConfig.microsoftClientID",
+            sendsScopeOnRefresh: true,
+            revocationURL: nil
+        )
+    }
+
     /// **The same Google client, asking a completely different question.**
     ///
     /// `google` above asks to read a YouTube library and wants a refresh token
