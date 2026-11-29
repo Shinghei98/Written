@@ -7,8 +7,9 @@ between 1.0.1 and the public App Store. The App Privacy answers are in
 
 ## 1. Decisions (owner, 2026-11-29)
 
-**1a: purge left off.** **1b: submit as is** — all 22 connections, the 5.2.2
-risk accepted.
+**1a: purge left off.** **1b: submit as is** — all connections, the 5.2.2
+risk accepted. **Build 64** (2026-11-29) adds Interests (Reddit, Quora,
+Duolingo); X is hidden; Apple Music sits in Media.
 
 ### 1a. Spotify's purge (CLAUDE.md: "both edits must be reversed")
 
@@ -54,7 +55,7 @@ Netflix, Crunchyroll, Disney+, Hulu, Prime Video, HBO Max · Amazon · PlayStati
 ## 3. App Store Connect, in order
 
 1. **App Privacy** — enter `docs/APP-STORE-1.0.1-PRIVACY.md`, Publish.
-2. **New version 1.0.1** — attach build 63; "What's New" below.
+2. **New version 1.0.1** — attach build 64; "What's New" below.
 3. **App Review information** — demo account as for 1.0 (the test phone
    number, ten national digits, `SMS_TEST_OTP` not expired); Notes below.
 4. **Submit for review.** Phased release recommended.
@@ -69,6 +70,8 @@ Netflix, Crunchyroll, Disney+, Hulu, Prime Video, HBO Max · Amazon · PlayStati
 > • Lifestyle: Apple Photos shows the life you actually live — the places,
 >   pets and pastimes in your pictures, analysed on your phone — and Amazon
 >   adds what you shop for.
+> • Interests: Reddit, Quora and Duolingo show what you're curious about —
+>   your communities, the topics you follow and the languages you're learning.
 > • Pets: Chewy, PetSmart and Petco bring your pets into your profile.
 >
 > Signing in to a service happens on that service's own page, and any login
@@ -82,7 +85,9 @@ Netflix, Crunchyroll, Disney+, Hulu, Prime Video, HBO Max · Amazon · PlayStati
 > account" — Sign in with Apple and Google sign in to existing accounts only.
 > Connections are optional and each is one tap on the provider's own sheet.
 > Apple Photos is analysed on the device; only summaries are stored.
-> Streaming, shopping and PlayStation connections sign in on the service's own
+> Duolingo asks only for a public username, shows the profile for the user to
+> confirm, and needs no password.
+> Streaming, shopping, PlayStation, Reddit and Quora connections sign in on the service's own
 > web page inside the app; the login is stored only in the device Keychain
 > (this-device-only) for a weekly refresh, is never sent to our servers, and is
 > deleted on disconnect or sign-out.
@@ -90,4 +95,4 @@ Netflix, Crunchyroll, Disney+, Hulu, Prime Video, HBO Max · Amazon · PlayStati
 ## 4. After approval
 
 - Remove the demo phone number (or let `SMS_TEST_OTP_VALID_UNTIL` lapse).
-- Expire build 62 in TestFlight once 63 is live.
+- Expire builds 62 and 63 in TestFlight once 64 is live.
