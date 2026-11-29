@@ -2000,6 +2000,17 @@ struct AppMark: View {
         case "hulu": appIcon("HuluLogo")
         case "prime_video": appIcon("PrimeVideoLogo")
         case "hbo_max": appIcon("HBOMaxLogo")
+        // Placeholder on Reddit's orange until the owner supplies its icon.
+        // Reddit's, Quora's and X's own icons, supplied by the owner (2026-11-29).
+        // X's is a circle, so it is clipped as one rather than squared off.
+        case "reddit": appIcon("RedditLogo")
+        case "quora": appIcon("QuoraLogo")
+        case "twitter":
+            Image("XLogo")
+                .resizable()
+                .interpolation(.high)
+                .frame(width: diameter, height: diameter)
+                .clipShape(Circle())
         case "netflix": netflix
         case "crunchyroll": crunchyroll
         case "chewy": chewy

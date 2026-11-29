@@ -253,6 +253,13 @@ other route saves you**: the device library is not a fallback for Apple Music.
 
 ## Supported apps and what each yields
 
+**The branches, as the user reads them: Interests, Media, Events, Lifestyle,
+Games, Pets.** **Interests is the `.music` case** (owner, 2026-11-29) — Reddit,
+Quora and X — kept under its old case name as `.plans` is for Events; Apple
+Music and its device library belong to Media. An account that had Apple Music
+and a media source counted two branches and now counts one: the plant follows
+the sources, so it can show a stage lower until Interests is connected.
+
 Scope comes from `written_api.xlsx`; consult it before adding a source.
 **`grep -rn "ARCHIVED-"` is what actually ships** — a marker means "held back or
 on its way back", and only the code around it says which.
@@ -431,6 +438,51 @@ and this file holds no statuses.
     access and password sharing — the owner was told and accepted the risk.
   - **Never move the login to a server** without the privacy policy, the
     App Store answers and a security review moving with it.
+
+- **Reddit** (`RedditDistiller`, and `StreamingDistiller`'s `reddit` until
+  approved) — Media (owner, 2026-11-29). **Reddit closed self-service API
+  access in November 2025**, so it connects by sign-in like Netflix — Reddit's
+  `.json` listings read by the signed-in page, rows built by
+  `RedditDistiller.records` — while the API application runs in parallel.
+  **Setting a real `AppConfig.redditClientID` switches it to OAuth with no
+  other change** (`distillReddit`). The OAuth path: by Reddit's official OAuth
+  Data API.
+  - **Everything is kept, NSFW and political communities included** (owner,
+    2026-11-29: "dont drop, keep everything"), told that sexual content and
+    political views are special-category data. Reddit's own `nsfw` flag rides
+    in `extra` on every community and post, so whatever later decides what a
+    profile may *show* or *match on* can read it. Do not add a filter at the
+    read without the owner. An "installed app" client (no secret), read-only scopes
+  `identity mysubreddits history read`: joined communities, upvoted,
+  downvoted, saved, submitted and commented. **A snapshot like Twitch** —
+  `duration=temporary`, the token revoked once read. **Never in the model
+  lane**: Reddit's Data API Terms forbid training on its content without
+  permission, so it is on the contract's legacy-only list. **Hidden until
+  `AppConfig.redditClientID` is real**, and commercial use needs Reddit's
+  agreement. Every API call carries the descriptive User-Agent Reddit requires.
+
+- **X and Quora** (`StreamingDistiller`, kept-login flow, `socialBody`) — Media
+  (owner, 2026-11-29). Both build every list from their own internal APIs as
+  the page scrolls (X's GraphQL with rotating query ids, Quora's
+  `gql_para_POST`), so each page is rendered in a hidden frame, **scrolled
+  until it stops loading**, every JSON response captured, and the service's own
+  objects picked out by `__typename` — X `Tweet`/`User`/`List`, Quora
+  `Topic`/`Tribe`/`Question`/`Answer`/`User`. Nothing depends on layout or a
+  query id. X: likes, bookmarks, own posts/reposts/replies, following (with
+  bios), lists. Quora: followed topics/spaces/people, asked, answered, upvoted,
+  bookmarked. **Quora's sign-in and signed-in home share `/`**, so
+  `Config.signedInProbe` (a profile link exists) moves a signed-in page on.
+  Followers are not read — that list is other people's choice, not the
+  person's. The scan row carries each page's yield and the object types seen.
+  - **Sign-in buttons that open windows need two things, both measured with
+    the debug trace (`[importer]` in the log, 2026-11-29).** (1) A real child
+    web view from the configuration WebKit hands `createWebViewWith`, so
+    Google's pop-up keeps `window.opener`, signs in and closes itself. (2) X then
+    redirects an in-app browser to `x-safari-https://…` to push it to Safari;
+    WebKit refuses the scheme and the page fell back to the sign-in screen.
+    `decidePolicyFor` loads the same `https://…` address in the sheet. An
+    earlier note here blamed storage partitioning — the trace proved it wrong.
+    Never disguise the app as Safari to get past a check.
 
 - **Disney+, Hulu, Prime Video and HBO Max** (`StreamingDistiller`, kept-login
   flow, `videoBody`) — Media (owner, 2026-11-28), built from every lesson the

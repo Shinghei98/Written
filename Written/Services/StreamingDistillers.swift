@@ -21,6 +21,9 @@ struct StreamingDistiller {
         case "hulu": return "Hulu"
         case "prime_video": return "Prime Video"
         case "hbo_max": return "HBO Max"
+        case "reddit": return "Reddit"
+        case "twitter": return "X"
+        case "quora": return "Quora"
         default: return "PetSmart"
         }
     }
@@ -72,6 +75,9 @@ struct StreamingDistiller {
         case "hulu": return Self.hulu
         case "prime_video": return Self.primeVideo
         case "hbo_max": return Self.hboMax
+        case "reddit": return Self.reddit
+        case "twitter": return Self.twitter
+        case "quora": return Self.quora
         default: return Self.petsmart
         }
     }
@@ -773,6 +779,516 @@ struct StreamingDistiller {
     return JSON.stringify({ kind: 'history', items: [...items.values()], pages });
     """#
 
+    // MARK: Reddit by sign-in (owner, 2026-11-29)
+    //
+    // Reddit closed self-service API access in November 2025, so until a
+    // client id is approved Reddit connects like Netflix: its own sign-in page,
+    // the login kept on the phone, and Reddit's own `.json` listings read by the
+    // signed-in page — structured, so no layout to break. Rows come out of
+    // `RedditDistiller.records`, the same builder the OAuth path uses.
+    private static let reddit = WebHistoryImporter.Config(
+        title: "Reddit",
+        startURL: URL(string: "https://www.reddit.com/login/")!,
+        isLoginPage: { url in
+            url.host?.contains("reddit.com") == true
+                && (url.path.contains("login") || url.path.hasPrefix("/account") || url.host?.hasPrefix("accounts.") == true)
+        },
+        isReady: { url in
+            url.host == "www.reddit.com" && !url.path.contains("login") && !url.path.hasPrefix("/account")
+        },
+        redirect: { _ in nil },
+        script: """
+        const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+        await sleep(1500);
+        const tried = [];
+        async function json(path) {
+          const r = await fetch(path, { credentials: 'include', headers: { 'Accept': 'application/json' } });
+          tried.push(path.split('?')[0].replace(/\\/user\\/[^/]+/, '/user/me') + ' ' + r.status);
+          if (!r.ok) return null;
+          try { return await r.json(); } catch (e) { return null; }
+        }
+        const me = await json('/api/me.json?raw_json=1');
+        const meData = me && (me.data || me);
+        if (!meData || !meData.name) return JSON.stringify({ kind: 'error', step: 'me ' + tried.join(', ') });
+        const pick = (d) => ({
+          name: d.name, title: d.title, link_title: d.link_title, subreddit_name_prefixed: d.subreddit_name_prefixed,
+          display_name: d.display_name, display_name_prefixed: d.display_name_prefixed, public_description: d.public_description,
+          subscribers: d.subscribers, over18: d.over18, over_18: d.over_18, advertiser_category: d.advertiser_category,
+          score: d.score, link_flair_text: d.link_flair_text, domain: d.domain, created_utc: d.created_utc,
+          selftext: (d.selftext || '').slice(0, 500), body: (d.body || '').slice(0, 500),
+        });
+        async function listing(path) {
+          const out = [];
+          let after = '';
+          for (let page = 0; page < 10; page++) {
+            const j = await json(`${path}${path.includes('?') ? '&' : '?'}limit=100&raw_json=1${after ? '&after=' + after : ''}`);
+            const data = j && j.data;
+            if (!data) break;
+            const kids = (data.children || []).map(c => c.data).filter(Boolean);
+            out.push(...kids.map(pick));
+            if (!data.after || !kids.length) break;
+            after = data.after;
+            await sleep(400);
+          }
+          return out;
+        }
+        const user = '/user/' + encodeURIComponent(meData.name);
+        const result = {
+          kind: 'reddit',
+          me: { id: meData.id, link_karma: meData.link_karma, comment_karma: meData.comment_karma, created_utc: meData.created_utc, over_18: meData.over_18 },
+          subscribed: await listing('/subreddits/mine/subscriber.json'),
+          upvoted: await listing(user + '/upvoted.json'),
+          downvoted: await listing(user + '/downvoted.json'),
+          saved: await listing(user + '/saved.json'),
+          submitted: await listing(user + '/submitted.json'),
+          comments: await listing(user + '/comments.json'),
+        };
+        result.tried = tried.slice(0, 40);
+        return JSON.stringify(result);
+        """
+    )
+
+    static func redditRows(_ body: [String: Any], collectedAt: Date) throws -> [DistilledRecord] {
+        func list(_ key: String) -> [[String: Any]] { body[key] as? [[String: Any]] ?? [] }
+        var rows = try RedditDistiller.records(
+            me: body["me"] as? [String: Any] ?? [:], subscribed: list("subscribed"), upvoted: list("upvoted"),
+            downvoted: list("downvoted"), saved: list("saved"), submitted: list("submitted"),
+            comments: list("comments"), collectedAt: collectedAt)
+        if let tried = body["tried"] as? [String] {
+            rows.append(DistilledRecord(
+                source: "reddit", dataType: "history_scan", itemID: "scan", name: "Reddit scan", creator: "",
+                detail: "\(rows.count) rows", extra: ExtraFields.make(["tried": tried.joined(separator: " / ")]),
+                collectedAt: collectedAt))
+        }
+        return rows
+    }
+
+    // MARK: X and Quora by sign-in (owner, 2026-11-29)
+    //
+    // Both build every list from their own internal APIs as the page scrolls —
+    // X's GraphQL (`Likes`, `Bookmarks`, `Following`, …, with query ids that
+    // rotate), Quora's `gql_para_POST`. So the read is the Disney+ method at
+    // full stretch: each page rendered in a hidden frame and scrolled until it
+    // stops loading, every JSON response the app fetched captured
+    // (`responseCaptureScript`), and the service's own objects picked out by
+    // type — X's `Tweet`/`User`/`List`, Quora's `Topic`/`Tribe`/`Question`/
+    // `Answer`/`User`. No layout, no query id, nothing to rotate under us. The
+    // scan row names every page's yield and the object types seen, so a page
+    // that moved is visible from the server.
+
+    private static func socialScript(_ head: String) -> String { head + socialBody }
+
+    private static let twitter: WebHistoryImporter.Config = {
+        var c = WebHistoryImporter.Config(
+            title: "X",
+            startURL: URL(string: "https://x.com/i/flow/login")!,
+            isLoginPage: { url in
+                url.path.contains("/i/flow/") || url.path.contains("/i/jf/onboarding") || url.path.contains("login")
+            },
+            isReady: { url in (url.host == "x.com" || url.host == "twitter.com") && url.path.hasPrefix("/home") },
+            redirect: { url in
+                guard url.host == "x.com" || url.host == "twitter.com", url.path == "/" else { return nil }
+                return URL(string: "https://x.com/home")
+            },
+            script: socialScript(xHead))
+        // Signed in on the phone's own layout; read on the desktop one.
+        c.readingUserAgent = desktopSafari
+        c.capturesResponses = true
+        return c
+    }()
+
+    private static let quora: WebHistoryImporter.Config = {
+        var c = WebHistoryImporter.Config(
+            title: "Quora",
+            startURL: URL(string: "https://www.quora.com/settings")!,
+            // Quora's sign-in and its signed-in home are both `/`; the probe
+            // below tells them apart and sends a signed-in page to /settings.
+            isLoginPage: { url in url.host?.contains("quora.com") == true && (url.path == "/" || url.path.contains("login")) },
+            isReady: { url in url.host?.contains("quora.com") == true && url.path.hasPrefix("/settings") },
+            redirect: { _ in nil },
+            script: socialScript(quoraHead))
+        // The sign-in sheet in Quora's phone layout (owner, 2026-11-29); the
+        // hidden read switches to desktop, which the reader was built on.
+        c.readingUserAgent = desktopSafari
+        c.capturesResponses = true
+        c.signedInProbe = "!!document.querySelector('a[href*=\"/profile/\"]')"
+        return c
+    }()
+
+    static func socialRows(source: String, displayName: String, _ body: [String: Any], collectedAt: Date) throws -> [DistilledRecord] {
+        let twitterDate = DateFormatter()
+        twitterDate.locale = Locale(identifier: "en_US_POSIX")
+        twitterDate.dateFormat = "EEE MMM dd HH:mm:ss Z yyyy"
+        let month = DateFormatter()
+        month.locale = Locale(identifier: "en_US_POSIX")
+        month.dateFormat = "MMM yyyy"
+        let labels = ["liked_post": "Liked", "bookmarked_post": "Bookmarked", "posted": "Posted", "reposted": "Reposted",
+                      "replied": "Replied", "following": "Following", "list": "List", "followed_topic": "Following the topic",
+                      "followed_space": "Following the space", "asked": "Asked", "answered": "Answered",
+                      "upvoted": "Upvoted", "bookmarked": "Bookmarked", "credential": "Credential", "knows_about": "Knows about"]
+        var records: [DistilledRecord] = []
+        var seen = Set<String>()
+        for item in body["items"] as? [[String: Any]] ?? [] {
+            guard let type = item["type"] as? String, let title = item["title"] as? String, !title.isEmpty else { continue }
+            let id = "\(type)|\(item["id"] ?? title)"
+            guard seen.insert(id).inserted else { continue }
+            let raw = "\(item["date"] ?? "")"
+            let date = twitterDate.date(from: raw)
+                ?? Double(raw).map { Date(timeIntervalSince1970: $0 > 1e14 ? $0 / 1e6 : ($0 > 1e11 ? $0 / 1e3 : $0)) }
+            var extra = item["extra"] as? [String: Any] ?? [:]
+            if let date { extra["date"] = ISO8601DateFormatter().string(from: date) }
+            records.append(DistilledRecord(
+                source: source, dataType: type, itemID: id, name: title,
+                creator: item["author"] as? String ?? "",
+                detail: [labels[type] ?? type, date.map { month.string(from: $0) } ?? ""].filter { !$0.isEmpty }.joined(separator: " · "),
+                extra: ExtraFields.make(extra), collectedAt: collectedAt))
+        }
+        if let pages = body["pages"] as? [String: Any] {
+            records.append(DistilledRecord(
+                source: source, dataType: "history_scan", itemID: "scan", name: "\(displayName) scan", creator: "",
+                detail: "\(records.count) items", extra: ExtraFields.make(pages), collectedAt: collectedAt))
+        }
+        return records
+    }
+
+    private static let xHead = #"""
+    const MAX_SCROLLS = 30;
+    const CONCURRENCY = 1;
+    // **X is one page app; its pages are switched, not loaded.** A hidden
+    // frame got "no document" (X refuses to be framed beyond its header), so
+    // the reader moves X's own router — `pushState` plus `popstate`, exactly
+    // what its links do — and the page, its captures and this script survive.
+    const SPA_NAV = true;
+    const PAGES = [['likes', '/{me}/likes'], ['bookmarks', '/i/bookmarks'], ['posts', '/{me}'],
+                   ['replies', '/{me}/with_replies'], ['following', '/{me}/following'], ['lists', '/{me}/lists']];
+    async function FIND_ME() {
+      // X's own data first: the viewer record its responses carry.
+      function fromData() {
+        for (const c of (window.__writtenCaptures || [])) {
+          let found = '';
+          try {
+            (function walk(o, d, path) {
+              if (found || !o || typeof o !== 'object' || d > 25) return;
+              if (/viewer/i.test(path)) {
+                const sn = o.legacy?.screen_name || o.core?.screen_name || o.screen_name;
+                if (typeof sn === 'string' && /^[A-Za-z0-9_]{1,15}$/.test(sn)) { found = sn; return; }
+              }
+              for (const k of Object.keys(o)) walk(o[k], d + 1, path + '/' + k);
+            })(JSON.parse(c.text), 0, '');
+          } catch (e) {}
+          if (found) return found;
+        }
+        return '';
+      }
+      for (let i = 0; i < 20; i++) {
+        const d = fromData();
+        if (d) return d;
+        for (const sel of ['a[data-testid="AppTabBar_Profile_Link"]', 'nav a[aria-label="Profile"]', 'a[aria-label="Profile"]']) {
+          const a = document.querySelector(sel);
+          const h = a && (a.getAttribute('href') || '').replace(/^\//, '').split('/')[0];
+          if (h && /^[A-Za-z0-9_]{1,15}$/.test(h)) return h;
+        }
+        await new Promise(r => setTimeout(r, 500));
+      }
+      return '';
+    }
+    function EXTRACT(o, page, me, path) {
+      const userOf = (u) => u && (u.legacy?.screen_name || u.core?.screen_name);
+      if (o.__typename === 'Tweet' && o.legacy && typeof o.legacy.full_text === 'string') {
+        const author = userOf(o.core?.user_results?.result) || '';
+        const mine = me && author.toLowerCase() === me.toLowerCase();
+        const type = page === 'likes' ? 'liked_post' : page === 'bookmarks' ? 'bookmarked_post'
+                   : page === 'posts' && mine ? (o.legacy.retweeted_status_result ? 'reposted' : 'posted')
+                   : page === 'replies' && mine && o.legacy.in_reply_to_status_id_str ? 'replied' : null;
+        if (!type) return null;
+        return { type, id: o.rest_id, title: o.legacy.full_text.slice(0, 280), author: '@' + author, date: o.legacy.created_at || '',
+          extra: { likes: o.legacy.favorite_count, reposts: o.legacy.retweet_count, lang: o.legacy.lang,
+            hashtags: (o.legacy.entities?.hashtags || []).map(h => h.text).join(','),
+            links: (o.legacy.entities?.urls || []).map(u => { try { return new URL(u.expanded_url).hostname; } catch (e) { return ''; } }).join(',') } };
+      }
+      if (o.__typename === 'User' && page === 'following') {
+        const handle = userOf(o);
+        if (!handle || (me && handle.toLowerCase() === me.toLowerCase())) return null;
+        return { type: 'following', id: o.rest_id, title: '@' + handle, author: o.legacy?.name || o.core?.name || '', date: '',
+          extra: { bio: (o.legacy?.description || o.profile_bio?.description || '').slice(0, 300), followers: o.legacy?.followers_count, verified: !!(o.is_blue_verified || o.legacy?.verified) } };
+      }
+      if (o.__typename === 'List' && page === 'lists' && o.name) {
+        return { type: 'list', id: o.id_str || o.id, title: o.name, author: '', date: '', extra: { members: o.member_count, description: (o.description || '').slice(0, 200) } };
+      }
+      return null;
+    }
+    """#
+
+    private static let quoraHead = #"""
+    // Topics arrive on the following page; /topics and the upvotes page never
+    // yielded anything but search results and stats, so they are gone.
+    const MAX_SCROLLS = 12;
+    const CONCURRENCY = 6;
+    const PAGES = [['profile', '/profile/{me}'], ['answers', '/profile/{me}/answers'], ['questions', '/profile/{me}/questions'],
+                   ['following', '/profile/{me}/following'], ['spaces', '/spaces?type=following'],
+                   ['bookmarks', '/bookmarks']];
+    async function FIND_ME() {
+      // Quora's own data names the viewer: a `Viewer` object whose user carries
+      // `profileUrl`. The settings page renders no profile link to read.
+      function fromData() {
+        for (const c of (window.__writtenCaptures || [])) {
+          let found = '';
+          try {
+            (function walk(o, d) {
+              if (found || !o || typeof o !== 'object' || d > 25) return;
+              if (o.__typename === 'Viewer' && o.user && typeof o.user.profileUrl === 'string') {
+                const m = o.user.profileUrl.match(/\/profile\/([^/?#]+)/);
+                if (m) { found = decodeURIComponent(m[1]); return; }
+              }
+              for (const k of Object.keys(o)) walk(o[k], d + 1);
+            })(JSON.parse(c.text), 0);
+          } catch (e) {}
+          if (found) return found;
+        }
+        return '';
+      }
+      for (let i = 0; i < 16; i++) {
+        const d = fromData();
+        if (d) return d;
+        for (const a of document.querySelectorAll('a[href*="/profile/"]')) {
+          const m = (a.getAttribute('href') || '').match(/\/profile\/([^/?#]+)/);
+          if (m) return decodeURIComponent(m[1]);
+        }
+        await new Promise(r => setTimeout(r, 500));
+      }
+      return '';
+    }
+    // Quora stores rich text as a JSON string of sections and spans.
+    function textOf(v) {
+      if (typeof v !== 'string') return '';
+      if (v[0] !== '{') return v;
+      try {
+        const j = JSON.parse(v);
+        return (j.sections || []).map(s => (s.spans || []).map(p => p.text || '').join('')).join(' ').trim();
+      } catch (e) { return v; }
+    }
+    // **The profile header, read off the page.** Quora renders credentials and
+    // "Knows about" into the profile's HTML, not through its data calls.
+    const CRED = /^(Works at|Worked at|Studied|Studies|Lives in|Lived in|Knows|Speaks|Former|Attended|Graduated|Went to)\b/i;
+    function DOM_EXTRACT(doc, page, me) {
+      if (page !== 'profile' || !doc || !doc.body) return [];
+      const out = [];
+      const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+      let n;
+      while ((n = walker.nextNode())) {
+        const line = (n.parentElement ? n.parentElement.textContent : n.textContent || '').replace(/\s+/g, ' ').trim();
+        if (line.length > 3 && line.length < 160 && CRED.test(line) && !/^Knows about$/i.test(line)) {
+          out.push({ type: 'credential', id: line, title: line, author: line.split(' ').slice(0, 2).join(' ').toLowerCase(), date: '', extra: { from: 'profile page' } });
+        }
+      }
+      for (const el of doc.querySelectorAll('div, span, h2, h3')) {
+        if (!/^\s*Knows about\s*$/i.test(el.textContent || '')) continue;
+        let box = el;
+        for (let up = 0; up < 5 && box.parentElement; up++) {
+          box = box.parentElement;
+          if (box.querySelectorAll('a[href*="/topic/"]').length) break;
+        }
+        for (const a of box.querySelectorAll('a[href*="/topic/"]')) {
+          const name = (a.textContent || '').replace(/\s+/g, ' ').trim();
+          if (name && name.length < 80) out.push({ type: 'knows_about', id: a.getAttribute('href'), title: name, author: '', date: '', extra: { from: 'profile page' } });
+        }
+        break;
+      }
+      const seen = new Set();
+      return out.filter(x => !seen.has(x.type + x.title) && seen.add(x.type + x.title));
+    }
+
+    // **Only what the viewer follows.** The spaces and topics pages also show
+    // suggestions; Quora marks each with whether the viewer follows it, and
+    // anything marked not-followed is skipped (counted in the scan).
+    function following(o) {
+      for (const k of ['isFollowing', 'viewerIsFollowing', 'isFollowedByViewer', 'followed', 'isFollowed']) {
+        if (typeof o[k] === 'boolean') return o[k];
+      }
+      if (typeof o.followStatus === 'string') return /follow/i.test(o.followStatus) && !/not|none|un/i.test(o.followStatus);
+      return undefined;
+    }
+    // **Where a space sits says whose it is.** Quora's spaces page mixes the
+    // spaces somebody follows with recommendations; the JSON path a space was
+    // found under ("…following…", "…AudiencePicker…" against "…recommend…",
+    // "…discover…") is the evidence. Suggested sections are skipped, and the
+    // sections seen and the yes/no fields a space carries go to the scan.
+    const SUGGESTED = /recommend|suggest|discover|explore|related|similar|promot|trending|popular/i;
+    function EXTRACT(o, page, me, path) {
+      const t = o.__typename;
+      if (t === 'Tribe') {
+        const section = (path || '').split('/').filter(k => k && !/^\d+$/.test(k) && !/^(data|node|edges|tribe|viewer)$/i.test(k)).slice(-2).join('/') || '(top)';
+        const parents = window.__writtenParents = window.__writtenParents || {};
+        parents[section] = (parents[section] || 0) + 1;
+        const flags = window.__writtenFlags = window.__writtenFlags || {};
+        for (const [k, v] of Object.entries(o)) if (typeof v === 'boolean') flags[k] = true;
+        if (SUGGESTED.test(path || '')) { window.__writtenSkipped = (window.__writtenSkipped || 0) + 1; return null; }
+      }
+      // **The skills section**: credentials (work, school, location, language)
+      // and "Knows about" — the topics somebody says they have expertise in,
+      // a stronger claim than following one.
+      if (t && /Credential/i.test(t)) {
+        const parts = [o.position, o.companyName || o.company?.name, o.concentration, o.schoolName || o.school?.name,
+          o.degree, o.location?.name || o.locationName, o.language?.name, textOf(o.experience || ''), textOf(o.description || ''),
+          o.topic ? textOf(o.topic.name) : '', o.startYear && o.endYear ? `${o.startYear}–${o.endYear}` : (o.startYear || '')]
+          .filter(x => typeof x === 'string' ? x.trim() : x).map(String);
+        const text = [...new Set(parts)].join(' · ');
+        return text ? { type: 'credential', id: String(o.credentialId || o.id || text), title: text, author: t.replace(/Credential/i, '').toLowerCase() || 'credential', date: '', extra: { kind: t } } : null;
+      }
+      if (t === 'Topic' && /knows|expert|credentialTopic|topicExpertise|mostViewedTopic|knowledge/i.test(path || '')) {
+        const name = textOf(o.name) || o.nameString;
+        return name ? { type: 'knows_about', id: String(o.tid || o.id || name), title: name, author: '', date: '', extra: { followers: o.numFollowers } } : null;
+      }
+      if (t && /Expertise|KnowsAbout|TopicKnowledge/i.test(t)) {
+        const name = textOf(o.topic?.name || o.name || '');
+        return name ? { type: 'knows_about', id: String(o.topic?.tid || o.id || name), title: name, author: '', date: '', extra: { answers: o.numAnswers, views: o.numViews } } : null;
+      }
+      if ((t === 'Topic' || t === 'Tribe') && following(o) === false) { window.__writtenSkipped = (window.__writtenSkipped || 0) + 1; return null; }
+      if (t === 'Topic' && (page === 'topics' || page === 'following')) {
+        const name = textOf(o.name) || o.nameString;
+        return name ? { type: 'followed_topic', id: String(o.tid || o.id || name), title: name, author: '', date: '', extra: { followers: o.numFollowers } } : null;
+      }
+      if (t === 'Tribe' && (page === 'spaces' || page === 'following')) {
+        const name = textOf(o.nameString || o.name);
+        return name ? { type: 'followed_space', id: String(o.tribeId || o.id || name), title: name, author: '', date: '', extra: { followers: o.numFollowers, description: textOf(o.descriptionString || o.description).slice(0, 200) } } : null;
+      }
+      if (t === 'User' && page === 'following') {
+        const name = textOf(o.names?.[0]?.givenName ? `${o.names[0].givenName} ${o.names[0].familyName || ''}` : o.profileUrl);
+        if (!name || (me && (o.profileUrl || '').includes(me))) return null;
+        return { type: 'following', id: String(o.uid || o.id || name), title: name.trim(), author: '', date: '', extra: { credential: textOf(o.profileCredential?.experience || '').slice(0, 120) } };
+      }
+      if (t === 'Question' && (page === 'questions' || page === 'bookmarks')) {
+        const title = textOf(o.title);
+        return title ? { type: page === 'bookmarks' ? 'bookmarked' : 'asked', id: String(o.qid || o.id || title), title, author: '', date: String(o.creationTime || ''), extra: { answers: o.answerCount, followers: o.followerCount } } : null;
+      }
+      if (t === 'Answer' && (page === 'answers' || page === 'upvotes' || page === 'bookmarks')) {
+        const q = textOf(o.question?.title);
+        const type = page === 'answers' ? 'answered' : page === 'upvotes' ? 'upvoted' : 'bookmarked';
+        return q ? { type, id: String(o.aid || o.id || q), title: q, author: textOf(o.author?.names?.[0]?.givenName || ''), date: String(o.creationTime || ''), extra: { upvotes: o.numUpvotes, views: o.numViews, excerpt: textOf(o.content).slice(0, 300) } } : null;
+      }
+      return null;
+    }
+    """#
+
+    private static let socialBody = #"""
+    const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+    await sleep(1000);
+    // **A hard budget for the whole read.** Scrolling stops at the deadline and
+    // what was captured is kept: a long list read partly beats a person
+    // watching the watering for minutes.
+    const DEADLINE = Date.now() + 45000;
+    const pages = {};
+    const items = new Map();
+    const typeCounts = {};
+    let me = '';
+    try { me = (await FIND_ME()) || ''; } catch (e) {}
+    pages.me = me ? 'found' : 'not found';
+    function harvest(win, page) {
+      let list = [];
+      try { list = win.__writtenCaptures || []; } catch (e) {}
+      let added = 0;
+      for (const c of list) {
+        if (c.__read) continue;
+        c.__read = true;
+        let j;
+        try { j = JSON.parse(c.text); } catch (e) { continue; }
+        (function walk(o, d, seen, path) {
+          if (!o || typeof o !== 'object' || d > 30 || seen.has(o)) return;
+          seen.add(o);
+          if (!Array.isArray(o) && o.__typename) typeCounts[o.__typename] = (typeCounts[o.__typename] || 0) + 1;
+          if (!Array.isArray(o)) {
+            let got = null;
+            try { got = EXTRACT(o, page, me, path); } catch (e) {}
+            if (got && got.title) {
+              const key = got.type + '|' + (got.id || got.title);
+              if (!items.has(key)) { items.set(key, got); added++; }
+            }
+          }
+          for (const k of Object.keys(o)) { try { walk(o[k], d + 1, seen, Array.isArray(o) ? path : (path + '/' + k).slice(-160)); } catch (e) {} }
+        })(j, 0, new Set(), '');
+      }
+      return added;
+    }
+    // Each page rendered in a hidden frame and scrolled until it stops
+    // loading more — infinite lists fetch the next page as you scroll.
+    async function spaRender(path) {
+      history.pushState({}, '', path);
+      dispatchEvent(new PopStateEvent('popstate', { state: {} }));
+      await sleep(2500);
+      let stale = 0, last = -1;
+      for (let i = 0; i < MAX_SCROLLS && stale < 3 && Date.now() < DEADLINE; i++) {
+        window.scrollTo(0, document.body.scrollHeight);
+        await sleep(900);
+        const n = (window.__writtenCaptures || []).length;
+        stale = n === last ? stale + 1 : 0;
+        last = n;
+      }
+      window.scrollTo(0, 0);
+      return { win: window, doc: document, frame: { remove() {} } };
+    }
+    function render(path) {
+      if (typeof SPA_NAV !== 'undefined' && SPA_NAV) return spaRender(path);
+      return new Promise(resolve => {
+        const f = document.createElement('iframe');
+        f.style.cssText = 'position:fixed;left:-10000px;top:0;width:1100px;height:3000px;border:0';
+        let done = false;
+        const finish = async () => {
+          if (done) return;
+          done = true;
+          await sleep(2000);
+          let win = null, doc = null;
+          try { win = f.contentWindow; doc = f.contentDocument; } catch (e) {}
+          let stale = 0, last = -1;
+          for (let i = 0; win && i < MAX_SCROLLS && stale < 3 && Date.now() < DEADLINE; i++) {
+            try { win.scrollTo(0, doc.body.scrollHeight); } catch (e) { break; }
+            await sleep(900);
+            let n = 0;
+            try { n = (win.__writtenCaptures || []).length; } catch (e) {}
+            stale = n === last ? stale + 1 : 0;
+            last = n;
+          }
+          resolve({ win, doc, frame: f });
+        };
+        f.onload = finish;
+        setTimeout(finish, 30000);
+        f.src = path;
+        document.body.appendChild(f);
+      });
+    }
+    harvest(window, 'home');
+    async function one(page, template) {
+      if (template.includes('{me}') && !me) { pages[page] = 'skipped (no username)'; return; }
+      const path = template.replace('{me}', encodeURIComponent(me));
+      const { win, doc, frame } = await render(path);
+      let captured = 0;
+      try { captured = (win.__writtenCaptures || []).length; } catch (e) {}
+      let added = win ? harvest(win, page) : 0;
+      // What a page renders straight into its HTML rather than fetching
+      // (Quora's profile header) is read off the rendered page.
+      if (doc && typeof DOM_EXTRACT === 'function') {
+        try {
+          for (const got of DOM_EXTRACT(doc, page, me) || []) {
+            const key = got.type + '|' + (got.id || got.title);
+            if (got.title && !items.has(key)) { items.set(key, got); added++; }
+          }
+        } catch (e) {}
+      }
+      pages[page] = `${added} items, ${captured} responses "${doc ? (doc.title || '').slice(0, 30) : 'no document'}"`;
+      frame.remove();
+    }
+    // Three pages at a time: a page spends most of its time waiting on the
+    // network as it scrolls, so reading them one by one was most of the wait.
+    for (let i = 0; i < PAGES.length; i += CONCURRENCY) {
+      await Promise.all(PAGES.slice(i, i + CONCURRENCY).map(([page, template]) => one(page, template)));
+    }
+    pages.seconds = Math.round((Date.now() - (DEADLINE - 45000)) / 1000);
+    pages.skipped_not_followed = window.__writtenSkipped || 0;
+    if (window.__writtenParents) pages.space_sections = Object.entries(window.__writtenParents).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([k, n]) => k + ':' + n).join(' ');
+    if (window.__writtenFlags) pages.space_fields = Object.keys(window.__writtenFlags).slice(0, 30).join(',');
+    pages.types = Object.entries(typeCounts).sort((a, b) => b[1] - a[1]).slice(0, 15).map(([t, n]) => t + ':' + n).join(' ');
+    return JSON.stringify({ kind: 'social', items: [...items.values()], pages });
+    """#
+
     /// One script for both stores: fetch each candidate page with the
     /// signed-in session, read the JSON the page embeds and its product links,
     /// and return products and pets — with personal and pharmacy fields gone.
@@ -1173,6 +1689,10 @@ struct StreamingDistiller {
             return try Self.playstationRows(body, collectedAt: collectedAt)
         case "amazon":
             return try Self.amazonRows(body, collectedAt: collectedAt)
+        case "reddit":
+            return try Self.redditRows(body, collectedAt: collectedAt)
+        case "social":
+            return try Self.socialRows(source: service, displayName: displayName, body, collectedAt: collectedAt)
         case "history":
             return try Self.videoRows(source: service, displayName: displayName, body, collectedAt: collectedAt)
         case "retail":

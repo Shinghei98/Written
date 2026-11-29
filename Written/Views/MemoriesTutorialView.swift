@@ -148,7 +148,9 @@ struct MemoriesTutorialView: View {
     private var card: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                Image(systemName: Modality.music.systemImage)
+                // A music *topic* card, not the branch (the `.music` case is
+                // Interests now), so its own note.
+                Image(systemName: "music.note")
                     .font(.system(size: 12))
                     .foregroundStyle(GardenPalette.gold)
                 Text("MUSIC")

@@ -49,6 +49,14 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
         /// The browser the page should believe it is talking to, when the
         /// phone layout cannot be read (Amazon: desktop pages are stable).
         var userAgent: String?
+        /// The identity for the hidden read only, set the moment the sheet
+        /// closes: sign in on the phone's own layout, read the desktop one.
+        var readingUserAgent: String?
+        /// For a site whose sign-in page and signed-in home share an address
+        /// (Quora's `/`): a script answering true once signed in. While a
+        /// sign-in page is showing it is asked every two seconds, and a true
+        /// sends the page to `startURL`.
+        var signedInProbe: String?
         /// Record the JSON the service's own web app fetches (`responseCaptureScript`),
         /// for services whose history lives in that data rather than on a page.
         var capturesResponses = false
@@ -82,6 +90,9 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
     private var fills = 0
     /// True once the sheet has closed and the read carries on out of sight.
     private var readingHidden = false
+    private var probing = false
+    /// Windows a sign-in page opened (Google's pop-up), laid over it.
+    private var popups: [WKWebView] = []
     /// Watches the address itself, not only finished loads — see `urlChanged`.
     private var urlObservation: NSKeyValueObservation?
     private var typedEmail = ""
@@ -175,6 +186,7 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
     private func start() {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
+        configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
         if config.capturesResponses {
             configuration.userContentController.addUserScript(WKUserScript(
                 source: Self.responseCaptureScript, injectionTime: .atDocumentStart,
@@ -189,6 +201,17 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
         }
         let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 800), configuration: configuration)
         webView.navigationDelegate = self
+        webView.uiDelegate = self
+#if DEBUG
+        if #available(iOS 16.4, *) { webView.isInspectable = true }
+        configuration.userContentController.addUserScript(WKUserScript(source: """
+          (function(){ const send = (k, a) => { try { window.webkit.messageHandlers.writtenTrace.postMessage(k + ' ' + Array.from(a).map(String).join(' ').slice(0, 300)); } catch (e) {} };
+            const e = console.error; console.error = function(){ send('console.error', arguments); return e.apply(console, arguments); };
+            window.addEventListener('error', ev => send('onerror', [ev.message, ev.filename, ev.lineno]));
+            window.addEventListener('unhandledrejection', ev => send('rejection', [String(ev.reason)])); })();
+          """, injectionTime: .atDocumentStart, forMainFrameOnly: false))
+        configuration.userContentController.add(TraceProxy(), name: "writtenTrace")
+#endif
         webView.allowsBackForwardNavigationGestures = true
         if let userAgent = config.userAgent { webView.customUserAgent = userAgent }
         urlObservation = webView.observe(\.url, options: [.new]) { [weak self] webView, _ in
@@ -231,7 +254,83 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
         webView.load(URLRequest(url: config.startURL))
     }
 
+#if DEBUG
+    /// **Debug trace of the sign-in browser** (`[importer]` in the unified
+    /// log): every load, redirect, failure, pop-up and address change, main
+    /// page and pop-ups alike, plus the page's own console errors — so a stuck
+    /// sign-in is read off the log rather than guessed at.
+    static func trace(_ what: String, _ webView: WKWebView?) {
+        let who = webView.map { $0.superview is WKWebView ? "popup" : "main" } ?? "-"
+        NSLog("[importer] %@ %@ %@", who, what, webView?.url?.absoluteString.prefix(220).description ?? "")
+    }
+#endif
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+#if DEBUG
+        Self.trace("navigate[\(navigationAction.navigationType.rawValue) main=\(navigationAction.targetFrame?.isMainFrame ?? false)] -> \(navigationAction.request.url?.absoluteString.prefix(220) ?? "")", webView)
+#endif
+        // **"Open this in Safari", followed here instead.** Measured on X
+        // (2026-11-29): after a successful sign-in the page reaches /home, then
+        // X redirects an in-app browser to `x-safari-https://redirect.x.com/…`
+        // — a scheme meant to hand the page to Safari. WebKit refuses a
+        // non-HTTP redirect, the load fails, and the page falls back to the
+        // sign-in screen and sits there. The address it wanted is the same
+        // `https://…` one, so it is loaded in the sheet, where the person is
+        // already signed in. Nothing is disguised; the link is followed.
+        //
+        // **And that redirect repeats** — X sends an in-app browser to Safari on
+        // every /home load, so following it alone looped (the trace showed
+        // x.com/home → x-safari → redirect.x.com → x.com/home, forever, and a
+        // read that started in a gap died mid-script). The redirect only comes
+        // once the person is signed in, so it is the moment to take up the
+        // reading identity (`readingUserAgent`, the desktop one the hidden read
+        // uses anyway); X serves that normally and the loop ends. Any third-party
+        // sign-in (Google's pop-up) has already finished under the app's own
+        // identity by then.
+        if let url = navigationAction.request.url, let scheme = url.scheme, scheme.hasPrefix("x-safari-"),
+           var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+            parts.scheme = String(scheme.dropFirst("x-safari-".count))
+            decisionHandler(.cancel)
+            if let reading = config.readingUserAgent, webView.customUserAgent != reading {
+                webView.customUserAgent = reading
+            }
+            if let target = parts.url { webView.load(URLRequest(url: target)) }
+            return
+        }
+        decisionHandler(.allow)
+    }
+
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+#if DEBUG
+        Self.trace("start", webView)
+#endif
+    }
+
+    func webView(_ webView: WKWebView, didReceiveServerRedirectForProvisionalNavigation navigation: WKNavigation!) {
+#if DEBUG
+        Self.trace("redirect", webView)
+#endif
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+#if DEBUG
+        Self.trace("FAIL \((error as NSError).domain) \((error as NSError).code) \(error.localizedDescription)", webView)
+#endif
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+#if DEBUG
+        Self.trace("FAIL-provisional \((error as NSError).domain) \((error as NSError).code) \(error.localizedDescription)", webView)
+#endif
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+#if DEBUG
+        Self.trace("finish", webView)
+#endif
+        // Pop-ups share this delegate for the trace; only the main page drives the flow.
+        if webView.superview is WKWebView { return }
         guard !finished, !running, let url = webView.url else { return }
         if config.isReady(url) {
             running = true
@@ -247,6 +346,20 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
                 fills += 1
                 Task { await fill(in: webView, login: login) }
             }
+            if let probe = config.signedInProbe, !probing {
+                probing = true
+                Task { [weak self] in
+                    while let self, !self.finished, !self.running {
+                        try? await Task.sleep(nanoseconds: 2_000_000_000)
+                        guard let url = webView.url, self.config.isLoginPage(url) else { continue }
+                        if (try? await webView.evaluateJavaScript(probe)) as? Bool == true {
+                            webView.load(URLRequest(url: self.config.startURL))
+                            break
+                        }
+                    }
+                    self?.probing = false
+                }
+            }
         } else if let next = config.redirect(url) {
             webView.load(URLRequest(url: next))
         }
@@ -259,6 +372,9 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
     /// The address is observable whichever way it changes; once it is the
     /// ready page and has stayed put a moment, the read starts.
     private func urlChanged(_ webView: WKWebView) {
+#if DEBUG
+        Self.trace("address changed", webView)
+#endif
         guard !finished, !running, let url = webView.url, config.isReady(url) else { return }
         Task { [weak self] in
             try? await Task.sleep(nanoseconds: 1_500_000_000)
@@ -282,18 +398,56 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
         }
     }
 
+    /// **Read once the page has settled, and again if it reloads under us.**
+    /// Measured on X (2026-11-29): its home page arrives as `/home?ct=rw-null`
+    /// and reloads itself to settle, and a script running across that reload
+    /// dies ("Completion handler for function call is no longer reachable").
+    /// So the read waits for nothing to be loading and the address to hold,
+    /// and a script lost to a reload is run again — three attempts — rather
+    /// than the connection failing.
     private func read(in webView: WKWebView) async {
-        do {
-            let result = try await webView.callAsyncJavaScript(
-                config.script, arguments: [:], in: nil, contentWorld: .page)
-            guard let text = result as? String, !text.isEmpty else {
-                throw ImportError.failed("Nothing came back from that page. Please try again.")
+        var lastDetail = ""
+        for attempt in 1...3 {
+            await settle(webView)
+            guard !finished else { return }
+            do {
+                let result = try await webView.callAsyncJavaScript(
+                    config.script, arguments: [:], in: nil, contentWorld: .page)
+                guard let text = result as? String, !text.isEmpty else {
+                    throw ImportError.failed("Nothing came back from that page. Please try again.")
+                }
+                finish(.success(text))
+                return
+            } catch let error as ImportError {
+                finish(.failure(error))
+                return
+            } catch {
+                // WebKit's own text is only "A JavaScript exception occurred";
+                // the exception itself is in the error's user info.
+                let ns = error as NSError
+                lastDetail = (ns.userInfo["WKJavaScriptExceptionMessage"] as? String)
+                    .map { "\($0) at line \(ns.userInfo["WKJavaScriptExceptionLineNumber"] ?? "?")" }
+                    ?? error.localizedDescription
+#if DEBUG
+                Self.trace("read attempt \(attempt) failed: \(lastDetail)", webView)
+#endif
+                // A page torn down mid-script is worth another go; a script error
+                // in a settled page is not, and is reported as it is.
+                let reloaded = lastDetail.contains("no longer reachable") || ns.domain == WKError.errorDomain && ns.code == WKError.webContentProcessTerminated.rawValue
+                guard reloaded else { break }
             }
-            finish(.success(text))
-        } catch let error as ImportError {
-            finish(.failure(error))
-        } catch {
-            finish(.failure(ImportError.failed("Couldn't read your history (\(error.localizedDescription)).")))
+        }
+        finish(.failure(ImportError.failed("Couldn't read your history (\(lastDetail)).")))
+    }
+
+    /// Nothing loading and the same address for two seconds running (bounded).
+    private func settle(_ webView: WKWebView) async {
+        var stable = 0, last = webView.url
+        for _ in 0..<40 {
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            if !webView.isLoading && webView.url == last { stable += 1 } else { stable = 0 }
+            last = webView.url
+            if stable >= 4 { return }
         }
     }
 
@@ -311,6 +465,7 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
         webView.removeFromSuperview()
         webView.frame = CGRect(origin: CGPoint(x: -10_000, y: 0), size: size == .zero ? CGSize(width: 390, height: 800) : size)
         webView.isUserInteractionEnabled = false
+        if let reading = config.readingUserAgent { webView.customUserAgent = reading }
         window.addSubview(webView)
         readingHidden = true
         host.dismiss(animated: true)
@@ -329,6 +484,8 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
         webView?.navigationDelegate = nil
         urlObservation?.invalidate()
         urlObservation = nil
+        popups.forEach { $0.removeFromSuperview() }
+        popups.removeAll()
         webView?.configuration.userContentController.removeAllScriptMessageHandlers()
         if !config.presentsUI || readingHidden { webView?.removeFromSuperview() }
         let resume: () -> Void = { continuation?.resume(with: result) }
@@ -361,6 +518,14 @@ extension WebHistoryImporter {
     }
 }
 
+#if DEBUG
+private final class TraceProxy: NSObject, WKScriptMessageHandler {
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        NSLog("[importer] js %@ %@", message.frameInfo.request.url?.host ?? "", "\(message.body)")
+    }
+}
+#endif
+
 /// A weak hop between WebKit and the importer: the content controller retains
 /// its handlers, and the importer owns the web view.
 private final class LoginMessageProxy: NSObject, WKScriptMessageHandler {
@@ -368,6 +533,67 @@ private final class LoginMessageProxy: NSObject, WKScriptMessageHandler {
     init(_ importer: WebHistoryImporter) { self.importer = importer }
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         MainActor.assumeIsolated { importer?.received(message) }
+    }
+}
+
+/// **A sign-in button that opens a window must open one — a real one.** X's
+/// "Sign in with Google" opens a pop-up that, once Google has signed the
+/// person in, posts the result back to the window that opened it and closes
+/// itself. Loading the pop-up *in place of* X's page (the first fix) left it no
+/// opener to post to: sign-in succeeded and the sheet went white for good. So
+/// the pop-up is a child web view built from the configuration WebKit hands
+/// over (which is what keeps `window.opener` alive), laid over the sign-in
+/// page, and removed when it closes itself. **Measured on X with the debug
+/// trace, 2026-11-29: this works** — Google signs the person in, the pop-up
+/// closes itself, X reaches /home. What then stranded the sheet was X's
+/// `x-safari-https` redirect, handled in `decidePolicyFor`. The pop-up keeps a
+/// Close button so no window can ever be a dead end.
+extension WebHistoryImporter: WKUIDelegate {
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        guard navigationAction.targetFrame == nil else { return nil }
+        let popup = WKWebView(frame: webView.bounds, configuration: configuration)
+        popup.uiDelegate = self
+        popup.navigationDelegate = self
+#if DEBUG
+        if #available(iOS 16.4, *) { popup.isInspectable = true }
+        Self.trace("popup opened -> \(navigationAction.request.url?.absoluteString.prefix(220) ?? "")", webView)
+#endif
+        popup.customUserAgent = webView.customUserAgent
+        popup.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        webView.addSubview(popup)
+        popups.append(popup)
+        // **Never a dead end.** Google's pop-up on X signs the person in and
+        // then reports through storage an in-app browser keeps partitioned
+        // from the page that asked, so it can sit white forever. A Close button
+        // takes the person back to the sign-in page to use the service's own
+        // password instead.
+        let close = UIButton(type: .system, primaryAction: UIAction { [weak self, weak popup] _ in
+            guard let popup else { return }
+            self?.webViewDidClose(popup)
+        })
+        close.setTitle("Close", for: .normal)
+        close.titleLabel?.font = .systemFont(ofSize: 16, weight: .semibold)
+        close.backgroundColor = UIColor.systemBackground.withAlphaComponent(0.92)
+        close.layer.cornerRadius = 16
+        close.contentEdgeInsets = UIEdgeInsets(top: 6, left: 14, bottom: 6, right: 14)
+        close.translatesAutoresizingMaskIntoConstraints = false
+        popup.addSubview(close)
+        NSLayoutConstraint.activate([
+            close.topAnchor.constraint(equalTo: popup.safeAreaLayoutGuide.topAnchor, constant: 8),
+            close.trailingAnchor.constraint(equalTo: popup.trailingAnchor, constant: -12),
+        ])
+        return popup
+    }
+
+    /// Google's pop-up closing itself once its answer is posted.
+    func webViewDidClose(_ webView: WKWebView) {
+#if DEBUG
+        Self.trace("window.close()", webView)
+#endif
+        guard let index = popups.firstIndex(of: webView) else { return }
+        popups.remove(at: index)
+        webView.removeFromSuperview()
     }
 }
 

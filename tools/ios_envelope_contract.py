@@ -80,11 +80,12 @@ LEGACY_ONLY_WRITERS = {
     "StreamingDistillers",
     "AppStoreDistiller",
     "SafariHistoryDistiller",
+    "RedditDistiller",
 }
 LEGACY_ONLY_SOURCES = {
     "photos", "steam", "twitch", "xbox", "netflix", "crunchyroll", "chewy",
     "petsmart", "petco", "playstation", "amazon", "app_store", "safari",
-    "disney_plus", "hulu", "prime_video", "hbo_max",
+    "disney_plus", "hulu", "prime_video", "hbo_max", "reddit", "twitter", "quora",
 }
 APP_CONFIG_SWIFT = "Written/AppConfig.swift"
 

@@ -145,7 +145,13 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         // suspended; restoring the archive means restoring it too.
         // Archived again for the App Store submission (2026-11-05): development
         // mode caps Spotify at five users, so a reviewer cannot connect it.
-        case .music: return ["apple_music" /* , "spotify" */]
+        // **The `.music` case is the Interests branch now** (owner, 2026-11-29:
+        // "move apple music to media, and change music to interests, put
+        // reddit, quora and x in interests"). The case keeps its name, as
+        // `.plans` keeps its for "Events": renaming it would touch every switch
+        // and stored raw value for a word nobody sees. Apple Music and its
+        // device library moved to Media; Spotify, archived, would go with them.
+        case .music: return ["reddit", "quora", "twitter"]
         // **YouTube is back in every build (2026-11-26)**: Google verified the
         // OAuth consent screen for `youtube.readonly` and
         // `calendar.events.owned.readonly`, so the 100-account Testing
@@ -162,7 +168,7 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         // pages with a login kept on the phone — see `StreamingConnector`.
         // Apple TV is deliberately absent: no API reaches its history, and the
         // only route is an Apple ID password in a web view (owner, 2026-11-28).
-        case .media: return ["apple_podcasts", "youtube", "netflix", "crunchyroll", "disney_plus", "hulu", "prime_video", "hbo_max"]
+        case .media: return ["apple_music" /* , "spotify" */, "apple_podcasts", "youtube", "netflix", "crunchyroll", "disney_plus", "hulu", "prime_video", "hbo_max"]
         // Not in `written_api.xlsx` — the first source that isn't. A calendar
         // is where a bought ticket lands by itself: Eventbrite, Ticketmaster
         // and Dice all write the booking straight in, so an event someone paid
@@ -240,7 +246,7 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
 
     var label: String {
         switch self {
-        case .music: return "Music"
+        case .music: return "Interests"
         case .media: return "Media"
         case .lifestyle: return "Lifestyle"
         // The case stays `.plans` and the label says "Events". Renaming the case
@@ -254,7 +260,7 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
 
     var systemImage: String {
         switch self {
-        case .music: return "music.note"
+        case .music: return "lightbulb"
         case .media: return "play.rectangle"
         case .lifestyle: return "heart"
         case .plans: return "calendar"
@@ -289,7 +295,8 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
     /// artist's locally-held songs untouched.
     var recordSources: [String] {
         switch self {
-        case .music: return sources + ["music_library"]
+        // The device library follows Apple Music into Media.
+        case .media: return sources + ["music_library"]
         default: return sources
         }
     }
@@ -322,6 +329,9 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         case "chewy": return "Chewy"
         case "petsmart": return "PetSmart"
         case "petco": return "Petco"
+        case "reddit": return "Reddit"
+        case "twitter": return "X"
+        case "quora": return "Quora"
         case "disney_plus": return "Disney+"
         case "hulu": return "Hulu"
         case "prime_video": return "Prime Video"
@@ -354,6 +364,9 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         case "chewy": return "pawprint.fill"
         case "petsmart": return "cart.fill"
         case "petco": return "cart.fill"
+        case "reddit": return "bubble.left.and.bubble.right"
+        case "twitter": return "bird"
+        case "quora": return "questionmark.bubble"
         case "disney_plus": return "play.tv"
         case "hulu": return "play.tv"
         case "prime_video": return "play.tv"

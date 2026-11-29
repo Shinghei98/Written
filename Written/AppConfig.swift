@@ -133,6 +133,12 @@ enum AppConfig {
     /// client id is not a secret, and PKCE is what secures the flow.
     static let microsoftClientID = "05d95265-58c4-49ea-80a3-e144498c0153"
 
+    /// Reddit "installed app" client id (reddit.com/prefs/apps, redirect
+    /// `written-reddit://auth`). Not a secret — installed apps have none. The
+    /// Reddit row stays out of the picker until this is real.
+    static let redditClientID = "YOUR_REDDIT_CLIENT_ID"
+    static var redditConfigured: Bool { !redditClientID.hasPrefix("YOUR_") }
+
     /// Whether the Entra registration has actually been done.
     ///
     /// **Without it the Outlook row is not drawn at all**, through

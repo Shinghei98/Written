@@ -26,6 +26,9 @@ final class DistillViewModel: ObservableObject {
     @Published var huluStatus: SourceStatus = .idle
     @Published var primeVideoStatus: SourceStatus = .idle
     @Published var hboMaxStatus: SourceStatus = .idle
+    @Published var redditStatus: SourceStatus = .idle
+    @Published var twitterStatus: SourceStatus = .idle
+    @Published var quoraStatus: SourceStatus = .idle
     @Published var playstationStatus: SourceStatus = .idle
     @Published var photosStatus: SourceStatus = .idle
     @Published var netflixStatus: SourceStatus = .idle
@@ -234,7 +237,7 @@ final class DistillViewModel: ObservableObject {
         var running: Set<String> = []
         for source in ["youtube", "apple_music", "health", "apple_podcasts",
                        "apple_calendar", "google_calendar", "outlook_calendar",
-                       "spotify", "steam", "photos", "netflix", "crunchyroll", "chewy", "petsmart", "twitch", "app_store", "xbox", "playstation", "safari", "amazon", "petco", "disney_plus", "hulu", "prime_video", "hbo_max"]
+                       "spotify", "steam", "photos", "netflix", "crunchyroll", "chewy", "petsmart", "twitch", "app_store", "xbox", "playstation", "safari", "amazon", "petco", "disney_plus", "hulu", "prime_video", "hbo_max", "reddit", "twitter", "quora"]
             where status(for: source).isRunning {
             running.insert(source)
         }
@@ -266,6 +269,9 @@ final class DistillViewModel: ObservableObject {
         case "hulu": return huluStatus
         case "prime_video": return primeVideoStatus
         case "hbo_max": return hboMaxStatus
+        case "reddit": return redditStatus
+        case "twitter": return twitterStatus
+        case "quora": return quoraStatus
         case "netflix": return netflixStatus
         case "crunchyroll": return crunchyrollStatus
         case "chewy": return chewyStatus
@@ -330,6 +336,9 @@ final class DistillViewModel: ObservableObject {
         case "spotify": distillSpotify()
         case "steam": distillSteam()
         case "twitch": distillTwitch()
+        case "reddit": distillReddit()
+        case "twitter": distillStreaming("twitter")
+        case "quora": distillStreaming("quora")
         case "xbox": distillXbox()
         case "playstation": distillStreaming("playstation")
         case "app_store": distillAppStore()
@@ -1164,6 +1173,28 @@ final class DistillViewModel: ObservableObject {
     /// **Twitch**, through its own consent screen and the `twitch` edge
     /// function — see `TwitchDistiller`. The token is revoked as soon as the
     /// follows are read.
+    /// **Reddit**: by OAuth once an API client id is approved (`RedditDistiller`);
+    /// until then by its own sign-in page, like Netflix (owner, 2026-11-29).
+    func distillReddit() {
+        guard AppConfig.redditConfigured else {
+            distillStreaming("reddit")
+            return
+        }
+        guard !redditStatus.isRunning else { return }
+        redditStatus = .running
+        Task {
+            do {
+                let newRecords = try await RedditDistiller().distill()
+                replaceRecords(from: "reddit", with: newRecords)
+                redditStatus = .done(count: newRecords.count)
+            } catch RedditDistiller.RedditError.cancelled {
+                redditStatus = .idle
+            } catch {
+                redditStatus = Self.status(after: error)
+            }
+        }
+    }
+
     func distillTwitch() {
         guard !twitchStatus.isRunning else { return }
         twitchStatus = .running
@@ -1314,6 +1345,9 @@ final class DistillViewModel: ObservableObject {
         case "hulu": huluStatus = status
         case "prime_video": primeVideoStatus = status
         case "hbo_max": hboMaxStatus = status
+        case "reddit": redditStatus = status
+        case "twitter": twitterStatus = status
+        case "quora": quoraStatus = status
         default: petsmartStatus = status
         }
     }
@@ -3233,7 +3267,7 @@ final class DistillViewModel: ObservableObject {
             return rows
         }
 
-        if Modality.music.sources.contains(source) {
+        if ["apple_music", "spotify"].contains(source) {
             return musicFixture(for: source, now: now)
         }
 

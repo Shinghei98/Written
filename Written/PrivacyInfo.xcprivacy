@@ -162,6 +162,21 @@
 			</array>
 		</dict>
 
+		<!-- Reddit, X and Quora: the posts, comments, replies, questions and
+		     answers the person wrote there, read with their sign-in. -->
+		<dict>
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypeOtherUserContent</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<true/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array>
+				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+			</array>
+		</dict>
+
 		<!-- Added for 1.0.1 (docs/APP-STORE-1.0.1-PRIVACY.md). Purchase
 		     history: Amazon and Chewy and PetSmart products bought, games owned
 		     on Steam and PlayStation. Browsing history: Netflix and Crunchyroll viewing
