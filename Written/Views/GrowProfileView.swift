@@ -587,19 +587,6 @@ struct GrowProfileView: View {
         // header too — the point of the step is that one thing is lit and the
         // rest of the screen is not.
         .tutorial(tutorialStep) { }
-#if DEBUG
-        // **Above the coach marks, on purpose.** Stepping the stages walks the
-        // plant backwards too (5 → 0), and the last mark only ends when a third
-        // source connects — so under the dim it was a mark nothing on screen
-        // could close.
-        .overlay(alignment: .topTrailing) {
-            previewStageButton
-                .opacity(isCovering ? 0 : 1)
-                .allowsHitTesting(!isCovering)
-                .padding(.trailing, 24)
-                .padding(.top, 8)
-        }
-#endif
         .onAppear { startTutorialIfNeeded() }
         // **The retry the guard above makes necessary.** `onAppear` fires
         // before `restoreSession` has answered on a cold launch, so gating the
@@ -934,15 +921,6 @@ struct GrowProfileView: View {
 
     private var topButtons: some View {
         HStack(spacing: 0) {
-#if DEBUG
-            // TEMPORARY — debug builds only. Steps the plant through its
-            // stages so the growing animation can be tested without an
-            // account: bare soil, shoot, then each generated branch, then
-            // back to bare soil. Delete this along with
-            // `advancePreviewStage()` when it has served its purpose.
-            // The "Stage n/5" preview button moved to `previewStageButton`,
-            // drawn above the coach marks.
-#endif
 
             // The export moved to Settings → Download my data, which is where
             // somebody looks for it. **The `.fileExporter` moved with it**, and
@@ -953,41 +931,6 @@ struct GrowProfileView: View {
         }
     }
 
-#if DEBUG
-    /// **Debug builds only (owner, 2026-11-27): "Stage n/5".** Each tap plays a
-    /// pretend connection — the watering can, then the growth — and moves to
-    /// the next stage, through the sapling and back round to bare soil.
-    /// `#if DEBUG`, never `showsDiagnostics`: TestFlight reaches reviewers, and
-    /// this exists for us.
-    ///
-    /// It retires the coach marks first, and marks them seen: the tutorial
-    /// reads the connection count, and a preview that steps it backwards leaves
-    /// marks waiting for events that cannot happen. Sign out to see them again.
-    private var previewStageButton: some View {
-        Button {
-            pendingTutorialStep = nil
-            Tutorial.Progress.complete(.moreConnections)
-            withAnimation(.easeInOut(duration: 0.22)) { tutorialStep = nil }
-            viewModel.advancePreviewStage()
-        } label: {
-            HStack(spacing: 5) {
-                Image(systemName: "arrow.triangle.2.circlepath")
-                Text("Stage \(min(viewModel.treeState.connectedModalities.count, DistillViewModel.previewStages))/\(DistillViewModel.previewStages)")
-                    .monospacedDigit()
-            }
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(GardenPalette.gold)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(GardenPalette.card, in: Capsule())
-            .overlay { Capsule().strokeBorder(GardenPalette.gold.opacity(0.35), lineWidth: 1) }
-        }
-        .buttonStyle(.plain)
-        .disabled(viewModel.isDistilling)
-        .opacity(viewModel.isDistilling ? 0.5 : 1)
-        .accessibilityLabel("Next preview stage")
-    }
-#endif
 
     private var garden: some View {
         ZStack {
@@ -2469,10 +2412,14 @@ struct ConnectedBar: View {
             // column they define would move with whichever label is real.
             .fixedSize(horizontal: true, vertical: false)
 
-            HStack(spacing: 6) {
-                ForEach(sources, id: \.self) { source in
-                    AppMark(source: source)
-                        .accessibilityLabel(Modality.displayName(forSource: source))
+            // **As many marks as fit, then "+N" — never wider than the row.**
+            // With all eight media sources connected one `HStack` ran past the
+            // screen and stretched the whole garden sideways, the same defect
+            // Memories had. `ViewThatFits` tries every mark first, then one
+            // fewer with a count, and keeps the first that fits.
+            ViewThatFits(in: .horizontal) {
+                ForEach(Array(stride(from: sources.count, through: 1, by: -1)), id: \.self) { shown in
+                    marks(showing: shown)
                 }
             }
 
@@ -2506,6 +2453,22 @@ struct ConnectedBar: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel("Connected to \(modality.label)")
         .accessibilityHint("Opens the list of apps for this branch, to distil it again")
+    }
+
+    /// The first `shown` marks, with a count for the rest when any are left out.
+    private func marks(showing shown: Int) -> some View {
+        HStack(spacing: 6) {
+            ForEach(sources.prefix(shown == sources.count ? shown : max(shown - 1, 1)), id: \.self) { source in
+                AppMark(source: source)
+                    .accessibilityLabel(Modality.displayName(forSource: source))
+            }
+            if shown < sources.count {
+                Text("+\(sources.count - max(shown - 1, 1))")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(GardenPalette.muted)
+                    .fixedSize()
+            }
+        }
     }
 }
 
