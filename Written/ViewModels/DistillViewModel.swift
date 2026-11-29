@@ -20,6 +20,7 @@ final class DistillViewModel: ObservableObject {
     @Published var appStoreStatus: SourceStatus = .idle
     @Published var xboxStatus: SourceStatus = .idle
     @Published var safariStatus: SourceStatus = .idle
+    @Published var amazonStatus: SourceStatus = .idle
     @Published var playstationStatus: SourceStatus = .idle
     @Published var photosStatus: SourceStatus = .idle
     @Published var netflixStatus: SourceStatus = .idle
@@ -228,7 +229,7 @@ final class DistillViewModel: ObservableObject {
         var running: Set<String> = []
         for source in ["youtube", "apple_music", "health", "apple_podcasts",
                        "apple_calendar", "google_calendar", "outlook_calendar",
-                       "spotify", "steam", "photos", "netflix", "crunchyroll", "chewy", "petsmart", "twitch", "app_store", "xbox", "playstation", "safari"]
+                       "spotify", "steam", "photos", "netflix", "crunchyroll", "chewy", "petsmart", "twitch", "app_store", "xbox", "playstation", "safari", "amazon"]
             where status(for: source).isRunning {
             running.insert(source)
         }
@@ -254,6 +255,7 @@ final class DistillViewModel: ObservableObject {
         case "app_store": return appStoreStatus
         case "photos": return photosStatus
         case "safari": return safariStatus
+        case "amazon": return amazonStatus
         case "netflix": return netflixStatus
         case "crunchyroll": return crunchyrollStatus
         case "chewy": return chewyStatus
@@ -323,6 +325,7 @@ final class DistillViewModel: ObservableObject {
         case "app_store": distillAppStore()
         case "photos": distillPhotos()
         case "safari": distillSafari()
+        case "amazon": distillStreaming("amazon")
         case "netflix", "crunchyroll", "chewy", "petsmart": distillStreaming(source)
         default: break
         }
@@ -1290,6 +1293,7 @@ final class DistillViewModel: ObservableObject {
         case "crunchyroll": crunchyrollStatus = status
         case "chewy": chewyStatus = status
         case "playstation": playstationStatus = status
+        case "amazon": amazonStatus = status
         default: petsmartStatus = status
         }
     }

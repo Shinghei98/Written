@@ -77,6 +77,16 @@ class IOSEnvelopeContractTests(unittest.TestCase):
             "them to SemanticSource.actionsByDataType",
         )
 
+    def test_legacy_only_writers_never_reach_the_vault(self) -> None:
+        """The exemption is only honest while it is true.
+
+        Legacy-only writers skip the mapping checks because their rows never
+        reach the vault. That stops being true the moment one of their sources
+        joins `semanticIngestionSources`, or one of them writes a vault source
+        — and either must fail here rather than slip through the exemption.
+        """
+        self.assertEqual(self.data["legacy_only_violations"], [])
+
     def test_every_emitted_source_resolves(self) -> None:
         """`health` against `healthkit` is why this is not an identity check.
 

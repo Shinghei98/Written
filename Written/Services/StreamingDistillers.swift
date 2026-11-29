@@ -15,6 +15,7 @@ struct StreamingDistiller {
         case "crunchyroll": return "Crunchyroll"
         case "chewy": return "Chewy"
         case "playstation": return "PlayStation"
+        case "amazon": return "Amazon"
         default: return "PetSmart"
         }
     }
@@ -54,6 +55,7 @@ struct StreamingDistiller {
         case "crunchyroll": return Self.crunchyroll
         case "chewy": return Self.chewy
         case "playstation": return Self.playstation
+        case "amazon": return Self.amazon
         default: return Self.petsmart
         }
     }
@@ -151,6 +153,221 @@ struct StreamingDistiller {
         for title in body["tiles"] as? [String] ?? [] { add(["name": title], type: "library_game") }
         guard !records.isEmpty else {
             throw WebHistoryImporter.ImportError.failed("That PlayStation account has no games in its library yet.")
+        }
+        return records
+    }
+
+    // MARK: Amazon (owner, 2026-11-28)
+    //
+    // **Amazon offers no OAuth for orders** — Login with Amazon shares only a
+    // profile and postal code, and Order History Reports were retired — so it
+    // connects like the pet stores: Amazon's own sign-in page, the login kept
+    // on the phone, and the order history read from Amazon's own pages by the
+    // signed-in session, year by year. Only what was bought and when — **never
+    // payment details, addresses, gift recipients, or pharmacy and
+    // prescription items**, filtered in the script and again in `amazonRows`.
+    // Amazon asks for codes and puzzles readily: the visible sign-in lets a
+    // person finish them; the weekly refresh often will not, and gives up
+    // quietly. amazon.com only for now.
+
+    // Mobile sign-in, as Shelf's (owner, 2026-11-28): the phone pages, not a
+    // desktop identity.
+    private static let amazon = WebHistoryImporter.Config(
+        title: "Amazon",
+        startURL: URL(string: "https://www.amazon.com/your-orders/orders")!,
+        // Amazon's sign-in now runs through `/ax/claim` (email, then
+        // password, codes and puzzles) as well as the older `/ap/` pages.
+        // Missing `/ax/` sent the email step back to the order page, which sent
+        // it back to sign-in — the email screen again, round and round.
+        isLoginPage: { url in
+            url.host?.contains("amazon.com") == true
+                && (url.path.hasPrefix("/ap/") || url.path.hasPrefix("/ax/") || url.path.contains("signin"))
+        },
+        isReady: { url in
+            url.host?.contains("amazon.com") == true
+                && (url.path.hasPrefix("/your-orders") || url.path.hasPrefix("/gp/css/order-history")
+                    || url.path.hasPrefix("/gp/your-account/order-history"))
+        },
+        // **Only from the home page**, never "anywhere not recognised": an
+        // Amazon step this list does not know must be left alone, not sent
+        // away mid-sign-in.
+        redirect: { url in
+            guard url.host?.contains("amazon.com") == true,
+                  url.path == "/" || url.path.hasPrefix("/gp/homepage") || url.path.hasPrefix("/ref=") else { return nil }
+            return URL(string: "https://www.amazon.com/your-orders/orders")
+        },
+        script: """
+        const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+        await sleep(1200);
+        const PHARMACY = /pharmacy|prescription|\\brx\\b|amazon pharmacy/i;
+        const DATE = /([A-Z][a-z]+\\.? \\d{1,2}, \\d{4}|\\d{1,2} [A-Z][a-z]+ \\d{4})/;
+        const NOYEAR = /(?:Ordered|Delivered|Arriving|Placed)[^A-Za-z]{0,12}(?:on )?([A-Z][a-z]+\\.? \\d{1,2})\\b/;
+        const ITEM = /\\/(?:dp|gp\\/product|gp\\/aw\\/d)\\/([A-Z0-9]{10})/;
+        const byKey = new Map();
+        const pages = {};
+        const thisYear = new Date().getFullYear();
+        let loads = 0;
+        // **Orders first, by their order-details links.** On Amazon's phone
+        // pages an order is a card linking to its details (`orderID=`), its
+        // items named on their images; product links outside any order
+        // ("Buy it again") are not purchases. A card is the largest ancestor
+        // of an order link that holds no other order's link.
+        const ORDER = /orderI[dD]=([0-9A-Z-]{10,})|\\/order-details\\/([0-9A-Z-]{10,})|\\/od\\/([0-9A-Z-]{10,})/;
+        const pathCounts = {};
+        function orderId(a) {
+          const m = (a.getAttribute('href') || '').match(ORDER);
+          return m ? (m[1] || m[2] || m[3]) : '';
+        }
+        function read(doc, year) {
+          let added = 0, links = 0, orders = 0;
+          if (!doc || !doc.body) return { added, links, orders, title: 'no document' };
+          for (const a of doc.querySelectorAll('a[href]')) {
+            try {
+              const path = new URL(a.getAttribute('href'), location.origin).pathname.split('/').slice(0, 3).join('/');
+              pathCounts[path] = (pathCounts[path] || 0) + 1;
+            } catch (e) {}
+          }
+          const cards = new Map();
+          for (const a of doc.querySelectorAll('a[href]')) {
+            const id = orderId(a);
+            if (!id) continue;
+            let card = a;
+            while (card.parentElement && card.parentElement !== doc.body) {
+              const others = [...card.parentElement.querySelectorAll('a[href]')].some(x => { const o = orderId(x); return o && o !== id; });
+              if (others) break;
+              card = card.parentElement;
+            }
+            cards.set(id, card);
+          }
+          for (const [id, card] of cards) {
+            orders++;
+            const text = (card.textContent || '').replace(/\\s+/g, ' ');
+            let date = (text.match(DATE) || [])[1] || '';
+            if (!date) { const n = text.match(NOYEAR); if (n && year) date = n[1] + ', ' + year; }
+            const names = new Map();
+            for (const el of card.querySelectorAll('a[href], img[alt]')) {
+              let title = '', asin = '';
+              if (el.tagName === 'IMG') title = (el.getAttribute('alt') || '').trim();
+              else {
+                const m = (el.getAttribute('href') || '').match(ITEM);
+                if (!m) continue;
+                links++;
+                asin = m[1];
+                title = (el.textContent || '').replace(/\\s+/g, ' ').trim();
+                if (!title) { const img = el.querySelector('img'); title = img ? (img.getAttribute('alt') || '').trim() : ''; }
+              }
+              if (!title || title.length < 4 || PHARMACY.test(title) || /^(amazon|prime|logo|image)$/i.test(title)) continue;
+              const prev = names.get(title.toLowerCase());
+              if (!prev || (!prev.asin && asin)) names.set(title.toLowerCase(), { title, asin });
+            }
+            for (const { title, asin } of names.values()) {
+              const key = id + '|' + title.toLowerCase();
+              if (byKey.has(key)) continue;
+              byKey.set(key, { title, asin, date, order: id });
+              added++;
+            }
+          }
+          return { added, links, orders, title: (doc.title || '').slice(0, 50) };
+        }
+        // **Rendered, not fetched.** Amazon's phone pages build the order list
+        // in JavaScript, so a fetched page is an empty shell. A hidden,
+        // same-origin frame runs that JavaScript; then the finished page is read.
+        function render(url) {
+          return new Promise(resolve => {
+            const f = document.createElement('iframe');
+            f.style.cssText = 'position:fixed;left:-10000px;top:0;width:1024px;height:6000px;border:0';
+            let done = false;
+            const finish = async () => {
+              if (done) return;
+              done = true;
+              // Done when the product links stop growing, not after a fixed
+              // wait: most pages settle in well under a second.
+              let doc = null, last = -1, steady = 0;
+              for (let i = 0; i < 20 && steady < 2; i++) {
+                await sleep(300);
+                try { doc = f.contentDocument; } catch (e) { doc = null; }
+                const n = doc ? doc.querySelectorAll('a[href*="/dp/"], a[href*="/gp/product/"], a[href*="/gp/aw/d/"]').length : 0;
+                steady = (n === last && (n > 0 || i >= 6)) ? steady + 1 : 0;
+                last = n;
+              }
+              resolve({ doc, frame: f });
+            };
+            f.onload = finish;
+            setTimeout(finish, 20000);
+            f.src = url;
+            document.body.appendChild(f);
+          });
+        }
+        async function scanYear(year) {
+          let yearAdded = 0, note = '';
+          for (let start = 0; start < 1000 && loads < 160; start += 10) {
+            const { doc, frame } = await render(`/your-orders/orders?timeFilter=year-${year}&startIndex=${start}`);
+            loads++;
+            const seen = read(doc, year);
+            frame.remove();
+            yearAdded += seen.added;
+            note = `${seen.orders} orders, ${seen.links} links "${seen.title}"`;
+            if (seen.added === 0) break;
+          }
+          pages[year] = `${yearAdded} items, ${note}`;
+        }
+        // Four years at a time.
+        for (let year = thisYear; year >= thisYear - 15 && loads < 160; year -= 4) {
+          await Promise.all([0, 1, 2, 3].map(k => year - k).filter(y => y >= thisYear - 15).map(scanYear));
+          if (year <= thisYear - 4 && byKey.size === 0) break;
+        }
+        // The diagnosis that found the phone page's "past purchase" tiles
+        // (fetched data sources, structure around the order text) lived here;
+        // it is in git history if the page changes again.
+        const here = read(document, thisYear);
+        pages.visible = `${here.added} items, ${here.orders} orders "${here.title}"`;
+        return JSON.stringify({ kind: 'amazon', orders: [...byKey.values()], pages });
+        """
+    )
+
+    static func amazonRows(_ body: [String: Any], collectedAt: Date) throws -> [DistilledRecord] {
+        let pharmacy = try! NSRegularExpression(pattern: #"pharmacy|prescription|\brx\b"#, options: .caseInsensitive)
+        let parse = DateFormatter()
+        parse.locale = Locale(identifier: "en_US_POSIX")
+        parse.dateFormat = "MMMM d, yyyy"
+        let month = DateFormatter()
+        month.locale = Locale(identifier: "en_US_POSIX")
+        month.dateFormat = "MMM yyyy"
+        let iso = ISO8601DateFormatter()
+        var records: [DistilledRecord] = []
+        for order in body["orders"] as? [[String: Any]] ?? [] {
+            guard let title = order["title"] as? String, !title.isEmpty,
+                  pharmacy.firstMatch(in: title, range: NSRange(title.startIndex..., in: title)) == nil else { continue }
+            let asin = order["asin"] as? String ?? ""
+            let orderID = order["order"] as? String ?? ""
+            let raw = (order["date"] as? String ?? "").replacingOccurrences(of: ".", with: "")
+            let date = parse.date(from: raw) ?? {
+                let short = DateFormatter()
+                short.locale = Locale(identifier: "en_US_POSIX")
+                short.dateFormat = "MMM d, yyyy"
+                return short.date(from: raw)
+            }()
+            var extra = asin.isEmpty ? "" : "asin=\(asin)"
+            if !orderID.isEmpty { extra += (extra.isEmpty ? "" : ";") + "order=\(orderID)" }
+            if let date { extra += (extra.isEmpty ? "" : ";") + "ordered=\(iso.string(from: date))" }
+            records.append(DistilledRecord(
+                source: "amazon", dataType: "purchased_product",
+                itemID: orderID.isEmpty
+                    ? (asin.isEmpty ? "\(title)|\(order["date"] ?? "")" : "\(asin)|\(order["date"] ?? "")")
+                    : "\(orderID)|\(asin.isEmpty ? title : asin)",
+                name: title, creator: "",
+                detail: date.map { "Ordered \(month.string(from: $0))" } ?? "Ordered",
+                extra: extra, collectedAt: collectedAt))
+        }
+        // An empty read still keeps its scan row (internal testing): what each
+        // page showed is the only way to see why nothing was found.
+        // What each year's page showed — counts and page titles only, never a
+        // product — so a short history can be diagnosed from the server.
+        if let pages = body["pages"] as? [String: Any] {
+            records.append(DistilledRecord(
+                source: "amazon", dataType: "order_scan", itemID: "scan", name: "Order history scan",
+                creator: "", detail: "\(records.count) products",
+                extra: ExtraFields.make(pages), collectedAt: collectedAt))
         }
         return records
     }
@@ -307,30 +524,62 @@ struct StreamingDistiller {
         script: """
         const sleep = (ms) => new Promise(r => setTimeout(r, ms));
         await sleep(1500);
-        // The viewing-activity page's own API, every page of it.
+        const tried = [];
+        // 1. The viewing-activity page's own API, every page of it — under the
+        //    page's build id when it carries one, and under Netflix's newer
+        //    fixed path, `mre`.
         const build = window.netflix?.reactContext?.models?.serverDefs?.data?.BUILD_IDENTIFIER;
-        if (build) {
+        for (const id of [build, 'mre'].filter(Boolean)) {
           let all = [];
           for (let pg = 0; pg < 300; pg++) {
-            const r = await fetch(`/api/shakti/${build}/viewingactivity?pg=${pg}&pgSize=100`, { credentials: 'include' });
-            if (!r.ok) break;
-            const j = await r.json();
+            const r = await fetch(`/api/shakti/${id}/viewingactivity?pg=${pg}&pgSize=100`, { credentials: 'include' });
+            if (!r.ok) { tried.push(`api ${id === build ? 'build' : id}: http ${r.status}`); break; }
+            let j;
+            try { j = await r.json(); } catch (e) { tried.push(`api ${id}: not json`); break; }
             const items = j.viewedItems || [];
             all = all.concat(items);
             if (items.length < 100) break;
           }
           if (all.length) return JSON.stringify({ kind: 'json', items: all });
+          if (!tried.some(t => t.startsWith(`api ${id === build ? 'build' : id}`))) tried.push(`api ${id}: empty`);
         }
-        // Otherwise Netflix's own "Download all".
+        if (!build) tried.push('no build id');
+        // 2. Netflix's own "Download all".
         const link = [...document.querySelectorAll('a')].find(a => /csv/i.test(a.href));
         for (const href of [link && link.href, '/viewingactivitycsv'].filter(Boolean)) {
           const r = await fetch(href, { credentials: 'include' });
           if (r.ok) {
             const text = await r.text();
             if (/^\\uFEFF?\\s*"?Title/i.test(text)) return JSON.stringify({ kind: 'csv', text });
-          }
+            tried.push('csv: not a csv');
+          } else tried.push(`csv: http ${r.status}`);
         }
-        return JSON.stringify({ kind: 'none', build: !!build });
+        // 3. The page itself, layout-free: "Show more" until it stops growing,
+        //    then every link to a title, dated by the nearest date before it.
+        for (let i = 0; i < 80; i++) {
+          const more = [...document.querySelectorAll('button, a')].find(b => /^\\s*show more\\s*$/i.test(b.textContent || ''));
+          if (!more) break;
+          more.click();
+          await sleep(700);
+        }
+        const DATE = /(\\d{1,2}[\\/.]\\d{1,2}[\\/.]\\d{2,4})/;
+        const out = [];
+        let date = '';
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+        let node;
+        while ((node = walker.nextNode())) {
+          if (node.nodeType === 3) { const m = (node.textContent || '').match(DATE); if (m) date = m[1]; continue; }
+          if (node.tagName !== 'A') continue;
+          const m = (node.getAttribute('href') || '').match(/\\/title\\/(\\d+)/);
+          const title = (node.textContent || '').replace(/\\s+/g, ' ').trim();
+          if (m && title) out.push({ title, date });
+        }
+        if (out.length) {
+          const text = 'Title,Date\\n' + out.map(o => `"${o.title.replace(/"/g, '""')}","${o.date}"`).join('\\n');
+          return JSON.stringify({ kind: 'csv', text });
+        }
+        tried.push(`page: 0 titles at ${location.pathname}`);
+        return JSON.stringify({ kind: 'error', step: tried.join('; ') });
         """
     )
 
@@ -399,6 +648,8 @@ struct StreamingDistiller {
             return try Self.netflixCSVRows(body["text"] as? String ?? "", collectedAt: collectedAt)
         case "playstation":
             return try Self.playstationRows(body, collectedAt: collectedAt)
+        case "amazon":
+            return try Self.amazonRows(body, collectedAt: collectedAt)
         case "retail":
             return try Self.retailRows(source: service, displayName: displayName, body, collectedAt: collectedAt)
         case "error":
@@ -427,9 +678,14 @@ struct StreamingDistiller {
         var records: [DistilledRecord] = []
         struct Tally { var count = 0, first: Date?, last: Date? }
         var shows: [String: Tally] = [:]
+        // A title watched twice in a day (or on two profiles) is two viewings
+        // with one natural id; number the repeats so both are kept.
+        var occurrences: [String: Int] = [:]
         for v in viewings {
+            let n = (occurrences[v.id] ?? 0) + 1
+            occurrences[v.id] = n
             records.append(DistilledRecord(
-                source: source, dataType: "viewing", itemID: v.id, name: v.title, creator: v.show,
+                source: source, dataType: "viewing", itemID: n == 1 ? v.id : "\(v.id)#\(n)", name: v.title, creator: v.show,
                 detail: v.date.map { day.string(from: $0) } ?? "", extra: v.extra, collectedAt: collectedAt))
             var t = shows[v.show.isEmpty ? v.title : v.show, default: Tally()]
             t.count += 1

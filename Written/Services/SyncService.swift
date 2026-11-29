@@ -127,7 +127,16 @@ actor SyncService {
         // answer. So this returns early only when rows existed and every one was
         // withheld, never when the source simply had none.
         guard !(sendable.isEmpty && !records.isEmpty) else { return nil }
-        let records = sendable
+        // **One batch, one row per key.** `distilled_records`' key is
+        // `(user, source, data_type, item_id, distilled_at)` and a batch shares
+        // its `distilled_at`, so two rows with one id made Postgres refuse the
+        // whole distillation — Netflix's "The Matrix" watched twice in a day
+        // lost every viewing. The last of each key wins; sources that mean
+        // repeats (viewings) make their ids distinct before they get here.
+        var seenKeys = Set<String>()
+        let records = sendable.reversed().filter {
+            seenKeys.insert("\($0.source)|\($0.dataType)|\($0.itemID)").inserted
+        }.reversed() as [DistilledRecord]
         // This used to be a bare `else { return }`, which is the whole of why a
         // lost distillation had nothing to say for itself: the one failure that
         // takes every row with it left no trace at all.

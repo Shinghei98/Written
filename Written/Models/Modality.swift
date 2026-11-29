@@ -205,7 +205,7 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         // (browserkitd rejects the connection without the web-browser
         // entitlement) and the export file is ~five taps. `"safari"` comes
         // back here; its policy entry comes back with it.
-        case .lifestyle: return ["health", "photos"]
+        case .lifestyle: return ["health", "photos", "amazon"]
         // Steam first (owner, 2026-11-28): iOS cannot list installed apps,
         // so "Apple Games" has nothing to read; Steam's Web API has the whole
         // library. Pets has no integration yet: PetSmart / Chewy.
@@ -313,6 +313,7 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         case "playstation": return "PlayStation"
         case "app_store": return "App Store"
         case "photos": return "Apple Photos"
+        case "amazon": return "Amazon"
         case "safari": return "Safari"
         case "netflix": return "Netflix"
         case "crunchyroll": return "Crunchyroll"
@@ -339,6 +340,7 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         case "playstation": return "playstation.logo"
         case "app_store": return "app.badge"
         case "photos": return "photo.on.rectangle"
+        case "amazon": return "cart"
         case "safari": return "safari"
         case "netflix": return "tv.fill"
         case "crunchyroll": return "play.tv.fill"

@@ -28,6 +28,20 @@ on:
       - 'tools/output_budget_report.py'
       - 'tools/ci/**'
       - '.github/workflows/semantic.yml'
+      # **The files these tests read**, not only the semantic tree. The suite
+      # checks the distillers, the reviewed seams and the source lists, so a
+      # Swift-only push used to skip CI and pile up breakage that surfaced on
+      # the next push that happened to touch a migration (2026-11-27, -28).
+      - 'tools/ios_envelope_contract.py'
+      - 'Written/Services/*Distiller*.swift'
+      - 'Written/Services/SyncService.swift'
+      - 'Written/ViewModels/DistillViewModel.swift'
+      - 'Written/Models/SemanticSource.swift'
+      - 'Written/Models/SourcePayload+Legacy.swift'
+      - 'Written/Models/DistilledRecord.swift'
+      - 'Written/Services/Ontology.swift'
+      - 'Written/AppConfig.swift'
+      - 'aws/ingestion/lib.mjs'
   pull_request:
     paths:
       - 'semantic/**'
@@ -40,6 +54,20 @@ on:
       - 'tools/output_budget_report.py'
       - 'tools/ci/**'
       - '.github/workflows/semantic.yml'
+      # **The files these tests read**, not only the semantic tree. The suite
+      # checks the distillers, the reviewed seams and the source lists, so a
+      # Swift-only push used to skip CI and pile up breakage that surfaced on
+      # the next push that happened to touch a migration (2026-11-27, -28).
+      - 'tools/ios_envelope_contract.py'
+      - 'Written/Services/*Distiller*.swift'
+      - 'Written/Services/SyncService.swift'
+      - 'Written/ViewModels/DistillViewModel.swift'
+      - 'Written/Models/SemanticSource.swift'
+      - 'Written/Models/SourcePayload+Legacy.swift'
+      - 'Written/Models/DistilledRecord.swift'
+      - 'Written/Services/Ontology.swift'
+      - 'Written/AppConfig.swift'
+      - 'aws/ingestion/lib.mjs'
   workflow_dispatch:
 
 jobs:
@@ -120,21 +148,42 @@ jobs:
       # shares its address with everybody else on that host — so the same commit
       # passes or fails depending on who else is building. Three attempts with a
       # widening gap; a genuine bad tag still fails, just three times slower.
+      # **Cached, with a second registry.** Anonymous pulls from
+      # public.ecr.aws are capped; on 2026-11-27 the pull failed three times
+      # with "Data limit exceeded" and took the job down with nothing wrong in
+      # the code. The image is saved once per version and loaded after that.
+      - name: Restore the cached Postgres image
+        id: pg-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/supabase-postgres.tar
+          key: supabase-postgres-17.6.1.156
+      - name: Load the cached Postgres image
+        if: steps.pg-cache.outputs.cache-hit == 'true'
+        run: docker load -i /tmp/supabase-postgres.tar
       - name: Pull the Supabase Postgres image
+        if: steps.pg-cache.outputs.cache-hit != 'true'
         run: |
           for attempt in 1 2 3; do
-            if docker pull public.ecr.aws/supabase/postgres:17.6.1.156; then
-              exit 0
-            fi
-            echo "pull attempt $attempt failed; waiting $((attempt * 20))s"
+            for image in public.ecr.aws/supabase/postgres:17.6.1.156 docker.io/supabase/postgres:17.6.1.156; do
+              if docker pull "$image"; then
+                docker tag "$image" public.ecr.aws/supabase/postgres:17.6.1.156
+                docker save public.ecr.aws/supabase/postgres:17.6.1.156 -o /tmp/supabase-postgres.tar
+                exit 0
+              fi
+            done
+            echo "pull attempt $attempt failed on both registries; waiting $((attempt * 20))s"
             sleep $((attempt * 20))
           done
-          echo "::error::could not pull the Postgres image after three attempts"
+          echo "::error::could not pull the Postgres image from either registry after three attempts"
           exit 1
-
-      # Replays 0001 -> 0049 from empty three times and runs all eight adapted
-      # contracts at the migration each one gates, plus the two fixture upgrade
-      # lanes and the private-schema grant check. Identical to what runs
-      # locally: the logic is in the script, not in this file.
+      # Saved now, not at the end: a cache only saves on a successful job, and
+      # a failing contract would otherwise re-download the image every run.
+      - name: Save the Postgres image to the cache
+        if: steps.pg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /tmp/supabase-postgres.tar
+          key: supabase-postgres-17.6.1.156
       - name: Replay the chain and run the contracts
         run: ./tools/replay_contracts.sh

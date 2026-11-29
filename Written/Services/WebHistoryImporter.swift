@@ -46,6 +46,9 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
         var presentsUI = true
         /// Shown above the page, saying what happens to what is typed there.
         var notice: String?
+        /// The browser the page should believe it is talking to, when the
+        /// phone layout cannot be read (Amazon: desktop pages are stable).
+        var userAgent: String?
     }
 
     /// What the read returned, and the login the person typed on the page, if
@@ -74,6 +77,8 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
     private var running = false
     private var finished = false
     private var fills = 0
+    /// True once the sheet has closed and the read carries on out of sight.
+    private var readingHidden = false
     private var typedEmail = ""
     private var typedPassword = ""
 
@@ -135,6 +140,7 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
         let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 800), configuration: configuration)
         webView.navigationDelegate = self
         webView.allowsBackForwardNavigationGestures = true
+        if let userAgent = config.userAgent { webView.customUserAgent = userAgent }
         self.webView = webView
 
         if config.presentsUI {
@@ -176,6 +182,7 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
         guard !finished, !running, let url = webView.url else { return }
         if config.isReady(url) {
             running = true
+            handOffToBackground(webView)
             Task { await read(in: webView) }
         } else if config.isLoginPage(url) {
             // **A sign-in page is where the flow waits** — for the stored login
@@ -219,6 +226,30 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
         }
     }
 
+    /// **Signed in is the end of the person's part.** The sheet closes as soon
+    /// as the ready page loads, and the read carries on in the same web view —
+    /// moved, alive, into the window off screen — while the watering plays.
+    /// Before this the sheet sat open for the whole read; a long Amazon history
+    /// kept it up for minutes, and dragging it away cancelled the connection.
+    private func handOffToBackground(_ webView: WKWebView) {
+        guard config.presentsUI, let host, host.presentingViewController != nil,
+              let window = UIApplication.shared.connectedScenes
+                .compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first else { return }
+        let size = webView.bounds.size
+        (host as? UINavigationController)?.viewControllers.first?.view = UIView()
+        webView.removeFromSuperview()
+        webView.frame = CGRect(origin: CGPoint(x: -10_000, y: 0), size: size == .zero ? CGSize(width: 390, height: 800) : size)
+        webView.isUserInteractionEnabled = false
+        window.addSubview(webView)
+        readingHidden = true
+        host.dismiss(animated: true)
+        self.host = nil
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 600_000_000_000)
+            self?.finish(.failure(ImportError.failed("Reading your history took too long. Please try again.")))
+        }
+    }
+
     private func finish(_ result: Result<String, Error>) {
         guard !finished else { return }
         finished = true
@@ -226,7 +257,7 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
         self.continuation = nil
         webView?.navigationDelegate = nil
         webView?.configuration.userContentController.removeAllScriptMessageHandlers()
-        if !config.presentsUI { webView?.removeFromSuperview() }
+        if !config.presentsUI || readingHidden { webView?.removeFromSuperview() }
         let resume: () -> Void = { continuation?.resume(with: result) }
         if let host, host.presentingViewController != nil {
             host.dismiss(animated: true, completion: resume)
@@ -270,6 +301,8 @@ private final class LoginMessageProxy: NSObject, WKScriptMessageHandler {
 extension WebHistoryImporter: UIAdaptivePresentationControllerDelegate {
     /// Swiping the sheet away is a cancel, not a hang.
     func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        // Once signed in the read no longer needs the sheet.
+        guard !readingHidden else { return }
         finish(.failure(ImportError.cancelled))
     }
 }

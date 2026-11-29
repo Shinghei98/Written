@@ -444,6 +444,17 @@ and this file holds no statuses.
   - **Marks are the stores' own app icons**, supplied by the owner — as for
     Steam, Netflix and Crunchyroll, every source wears its authentic logo.
 
+- **Amazon** (`StreamingDistiller`, same kept-login flow as Netflix) —
+  Lifestyle (owner, 2026-11-28). **No OAuth reaches orders** (Login with
+  Amazon is profile-only; Order History Reports were retired), and Shelf's
+  connections use the same in-app sign-in. Order history read year by year
+  from `/your-orders/orders?timeFilter=year-YYYY`: title, ASIN, date.
+  **Never payment details, addresses or gift recipients, never pharmacy or
+  prescription items** — filtered in the page script and again in
+  `amazonRows`. Amazon challenges sign-ins readily; the visible sheet lets a
+  person finish, the weekly refresh may not. amazon.com only. Its mark is
+  Amazon's own app icon, supplied by the owner.
+
 - **Apple Photos** (`PhotosDistiller`) — Lifestyle's second source (owner,
   2026-11-28), one system sheet like Health. Each photo is described by its
   **nature** (captured by the camera, saved from elsewhere, or a screenshot),
@@ -1606,6 +1617,27 @@ were wrong. Ask `ls supabase/migrations | tail -1`.
   so an update would rewrite the question after the answer.
 - **Read `pg_trigger` for the tables being written and follow what each trigger
   calls. That is the first move, not the sixth.**
+
+### CI reads the app, so the app must keep it green
+
+**`./tools/ci/check_before_push.sh` before pushing a change to a distiller,
+`DistillViewModel`, `SyncService`, `SemanticSource` or `AppConfig`** — seconds,
+system Python. It runs the two checks that failed CI repeatedly in November:
+
+- **A new source starts legacy-only, and the envelope contract must be told.**
+  Add its writer to `LEGACY_ONLY_WRITERS` and its source to
+  `LEGACY_ONLY_SOURCES` in `tools/ios_envelope_contract.py`. The exemption is
+  guarded — `legacy_only_violations` fails if a listed source enters
+  `semanticIngestionSources` — so promoting a source to the vault means
+  removing it there and mapping it properly.
+- **A reviewed seam that moves records its new digest with a reason** in
+  `semantic/integration/written_repository_baseline.json`
+  (`accepted_drift_sha256`): what moved, and whether the semantic side must
+  follow. The script prints the digest; the reason is the point.
+
+The workflow triggers on these Swift files too; it used to trigger only on the
+semantic tree, so Swift breakage surfaced on whichever later push touched a
+migration.
 
 ### Migrations must replay
 

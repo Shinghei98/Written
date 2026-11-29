@@ -2048,6 +2048,8 @@ struct AppMark: View {
         case "app_store": appStore
         case "photos": photos
         case "safari": brandSymbol("safari.fill", tint: Color(red: 0.0, green: 0.48, blue: 1.0))
+        // Amazon's own app icon, supplied by the owner (2026-11-28).
+        case "amazon": appIcon("AmazonLogo")
         case "netflix": netflix
         case "crunchyroll": crunchyroll
         case "chewy": chewy

@@ -58,6 +58,35 @@ PAYLOADS_BY_WRITER = {
     "DistillViewModel": ("ProfilePayload",),
 }
 
+# **Writers whose rows never reach the vault, and the sources they write.**
+#
+# The dual-write runs only for `AppConfig.semanticIngestionSources`
+# (`DistillViewModel.dualWriteToVault`), and the project's rule is that a new source
+# starts on the legacy `distilled_records` path "until somebody decides it
+# belongs" in the vault. This contract asks what a row *means in the vault*;
+# for a writer that never sends one, demanding a payload map made every new
+# source fail CI — seven distillers in a row — while protecting nothing.
+#
+# The exemption cannot hide a vault-bound row, because `legacy_only_violations`
+# fails if any of these sources is in `semanticIngestionSources`, or if one of
+# these writers writes a source outside this set. Promoting a source to the
+# vault therefore means removing it here, which brings back every check above
+# at the moment it starts to matter.
+LEGACY_ONLY_WRITERS = {
+    "PhotosDistiller",
+    "SteamDistiller",
+    "TwitchDistiller",
+    "XboxDistiller",
+    "StreamingDistillers",
+    "AppStoreDistiller",
+    "SafariHistoryDistiller",
+}
+LEGACY_ONLY_SOURCES = {
+    "photos", "steam", "twitch", "xbox", "netflix", "crunchyroll", "chewy",
+    "petsmart", "playstation", "amazon", "app_store", "safari",
+}
+APP_CONFIG_SWIFT = "Written/AppConfig.swift"
+
 
 # --------------------------------------------------------------------------
 # Text handling
@@ -207,9 +236,7 @@ def distiller_data_types(repo: pathlib.Path) -> dict[str, set[str]]:
     map it.
     """
     found: dict[str, set[str]] = {}
-    paths = sorted(repo.glob(DISTILLER_GLOB))
-    paths += [repo / name for name in EXTRA_RECORD_SOURCES]
-    for path in paths:
+    for path in _vault_paths(repo):
         text = strip_debug_blocks(strip_comments(path.read_text(encoding="utf-8")))
         types = set(re.findall(r'dataType:\s*"([a-z0-9_]+)"', text))
         if types:
@@ -244,9 +271,7 @@ def semantic_data_types(text: str) -> dict[str, str]:
 def distiller_source_codes(repo: pathlib.Path) -> set[str]:
     """Every `source:` string literal the shipping app writes."""
     codes: set[str] = set()
-    paths = sorted(repo.glob(DISTILLER_GLOB))
-    paths += [repo / name for name in EXTRA_RECORD_SOURCES]
-    for path in paths:
+    for path in _vault_paths(repo):
         text = strip_debug_blocks(strip_comments(path.read_text(encoding="utf-8")))
         codes |= set(re.findall(r'source:\s*"([a-z0-9_]+)"', text))
     return codes
@@ -277,10 +302,41 @@ def ingestion_source_codes(repo: pathlib.Path) -> set[str]:
     return set(re.findall(r'"([a-z0-9_]+)"', match.group(1)))
 
 
+def _vault_paths(repo: pathlib.Path) -> list[pathlib.Path]:
+    """Every writer whose rows can reach the vault — the legacy-only ones out."""
+    paths = [p for p in sorted(repo.glob(DISTILLER_GLOB)) if p.stem not in LEGACY_ONLY_WRITERS]
+    return paths + [repo / name for name in EXTRA_RECORD_SOURCES]
+
+
 def _writer_paths(repo: pathlib.Path) -> dict[str, pathlib.Path]:
-    paths = sorted(repo.glob(DISTILLER_GLOB))
-    paths += [repo / name for name in EXTRA_RECORD_SOURCES]
-    return {path.stem: path for path in paths}
+    return {path.stem: path for path in _vault_paths(repo)}
+
+
+def ingestion_enabled_sources(repo: pathlib.Path) -> set[str]:
+    """`AppConfig.semanticIngestionSources`, comments stripped."""
+    text = strip_comments((repo / APP_CONFIG_SWIFT).read_text(encoding="utf-8"))
+    match = re.search(r"static let semanticIngestionSources: Set<String> = \[(.*?)\]", text, re.S)
+    if match is None:
+        raise ValueError("semanticIngestionSources not found — the parser is broken")
+    return set(re.findall(r'"([a-z0-9_]+)"', match.group(1)))
+
+
+def legacy_only_violations(repo: pathlib.Path) -> list[str]:
+    """Why the legacy-only exemption would be hiding a vault-bound row, if it were."""
+    problems = []
+    enabled = ingestion_enabled_sources(repo)
+    for source in sorted(LEGACY_ONLY_SOURCES & enabled):
+        problems.append(f"{source} is in semanticIngestionSources but listed as legacy-only")
+    for path in sorted(repo.glob(DISTILLER_GLOB)):
+        if path.stem not in LEGACY_ONLY_WRITERS:
+            continue
+        text = strip_debug_blocks(strip_comments(path.read_text(encoding="utf-8")))
+        for source in sorted(set(re.findall(r'source:\s*"([a-z0-9_]+)"', text)) - LEGACY_ONLY_SOURCES):
+            problems.append(f"{path.stem} writes source {source}, which is not legacy-only")
+    for name in sorted(LEGACY_ONLY_WRITERS):
+        if not (repo / "Written/Services" / f"{name}.swift").exists():
+            problems.append(f"{name} is listed as legacy-only but no such writer exists")
+    return problems
 
 
 def written_extra_keys(repo: pathlib.Path) -> dict[str, set[str]]:
@@ -369,6 +425,7 @@ def load(repo: pathlib.Path) -> dict:
         },
         "distiller_source_codes": sorted(distiller_source_codes(repo)),
         "unprojected_extra_keys": unprojected_extra_keys(repo),
+        "legacy_only_violations": legacy_only_violations(repo),
     }
 
 
