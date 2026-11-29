@@ -448,11 +448,15 @@ and this file holds no statuses.
   2026-11-28), one system sheet like Health. Each photo is described by its
   **nature** (captured by the camera, saved from elsewhere, or a screenshot),
   its **location** and its **content**.
-  - **The privacy policy permits a photo to be sent to our own servers for
-    in-house computer vision, and binds what happens there**: deleted the
-    moment analysis finishes — never stored, backed up, archived or kept in
-    any copy — never sent to a third party, never shown to anyone, and kept
-    only as results. **Never to RIS**: the testing lane bypasses the privacy
+  - **Analysis runs on the phone; only results reach the account.** **The
+    one exception is internal testers (owner, 2026-11-28, "option B")**:
+    `LibraryPhotoUploader` keeps a 1024 px copy of a collaborator's most
+    recent photos in the private `library-photos` bucket (`0488`) for the
+    team, gated twice — `api.am_collaborator()` before uploading and the
+    storage policy on every write — so **a non-collaborator's photograph can
+    never land there**. No location in its manifest, no recognition. **No
+    deletion path yet** (owner: "ignore the delete part for now"); that is
+    owed before the gate could ever be widened — `docs/NEXT-STEPS.md`. **Never to RIS**: the testing lane bypasses the privacy
     rules, and a real person's photographs are not testing data. Locations
     are kept as general areas, never coordinates. **No facial recognition and
     no face templates** — the policy says so in words, and biometric laws
@@ -725,6 +729,14 @@ YouTube-derived channels to another stays prohibited whatever is accepted.
 YouTube contribution must be **separable and reversible** and **must not become
 load-bearing**. **The day the ontology layer is enabled for YouTube,
 `web/en-us/privacy/` moves in the same commit.**
+
+**The internal-testing pool export includes YouTube, by the owner's direction
+(2026-11-28)** — "for internal testing and under full consent" — after being
+told III.E.3.b is Google's term and consent does not move it.
+`tools/export_pool.py --include-youtube` only, opt-in per run; the file is
+named `*youtube*` and the tool deletes such files after 30 days, because the
+retention sweep cannot reach a copy outside Postgres. Google Calendar is not
+included, and nothing here licenses showing YouTube material to *users*.
 
 **Two things ruled out.** Takeout — legally fine, but a ZIP emailed days later
 breaks the one-button rule. And there is **no general prohibition on merging

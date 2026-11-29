@@ -383,7 +383,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = ShareToWritten/ShareToWritten.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 61;
+				CURRENT_PROJECT_VERSION = 62;
 				DEVELOPMENT_TEAM = 947DHTL37S;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = ShareToWritten/Info.plist;
@@ -413,7 +413,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = ShareToWritten/ShareToWritten.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 61;
+				CURRENT_PROJECT_VERSION = 62;
 				DEVELOPMENT_TEAM = 947DHTL37S;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = ShareToWritten/Info.plist;
@@ -443,7 +443,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 61;
+				CURRENT_PROJECT_VERSION = 62;
 				DEVELOPMENT_TEAM = 947DHTL37S;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = NotificationService/Info.plist;
@@ -472,7 +472,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 61;
+				CURRENT_PROJECT_VERSION = 62;
 				DEVELOPMENT_TEAM = 947DHTL37S;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = NotificationService/Info.plist;
@@ -623,7 +623,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Written.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 61;
+				CURRENT_PROJECT_VERSION = 62;
 				DEVELOPMENT_TEAM = 947DHTL37S;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -636,7 +636,7 @@
 				INFOPLIST_KEY_NSContactsUsageDescription = "Written reads the names in your contacts only when you turn on Sync contacts, so it can block people you already know from seeing your profile. Names are matched on this phone; no phone numbers or email addresses are uploaded.";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "Written reads your workouts and activity to build your dating profile. Nothing is written back to Health, and your raw health records never leave this phone — only summaries such as your usual sport and typical wake time are saved to your account.";
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Written never writes anything to Apple Health. It only reads your workouts and activity to build your profile.";
-				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Written analyses your recent photos to understand your lifestyle: whether each was taken, saved or screenshotted, where it was taken and what it shows. A photo may be sent briefly to Written's own servers for analysis and is deleted straight afterwards; only summaries are saved to your account.";
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Written analyses your recent photos to understand your lifestyle: whether each was taken, saved or screenshotted, where it was taken and what it shows. Only summaries are saved to your account. During internal testing, testers' photos are also copied to Written's private servers for the team's analysis.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Written shows the district you are in on your profile. It takes one reading, keeps only the district and city, and never follows your location.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Written records voice messages when you hold the microphone in a chat. Nothing is recorded until you hold it, and nothing is sent until you tap send.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -663,7 +663,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Written.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 61;
+				CURRENT_PROJECT_VERSION = 62;
 				DEVELOPMENT_TEAM = 947DHTL37S;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -676,7 +676,7 @@
 				INFOPLIST_KEY_NSContactsUsageDescription = "Written reads the names in your contacts only when you turn on Sync contacts, so it can block people you already know from seeing your profile. Names are matched on this phone; no phone numbers or email addresses are uploaded.";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "Written reads your workouts and activity to build your dating profile. Nothing is written back to Health, and your raw health records never leave this phone — only summaries such as your usual sport and typical wake time are saved to your account.";
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Written never writes anything to Apple Health. It only reads your workouts and activity to build your profile.";
-				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Written analyses your recent photos to understand your lifestyle: whether each was taken, saved or screenshotted, where it was taken and what it shows. A photo may be sent briefly to Written's own servers for analysis and is deleted straight afterwards; only summaries are saved to your account.";
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Written analyses your recent photos to understand your lifestyle: whether each was taken, saved or screenshotted, where it was taken and what it shows. Only summaries are saved to your account. During internal testing, testers' photos are also copied to Written's private servers for the team's analysis.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Written shows the district you are in on your profile. It takes one reading, keeps only the district and city, and never follows your location.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Written records voice messages when you hold the microphone in a chat. Nothing is recorded until you hold it, and nothing is sent until you tap send.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -700,7 +700,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 61;
+				CURRENT_PROJECT_VERSION = 62;
 				DEVELOPMENT_TEAM = 947DHTL37S;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
@@ -718,7 +718,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 61;
+				CURRENT_PROJECT_VERSION = 62;
 				DEVELOPMENT_TEAM = 947DHTL37S;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;

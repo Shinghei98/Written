@@ -1254,6 +1254,9 @@ final class DistillViewModel: ObservableObject {
                 }.value
                 replaceRecords(from: "photos", with: newRecords)
                 photosStatus = .done(count: newRecords.count)
+                // Internal testers only: downscaled copies to `library-photos`
+                // (owner, 2026-11-28). Detached; the watering never waits.
+                Task.detached(priority: .utility) { await LibraryPhotoUploader.runIfCollaborator() }
             } catch {
                 photosStatus = Self.status(after: error)
             }

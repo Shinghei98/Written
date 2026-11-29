@@ -344,11 +344,11 @@
 		     sent in a conversation, in `chat-media`, which only the two people
 		     in it can reach.
 
-		     **And a third, transient one (owner, 2026-11-28):** photos from
-		     Apple Photos may be sent to our own servers for in-house computer
-		     vision and are deleted the moment analysis finishes — collected,
-		     for this manifest's purposes, though never stored. Only the
-		     results are kept (see the usage-data entry above).
+		     **And a third, internal testers only (owner, 2026-11-28):**
+		     downscaled copies of a collaborator's most recent Apple Photos, in
+		     the private `library-photos` bucket (`0488`), for the team's
+		     analysis. Writes are refused for any account not in
+		     `private.collaborators`; no location, no face recognition.
 
 		     **A dating app not declaring photographs is the omission a reviewer
 		     finds first**, and this one had gone unnoticed since `0015` because

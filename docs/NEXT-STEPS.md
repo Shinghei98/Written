@@ -601,3 +601,14 @@ Domain property, a scope justification and a demo video), and — for the ontolo
 stage — Google's **Content Categorization and Tagging** amendment, applied for on
 the same form. **Do not apply while running the unlicensed version of the thing
 being applied for.**
+
+## Library photo copies have no deletion path (2026-11-28)
+
+`library-photos` (`0488`) holds internal testers' downscaled Apple Photos for
+team analysis. Disconnect, Disconnect all and account deletion do not remove
+them — the owner deferred it ("ignore the delete part for now, this is for
+internal testing"). **Owed before the collaborator gate is ever widened**:
+list-and-delete the account's folder in `disconnectAll`/Photos disconnect,
+add `library-photos` to `delete-account`'s bucket sweep, and clear
+`library-photos-uploaded` locally. Until then, deleting a tester's copies is a
+service-role job.
