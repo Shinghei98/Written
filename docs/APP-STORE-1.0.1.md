@@ -5,7 +5,10 @@ between 1.0.1 and the public App Store. The App Privacy answers are in
 `docs/APP-STORE-1.0.1-PRIVACY.md`; the listing copy carried over from 1.0 is in
 `docs/APP-STORE-1.0.md`.
 
-## 1. Decisions the owner must make first
+## 1. Decisions (owner, 2026-11-29)
+
+**1a: purge left off.** **1b: submit as is** — all 22 connections, the 5.2.2
+risk accepted.
 
 ### 1a. Spotify's purge (CLAUDE.md: "both edits must be reversed")
 
@@ -58,13 +61,20 @@ Netflix, Crunchyroll, Disney+, Hulu, Prime Video, HBO Max · Amazon · PlayStati
 
 ### What's New (4000)
 
-> Your garden grows in more directions. Connect Steam, Xbox and Twitch to bring
-> your games into your profile, and Apple Photos to show the life you actually
-> live — the places, pets and pastimes in your pictures, analysed on your phone.
-> Memories now lists every app you've connected, and the garden keeps up however
+> Your garden grows in more directions.
+>
+> • Games: connect Steam, Xbox, PlayStation and Twitch.
+> • Media: Netflix, Crunchyroll, Disney+, Hulu, Prime Video and HBO Max join
+>   YouTube and Podcasts — including your ratings and watchlists.
+> • Lifestyle: Apple Photos shows the life you actually live — the places,
+>   pets and pastimes in your pictures, analysed on your phone — and Amazon
+>   adds what you shop for.
+> • Pets: Chewy, PetSmart and Petco bring your pets into your profile.
+>
+> Signing in to a service happens on that service's own page, and any login
+> Written keeps for weekly refreshes stays encrypted on your phone.
+> Memories lists every app you've connected, and the garden keeps up however
 > many you add.
-
-(Extend with the media, shopping and pet sources if 1b keeps them.)
 
 ### Review Notes
 
@@ -72,6 +82,10 @@ Netflix, Crunchyroll, Disney+, Hulu, Prime Video, HBO Max · Amazon · PlayStati
 > account" — Sign in with Apple and Google sign in to existing accounts only.
 > Connections are optional and each is one tap on the provider's own sheet.
 > Apple Photos is analysed on the device; only summaries are stored.
+> Streaming, shopping and PlayStation connections sign in on the service's own
+> web page inside the app; the login is stored only in the device Keychain
+> (this-device-only) for a weekly refresh, is never sent to our servers, and is
+> deleted on disconnect or sign-out.
 
 ## 4. After approval
 
