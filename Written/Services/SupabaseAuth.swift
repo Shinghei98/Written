@@ -159,7 +159,9 @@ final class SupabaseAuth: NSObject, ObservableObject {
             case .server(let message): return message
             case .unreachable: return "Couldn't reach the server."
             case .noLinkedAccount(let provider):
-                return "No existing accounts found tied to this \(provider). Please try again, or create account first."
+                // Read as an instruction, not a failure (App Review 2.1(a),
+                // 2026-12-01: a reviewer took the old wording for a crash).
+                return "There's no Written account for this \(provider) yet. Tap Create account and sign up with your phone number — after that, you can sign in this way too."
             }
         }
     }

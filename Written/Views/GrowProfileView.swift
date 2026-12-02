@@ -2751,7 +2751,13 @@ struct SourcePickerSheet: View {
     /// system sheet keeps Allow disabled until a category is switched on and a
     /// tester read that as a frozen app. Kept as a function so a line can come
     /// back for one source without re-plumbing the row or the sheet's height.
-    static func note(forSource source: String) -> String? { nil }
+    ///
+    /// **Except Apple Health, which App Review requires** (Guideline 2.5.1,
+    /// 2026-12-01): an app using HealthKit must say so in its interface, and
+    /// with the line gone the row read only "Apple Health". Do not remove it.
+    static func note(forSource source: String) -> String? {
+        source == "health" ? "Uses HealthKit to read your workouts and activity" : nil
+    }
 
     /// The height the sheet asks for: the header, plus a row each.
     ///

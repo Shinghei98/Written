@@ -740,9 +740,11 @@ refusal. Five rules:
 
 **Its Allow button is disabled until a category is switched on**, which reads as
 a frozen app — hence `SourcePickerSheet.privacyNotice` under the rows. **The
-Health row's own second line was removed by the owner (2026-11-28) with every
-other per-source note**; if the frozen-Allow report returns, that line is the
-first thing to restore (`SourcePickerSheet.note(forSource:)`). **It only happens to people who
+Health row's second line is required by App Review** (Guideline 2.5.1,
+2026-12-01: 1.0.1 was flagged for not identifying HealthKit in the interface
+after the owner removed every per-source note on 2026-11-28). It names
+HealthKit in words (`SourcePickerSheet.note(forSource:)`); every other
+source keeps no note. **It only happens to people who
 have never been asked, so testing Health on your own phone proves nothing**
 (`xcrun simctl erase`, or Reset Location & Privacy).
 
@@ -978,8 +980,10 @@ Distiller (per source)  →  [DistilledRecord]  →  CSVExporter  →  CSVDocume
 `public.users` row has no phone and deletes the orphan Supabase just made — the
 `id_token` grant signs up and signs in with one call, so "there is no account for
 this identity" is only knowable *after* one has been made. **`AuthError.noLinkedAccount`
-is correct behaviour, not a bug**, and **a reviewer cannot create an account by
-any route they control**.
+is correct behaviour, not a bug** — and **the app answers it by opening phone
+sign-up**, the screen "Create account" opens, never with an alert (owner,
+2026-12-02, after App Review 2.1(a) stopped at the alert and called the app
+inaccessible). A phone number remains the only way to create an account.
 
 **A button that does nothing is worse than an absent one** — and "the account
 doesn't exist" is a hypothesis worth eliminating before any machinery downstream

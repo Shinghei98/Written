@@ -540,6 +540,10 @@ struct RootView: View {
                             } catch OAuthPKCEService.OAuthError.cancelled {
                                 // Closing the browser sheet is not a failure,
                                 // the same way backing out of Apple's is not.
+                            } catch SupabaseAuth.AuthError.noLinkedAccount {
+                                // No account yet: straight to phone sign-up,
+                                // as for Apple below.
+                                isEnteringPhone = true
                             } catch {
                                 signInError = error.localizedDescription
                             }
@@ -563,6 +567,14 @@ struct RootView: View {
                                 route = Self.route(for: SupabaseAuth.shared.onboardingStep)
                             } catch SupabaseAuth.AuthError.cancelled {
                                 // Backing out of Apple's sheet is not a failure.
+                            } catch SupabaseAuth.AuthError.noLinkedAccount {
+                                // **No account for this Apple ID: go straight
+                                // to phone sign-up, the same screen "Create
+                                // account" opens** (owner, 2026-12-02, after App
+                                // Review 2.1(a) stopped at the old alert). A
+                                // phone number is still the only way to create
+                                // an account; this only removes the dead end.
+                                isEnteringPhone = true
                             } catch {
                                 signInError = error.localizedDescription
                             }
