@@ -11,25 +11,7 @@ import MusicKit
 /// through MusicKit, which manages the developer and user tokens itself.
 struct AppleMusicDistiller {
 
-    /// One endpoint that was asked and did not answer.
-    ///
-    /// **The point is that a failure and an empty library used to be the same
-    /// value.** Every call here is best-effort — a library read that fails must
-    /// not take recommendations down with it — and the way that was written,
-    /// `(try? await task) ?? []`, threw the error away at the moment it
-    /// happened. So a run that lost five of nine data types looked exactly like
-    /// somebody who owns no music, and said so to nobody.
-    struct Shortfall: Equatable, Sendable {
-        /// The path, shortened to what a person would recognise.
-        let endpoint: String
-        /// Domain and code, in the shape `HealthKitDistiller.Trail` uses: enough
-        /// to tell a timeout from a refusal on a card somebody photographs.
-        let reason: String
-        /// What was lost. More than one where a later pass depends on this call
-        /// — the ratings pass works from the library song ids, and playlist
-        /// items from the playlists, so those two failures cost two types each.
-        let dataTypes: [String]
-    }
+    typealias Shortfall = RawArchive.Shortfall
 
     /// What a distillation produced, and what it could not.
     struct Report {
@@ -77,7 +59,7 @@ struct AppleMusicDistiller {
     func distill() async throws -> Report {
         let status = await MusicAuthorization.request()
         guard status == .authorized else { throw MusicError.notAuthorized }
-        let archive = await RawArchive.shared.beginAppleMusicRun()
+        let archive = await RawArchive.shared.beginRun(source: .appleMusic)
 
         var records: [DistilledRecord] = []
 
@@ -196,7 +178,7 @@ struct AppleMusicDistiller {
                                       dataTypes: ["raw archive"]))
         }
         if let archive {
-            let staged = await RawArchive.shared.finishAppleMusicRun(
+            let staged = await RawArchive.shared.finishRun(
                 archive, shortfalls: failures, subscriptionState: subscription.rawValue
             )
             if !staged {
@@ -270,7 +252,7 @@ struct AppleMusicDistiller {
 
     /// The tracks inside each playlist, several at a time.
     private func playlistTracks(
-        in playlists: [[String: Any]], archive: RawArchive.AppleMusicRun?, shortfalls: Shortfalls
+        in playlists: [[String: Any]], archive: RawArchive.CaptureRun?, shortfalls: Shortfalls
     ) async -> [DistilledRecord] {
         let wanted = playlists.compactMap { playlist -> PlaylistRef? in
             guard let id = playlist["id"] as? String else { return nil }
@@ -301,7 +283,7 @@ struct AppleMusicDistiller {
     /// batches come back nearly empty — which is exactly why running them one
     /// after another was such poor value for the time it cost.
     private func ratings(
-        forSongIDs ids: [String], archive: RawArchive.AppleMusicRun?, shortfalls: Shortfalls
+        forSongIDs ids: [String], archive: RawArchive.CaptureRun?, shortfalls: Shortfalls
     ) async -> [DistilledRecord] {
         return await inParallel(over: ids.chunked(into: 100)) { batch in
             let rated: [[String: Any]]
@@ -369,12 +351,12 @@ struct AppleMusicDistiller {
     /// Fetches a paginated Apple Music API endpoint, following `next` links.
     /// Resources are returned as raw dictionaries because each endpoint mixes
     /// resource types (songs, albums, playlists, stations...).
-    private func fetchAllPages(path: String, archive: RawArchive.AppleMusicRun?) async throws -> [[String: Any]] {
+    private func fetchAllPages(path: String, archive: RawArchive.CaptureRun?) async throws -> [[String: Any]] {
         try await AppleMusicPages.read(path: path) { urlRequest in
             try await MusicDataRequest(urlRequest: urlRequest).response().data
         } capture: { urlRequest, data in
             if let archive {
-                await RawArchive.shared.captureAppleMusicPage(archive, request: urlRequest, data: data)
+                await RawArchive.shared.capturePage(archive, request: urlRequest, data: data)
             }
         }
     }

@@ -747,6 +747,9 @@ final class DistillViewModel: ObservableObject {
                 names.append(name)
             }
             guard !names.isEmpty else { continue }
+            if source == "youtube" {
+                return "The YouTube import was incomplete. Try again for " + names.joined(separator: ", ") + "."
+            }
             return "Some of \(modality.label.lowercased()) didn't load — "
                 + names.joined(separator: ", ")
                 + ". Everything else was saved; try again to fill in the rest."
@@ -765,7 +768,11 @@ final class DistillViewModel: ObservableObject {
         case "library_song": return "your songs"
         case "library_album": return "your albums"
         case "library_artist": return "your artists"
-        case "library_playlist", "playlist_item": return "your playlists"
+        case "library_playlist", "playlist", "playlist_item": return "your playlists"
+        case "subscription": return "your subscriptions"
+        case "channel_details": return "channel details"
+        case "liked_video": return "your liked videos"
+        case "raw_archive": return "the raw capture"
         case "library_music_video": return "your music videos"
         case "recently_added": return "recently added"
         case "recently_played": return "recently played"
@@ -800,15 +807,26 @@ final class DistillViewModel: ObservableObject {
     // MARK: - Distillation
 
     func distillYouTube() {
-        guard !youtubeStatus.isRunning else { return }
+        guard !youtubeStatus.isRunning, !isDisconnectingAll else { return }
         youtubeStatus = .running
+        let owner = AccountScope.current
         Task {
+            defer { Task(priority: .utility) { await RawArchive.shared.flushReplayArchives() } }
             do {
-                let distiller = YouTubeDistiller(oauth: googleOAuth)
-                let newRecords = try await distiller.distill()
-                replaceRecords(from: "youtube", with: newRecords)
-                youtubeStatus = .done(count: newRecords.count)
+                let report = try await YouTubeDistiller(oauth: googleOAuth).distill()
+                guard AccountScope.current == owner, !isDisconnectingAll else { return }
+                let missing = report.missingDataTypes
+                let missingLists = Set(missing).intersection(["subscription", "liked_video", "playlist", "playlist_item"])
+                // Keep a previous projection when a later import could not read an entire list.
+                // Its original date still governs retention.
+                if missingLists.isEmpty || !knownConnections.contains("youtube") {
+                    replaceRecords(from: "youtube", with: report.records, missing: missing)
+                }
+                youtubeStatus = missing.isEmpty
+                    ? .done(count: report.records.count)
+                    : .partial(count: report.records.count, missing: missing)
             } catch {
+                guard AccountScope.current == owner, !isDisconnectingAll else { return }
                 youtubeStatus = Self.status(after: error)
             }
         }
@@ -840,7 +858,9 @@ final class DistillViewModel: ObservableObject {
         Task {
             if revoking { await googleOAuth.revoke() }
 
-            if let failure = await SyncService.shared.deleteSource("youtube") {
+            let archiveFailure = await RawArchive.shared.eraseCurrentAccount(source: .youtube)
+            let sourceFailure = await SyncService.shared.deleteSource("youtube")
+            if let failure = archiveFailure ?? sourceFailure {
                 // Nothing local has changed, so the source still reads as
                 // connected — which is true, and is why this is surfaced rather
                 // than swallowed.
@@ -912,7 +932,7 @@ final class DistillViewModel: ObservableObject {
                 missing = report.missingDataTypes
                 replaceRecords(from: "apple_music", with: report.records, missing: missing)
                 collected += report.records.count
-                Task(priority: .utility) { await RawArchive.shared.flushAppleMusic() }
+                Task(priority: .utility) { await RawArchive.shared.flushReplayArchives() }
             } catch {
                 failure = Self.detail(of: error)
             }

@@ -10,11 +10,6 @@ struct YouTubeDistiller {
 
     // MARK: - API response shapes (only the fields we distill)
 
-    private struct Page: Decodable {
-        let nextPageToken: String?
-        let items: [Item]
-    }
-
     private struct Item: Decodable {
         struct Snippet: Decodable {
             let title: String?
@@ -108,33 +103,74 @@ struct YouTubeDistiller {
 
     // MARK: - Distillation
 
-    func distill() async throws -> [DistilledRecord] {
+    struct Report {
+        let records: [DistilledRecord]
+        let shortfalls: [RawArchive.Shortfall]
+
+        var missingDataTypes: [String] { Set(shortfalls.flatMap(\.dataTypes)).sorted() }
+    }
+
+    func distill() async throws -> Report {
+        let owner = AccountScope.current
         let token = try await oauth.validAccessToken()
+        guard AccountScope.current == owner else { throw YouTubePages.Failure.accountChanged }
+        let archive = await RawArchive.shared.beginRun(source: .youtube, expectedOwner: owner)
+        var shortfalls: [RawArchive.Shortfall] = []
+        var stop: YouTubePages.Failure?
+        var firstFailure: YouTubePages.Failure?
+        var primaryPagesRead = 0
+        // Preserve the existing profile size while the raw importer reads every page.
+        let profileItemLimit = 50 * AppConfig.maxPagesPerEndpoint
+
+        func read(
+            _ path: String, query: [String: String], types: [String],
+            primary: Bool = false, retainedItemLimit: Int = .max
+        ) async -> [Item] {
+            let endpoint = query["playlistId"].map { "\(path)/\($0)" } ?? path
+            if let stop {
+                shortfalls.append(.init(endpoint: endpoint, reason: "skipped: \(stop.archiveReason)", dataTypes: types))
+                return []
+            }
+            let result = await YouTubePages.collect(Item.self, retainedItemLimit: retainedItemLimit) { cursor in
+                try await fetchPage(token: token, path: path, query: query, cursor: cursor, owner: owner, archive: archive)
+            }
+            if primary { primaryPagesRead += result.pagesRead }
+            if let failure = result.failure {
+                shortfalls.append(.init(endpoint: endpoint, reason: failure.archiveReason, dataTypes: types))
+                firstFailure = firstFailure ?? failure
+                if failure.stopsImport { stop = failure }
+            }
+            return result.items
+        }
+
+        // Fetch the user's own lists before expanding playlists and channel details.
+        let subscriptions = await read("subscriptions",
+            query: ["part": "snippet,contentDetails", "mine": "true", "maxResults": "50"],
+            types: ["subscription", "channel_details"], primary: true)
+        let liked = await read("videos",
+            query: ["part": "snippet,contentDetails,topicDetails,statistics", "myRating": "like", "maxResults": "50"],
+            types: ["liked_video"], primary: true, retainedItemLimit: profileItemLimit)
+        let playlists = await read("playlists",
+            query: ["part": "snippet,contentDetails", "mine": "true", "maxResults": "50"],
+            types: ["playlist", "playlist_item"], primary: true)
+
+        // Use YouTube's own metadata for the existing subscription projection.
+        let profileSubscriptions = subscriptions.prefix(profileItemLimit)
+        let profileChannelIDs = Set(profileSubscriptions.compactMap { $0.snippet?.resourceId?.channelId })
+        let subscribedIDs = Set(subscriptions.compactMap { $0.snippet?.resourceId?.channelId }).sorted()
+        var channelItems: [Item] = []
+        for batch in stride(from: 0, to: subscribedIDs.count, by: 50) {
+            let ids = subscribedIDs[batch..<min(batch + 50, subscribedIDs.count)]
+            let items = await read("channels",
+                query: ["part": "snippet,topicDetails,statistics,brandingSettings", "id": ids.joined(separator: ","),
+                        "maxResults": "50"], types: ["channel_details"])
+            channelItems += items.filter { $0.id.map(profileChannelIDs.contains) == true }
+            if stop != nil { break }
+        }
+        let channelFacts = channelFacts(from: channelItems)
         var records: [DistilledRecord] = []
 
-        // 1. Subscriptions — the channels this user chose to follow.
-        let subscriptions = try await fetchAllPages(
-            token: token,
-            path: "subscriptions",
-            query: ["part": "snippet,contentDetails", "mine": "true", "maxResults": "50"]
-        )
-        // **What each channel is about, in YouTube's own words.**
-        // `subscriptions.list` has no `topicDetails` part, so this is a second
-        // call against `channels.list` — 1 unit per 50 channels, and squarely
-        // the "second query against a library already open" the extraction rule
-        // prefers over guessing.
-        //
-        // It is not an enrichment for its own sake. The compliance guide's
-        // don't-list includes *"Infer or estimate the content category/type of a
-        // video or channel"*, and the heading over it is *"Only offer metrics
-        // that are available via YouTube's API services"* — so the category has
-        // to come from YouTube rather than from a term list of ours. Liked
-        // videos already carried theirs; subscriptions arrived unlabelled and
-        // were being classified by name.
-        let subscribedIDs = subscriptions.compactMap { $0.snippet?.resourceId?.channelId }
-        let channelFacts = await channelFacts(token: token, channelIDs: subscribedIDs)
-
-        records += subscriptions.map { item in
+        records += profileSubscriptions.map { item in
             let channelID = item.snippet?.resourceId?.channelId ?? item.id ?? ""
             // Pulled out as locals rather than inlined into the array literal:
             // Swift's type checker times out on long heterogeneous lists of
@@ -177,13 +213,6 @@ struct YouTubeDistiller {
             )
         }
 
-        // 2. Liked videos.
-        let liked = try await fetchAllPages(
-            token: token,
-            path: "videos",
-            query: ["part": "snippet,contentDetails,topicDetails,statistics",
-                    "myRating": "like", "maxResults": "50"]
-        )
         records += liked.map { item in
             record(
                 dataType: "liked_video",
@@ -219,13 +248,7 @@ struct YouTubeDistiller {
             )
         }
 
-        // 3. Playlists the user created, then the videos inside each.
-        let playlists = try await fetchAllPages(
-            token: token,
-            path: "playlists",
-            query: ["part": "snippet,contentDetails", "mine": "true", "maxResults": "50"]
-        )
-        records += playlists.map { item in
+        records += playlists.prefix(profileItemLimit).map { item in
             record(
                 dataType: "playlist",
                 itemID: item.id ?? "",
@@ -236,16 +259,24 @@ struct YouTubeDistiller {
             )
         }
 
-        for playlist in playlists.prefix(AppConfig.maxPlaylistsExpanded) {
-            guard let playlistID = playlist.id else { continue }
+        var expandedPlaylists: Set<String> = []
+        for (index, playlist) in playlists.enumerated() {
+            if stop != nil {
+                shortfalls.append(.init(endpoint: "playlistItems", reason: "skipped: import interrupted",
+                                        dataTypes: ["playlist_item"]))
+                break
+            }
+            guard let playlistID = playlist.id else {
+                shortfalls.append(.init(endpoint: "playlistItems", reason: "missing_playlist_id",
+                                        dataTypes: ["playlist_item"]))
+                continue
+            }
+            guard expandedPlaylists.insert(playlistID).inserted else { continue }
             let playlistName = playlist.snippet?.title ?? playlistID
-            // Best effort per playlist; one bad playlist must not sink the distill.
-            guard let items = try? await fetchAllPages(
-                token: token,
-                path: "playlistItems",
-                query: ["part": "snippet,contentDetails",
-                        "playlistId": playlistID, "maxResults": "50"]
-            ) else { continue }
+            let items = await read("playlistItems",
+                query: ["part": "snippet,contentDetails", "playlistId": playlistID, "maxResults": "50"],
+                types: ["playlist_item"],
+                retainedItemLimit: index < AppConfig.maxPlaylistsExpanded ? profileItemLimit : 0)
 
             records += items.map { item in
                 record(
@@ -270,7 +301,18 @@ struct YouTubeDistiller {
             }
         }
 
-        return records
+        if let archive {
+            let staged = await RawArchive.shared.finishRun(archive, shortfalls: shortfalls)
+            if !staged {
+                shortfalls.append(.init(endpoint: "archive", reason: "archive_staging_failed",
+                                        dataTypes: ["raw_archive"]))
+            }
+        } else if AppConfig.rawArchiveEnabled {
+            shortfalls.append(.init(endpoint: "archive", reason: "archive_unavailable", dataTypes: ["raw_archive"]))
+        }
+
+        if primaryPagesRead == 0, let firstFailure { throw firstFailure }
+        return Report(records: records, shortfalls: shortfalls)
     }
 
     // MARK: - Helpers
@@ -334,110 +376,45 @@ struct YouTubeDistiller {
         return out
     }
 
-    /// YouTube's own topics and subscriber count for a set of channels.
-    ///
-    /// `channels.list` takes up to 50 ids per call and costs 1 unit each, so a
-    /// 200-channel subscription list is 4 units on top of a ~185-unit distill —
-    /// and asking for `statistics` alongside `topicDetails` adds no unit at all,
-    /// because quota is charged per call rather than per part.
-    ///
-    /// **Failure is silent on purpose, and this is the one place in this file
-    /// where that is right.** A channel with no topics simply goes unlabelled;
-    /// the alternative is failing a whole distillation over an enrichment. It
-    /// answers an empty dictionary rather than throwing, and the caller treats
-    /// a missing entry and an empty entry identically — both mean "YouTube did
-    /// not say", which is a different thing from "we decided not to look".
-    /// Nothing downstream guesses in either case.
-    private func channelFacts(token: String, channelIDs: [String]) async -> [String: ChannelFacts] {
+    private func channelFacts(from items: [Item]) -> [String: ChannelFacts] {
         var facts: [String: ChannelFacts] = [:]
-
-        for batch in stride(from: 0, to: channelIDs.count, by: 50) {
-            let ids = Array(channelIDs[batch..<min(batch + 50, channelIDs.count)])
-            guard var components = URLComponents(string: "\(Self.baseURL)/channels") else { continue }
-            components.queryItems = [
-                URLQueryItem(name: "part", value: "topicDetails,statistics,brandingSettings"),
-                URLQueryItem(name: "id", value: ids.joined(separator: ",")),
-                URLQueryItem(name: "maxResults", value: "50")
-            ]
-            guard let url = components.url else { continue }
-
-            var request = URLRequest(url: url)
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-
-            guard let (data, response) = try? await URLSession.shared.data(for: request)
-            else { continue }
-            await RawArchive.shared.captureResponse(
-                source: "youtube", endpoint: "channels.list", request: request, data: data
-            )
-            guard let http = response as? HTTPURLResponse, http.statusCode == 200,
-                  let page = try? JSONDecoder().decode(Page.self, from: data)
-            else { continue }
-
-            for item in page.items {
-                guard let id = item.id else { continue }
-                // Wikipedia URLs in, the topic itself out — same shape the liked
-                // videos already store, so one parser serves both.
-                let names = (item.topicDetails?.topicCategories ?? [])
-                    .compactMap { URL(string: $0)?.lastPathComponent }
-                let subscribers = item.statistics?.subscriberCount
-                let words = Self.keywords(from: item.brandingSettings?.channel?.keywords)
-                // **Recorded when either fact is present, not only when both
-                // are.** The guard used to require `topicCategories` and skip
-                // the channel otherwise; keeping that would have thrown away the
-                // subscriber count for every untagged channel — which is 8 of
-                // 146 on a real account, and precisely the channels a size
-                // threshold exists to judge.
-                guard !names.isEmpty || subscribers != nil || !words.isEmpty else { continue }
-                facts[id] = ChannelFacts(
-                    topics: names, subscriberCount: subscribers, keywords: words
-                )
-            }
+        for item in items {
+            guard let id = item.id else { continue }
+            let topics = (item.topicDetails?.topicCategories ?? [])
+                .compactMap { URL(string: $0)?.lastPathComponent }
+            let subscribers = item.statistics?.subscriberCount
+            let keywords = Self.keywords(from: item.brandingSettings?.channel?.keywords)
+            facts[id] = ChannelFacts(topics: topics, subscriberCount: subscribers, keywords: keywords)
         }
         return facts
     }
 
-    private func fetchAllPages(
-        token: String,
-        path: String,
-        query: [String: String]
-    ) async throws -> [Item] {
-        var items: [Item] = []
-        var pageToken: String?
-
-        for _ in 0..<AppConfig.maxPagesPerEndpoint {
-            var components = URLComponents(string: "\(Self.baseURL)/\(path)")!
-            var queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) }
-            if let pageToken {
-                queryItems.append(URLQueryItem(name: "pageToken", value: pageToken))
-            }
-            components.queryItems = queryItems
-
-            var request = URLRequest(url: components.url!)
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-
-            let (data, response) = try await URLSession.shared.data(for: request)
-            // **Archived before it is parsed, and before the status is judged.**
-            // A 403 body says which quota or allowlist refused, and that is the
-            // one answer worth keeping from a request that returned nothing —
-            // reading it back beats reproducing the refusal on somebody's phone.
-            await RawArchive.shared.captureResponse(
-                source: "youtube", endpoint: path, request: request, data: data
-            )
-            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
-                let body = String(data: data, encoding: .utf8) ?? ""
-                throw NSError(
-                    domain: "YouTubeDistiller",
-                    code: (response as? HTTPURLResponse)?.statusCode ?? -1,
-                    userInfo: [NSLocalizedDescriptionKey: "YouTube API error on \(path): \(body.prefix(200))"]
-                )
-            }
-
-            let page = try JSONDecoder().decode(Page.self, from: data)
-            items += page.items
-            guard let next = page.nextPageToken else { break }
-            pageToken = next
+    private func fetchPage(
+        token: String, path: String, query: [String: String], cursor: String?, owner: String,
+        archive: RawArchive.CaptureRun?
+    ) async throws -> Data {
+        guard AccountScope.current == owner else { throw YouTubePages.Failure.accountChanged }
+        guard var components = URLComponents(string: "\(Self.baseURL)/\(path)") else {
+            throw YouTubePages.Failure.invalidResponse
         }
-        return items
+        var query = query
+        query["pageToken"] = cursor
+        components.queryItems = query.sorted(by: { $0.key < $1.key })
+            .map { URLQueryItem(name: $0.key, value: $0.value) }
+        guard let url = components.url else { throw YouTubePages.Failure.invalidResponse }
+
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard AccountScope.current == owner else { throw YouTubePages.Failure.accountChanged }
+        guard let status = (response as? HTTPURLResponse)?.statusCode else {
+            throw YouTubePages.Failure.invalidResponse
+        }
+        guard status == 200 else { throw YouTubePages.refusal(status: status, data: data) }
+        if let archive {
+            await RawArchive.shared.capturePage(archive, request: request, data: data, httpStatus: status)
+        }
+        return data
     }
 
     private func record(

@@ -1,7 +1,14 @@
 import Foundation
 import zlib
 
-enum AppleMusicArchiveFormat {
+enum ReplayArchiveSource: String, CaseIterable, Sendable {
+    case appleMusic = "apple_music"
+    case youtube
+
+    var filenamePrefix: String { rawValue + "__" }
+}
+
+enum ReplayArchiveFormat {
     /// A real RFC 1952 gzip member, including its CRC and uncompressed length.
     /// The original archive used the raw DEFLATE output of Apple's Compression API.
     static func gzip(_ input: Data) -> Data? {
@@ -28,12 +35,31 @@ enum AppleMusicArchiveFormat {
         return output.prefix(Int(stream.total_out))
     }
 
-    static func pageName(runID: UUID, number: Int) -> String {
-        "apple_music__\(runID.uuidString)__page-\(number).json.gz"
+    static func runKey(source: ReplayArchiveSource, id: UUID, startedAt: Date) -> String {
+        let stamp = Int64(startedAt.timeIntervalSince1970 * 1000)
+        let run = source == .youtube ? "\(stamp)_\(id)" : id.uuidString
+        return source.filenamePrefix + run
     }
 
-    static func manifestName(runID: UUID) -> String {
-        "apple_music__\(runID.uuidString)__manifest.json.gz"
+    static func pageName(runKey: String, number: Int) -> String {
+        "\(runKey)__page-\(number).json.gz"
+    }
+
+    static func manifestName(runKey: String) -> String {
+        "\(runKey)__manifest.json.gz"
+    }
+
+    /// New runs use their start time for every object. Older files carry the
+    /// timestamp in their last field. A retry cannot reset either date.
+    static func youtubeExpirationOrigin(_ filename: String) -> Date? {
+        guard filename.hasPrefix(ReplayArchiveSource.youtube.filenamePrefix),
+              filename.hasSuffix(".json.gz") else { return nil }
+        let fields = filename.dropLast(".json.gz".count).components(separatedBy: "__")
+        guard fields.count == 3 else { return nil }
+        let stamp = fields[2].count == 13
+            ? fields[2] : fields[1].components(separatedBy: "_")[0]
+        guard stamp.count == 13, let milliseconds = Int64(stamp) else { return nil }
+        return Date(timeIntervalSince1970: Double(milliseconds) / 1000)
     }
 
     static func canUpload(_ filename: String, withPending pending: Set<String>) -> Bool {

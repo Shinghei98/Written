@@ -359,3 +359,21 @@ right *because* the drop removed the old signature — the drop handles the
 parameter change, the replace handles being run twice, and neither substitutes
 for the other. This is the same family as `0026`/`0027`'s overload trap seen
 from the replay side.
+
+## YouTube raw archive retention (0489)
+
+Deploy the `youtube-archive-retention` Edge Function and set its
+`YOUTUBE_ARCHIVE_RETENTION_SECRET` to a randomly generated value with at least
+32 characters. Apply migration `0489`, then set
+`private.youtube_archive_retention_config.url` to that project's function URL
+and set `secret` to the same value. Keep the values in the deployment
+environment. The migration replaces the earlier metadata-only cron target, so
+complete this configuration in the same deployment before shipping the iOS
+importer.
+
+Run `public.sweep_youtube_raw_archives()` and use the returned request ID to
+check for a successful response in `net._http_response`. An empty expiry set
+should report zero submissions. Watch the hourly job and Edge invocation
+statuses for configuration or Storage failures. Existing blobs orphaned by the
+older SQL delete are outside the Storage database index and must be handled
+through the storage provider.

@@ -1,7 +1,7 @@
 import Foundation
 
 /// Runs without a MusicKit entitlement or live network. Compile with
-/// AppleMusicPages.swift and AppleMusicArchiveFormat.swift.
+/// AppleMusicPages.swift and ReplayArchiveFormat.swift.
 @main
 enum TestAppleMusicArchive {
     static func main() async throws {
@@ -65,15 +65,17 @@ enum TestAppleMusicArchive {
 
     private static func checksGzipAndManifestOrder() throws {
         let runID = UUID()
-        let page = AppleMusicArchiveFormat.pageName(runID: runID, number: 1)
-        let unrelated = AppleMusicArchiveFormat.pageName(runID: UUID(), number: 1)
-        let manifest = AppleMusicArchiveFormat.manifestName(runID: runID)
-        precondition(AppleMusicArchiveFormat.canUpload(page, withPending: [page, manifest]))
-        precondition(!AppleMusicArchiveFormat.canUpload(manifest, withPending: [page, manifest]))
-        precondition(AppleMusicArchiveFormat.canUpload(manifest, withPending: [manifest, unrelated]))
+        let runKey = ReplayArchiveFormat.runKey(source: .appleMusic, id: runID, startedAt: Date())
+        let otherKey = ReplayArchiveFormat.runKey(source: .appleMusic, id: UUID(), startedAt: Date())
+        let page = ReplayArchiveFormat.pageName(runKey: runKey, number: 1)
+        let unrelated = ReplayArchiveFormat.pageName(runKey: otherKey, number: 1)
+        let manifest = ReplayArchiveFormat.manifestName(runKey: runKey)
+        precondition(ReplayArchiveFormat.canUpload(page, withPending: [page, manifest]))
+        precondition(!ReplayArchiveFormat.canUpload(manifest, withPending: [page, manifest]))
+        precondition(ReplayArchiveFormat.canUpload(manifest, withPending: [manifest, unrelated]))
 
         let body = Data("{\"data\":[{\"attributes\":{\"name\":\"夜曲 🎵\"}}]}\n".utf8)
-        guard let compressed = AppleMusicArchiveFormat.gzip(body) else { preconditionFailure("gzip failed") }
+        guard let compressed = ReplayArchiveFormat.gzip(body) else { preconditionFailure("gzip failed") }
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(runID).json.gz")
         defer { try? FileManager.default.removeItem(at: file) }
         try compressed.write(to: file)
