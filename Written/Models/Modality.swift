@@ -152,8 +152,9 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         // and stored raw value for a word nobody sees. Apple Music and its
         // device library moved to Media; Spotify, archived, would go with them.
         // The read-only X API pilot is visible only when its native client is configured.
+        // ARCHIVED-QUORA: paused until the connector is reliable.
         case .music:
-            return ["reddit", "quora", "duolingo"] + (AppConfig.xReplayEnabled ? ["twitter"] : [])
+            return ["reddit", "duolingo"] + (AppConfig.xReplayEnabled ? ["twitter"] : [])
         // **YouTube is back in every build (2026-11-26)**: Google verified the
         // OAuth consent screen for `youtube.readonly` and
         // `calendar.events.owned.readonly`, so the 100-account Testing

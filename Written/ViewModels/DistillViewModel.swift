@@ -32,7 +32,6 @@ final class DistillViewModel: ObservableObject {
     @Published var twitterStatus: SourceStatus = .idle
     @Published var showsXArchiveConsent = false
     @Published private(set) var xArchiveAccount: String?
-    @Published var quoraStatus: SourceStatus = .idle
     @Published var duolingoStatus: SourceStatus = .idle
     @Published var playstationStatus: SourceStatus = .idle
     @Published var photosStatus: SourceStatus = .idle
@@ -246,7 +245,7 @@ final class DistillViewModel: ObservableObject {
         var running: Set<String> = []
         for source in ["youtube", "apple_music", "health", "apple_podcasts",
                        "apple_calendar", "google_calendar", "outlook_calendar",
-                       "spotify", "steam", "photos", "netflix", "crunchyroll", "chewy", "petsmart", "twitch", "app_store", "xbox", "playstation", "safari", "amazon", "petco", "disney_plus", "hulu", "prime_video", "hbo_max", "reddit", "twitter", "quora", "duolingo"]
+                       "spotify", "steam", "photos", "netflix", "crunchyroll", "chewy", "petsmart", "twitch", "app_store", "xbox", "playstation", "safari", "amazon", "petco", "disney_plus", "hulu", "prime_video", "hbo_max", "reddit", "twitter", "duolingo"]
             where status(for: source).isRunning {
             running.insert(source)
         }
@@ -280,7 +279,6 @@ final class DistillViewModel: ObservableObject {
         case "hbo_max": return hboMaxStatus
         case "reddit": return redditStatus
         case "twitter": return twitterStatus
-        case "quora": return quoraStatus
         case "duolingo": return duolingoStatus
         case "netflix": return netflixStatus
         case "crunchyroll": return crunchyrollStatus
@@ -349,7 +347,7 @@ final class DistillViewModel: ObservableObject {
     private func readsInWebPage(_ source: String) -> Bool {
         if source == "reddit" { return !AppConfig.redditConfigured }
         return ["netflix", "crunchyroll", "disney_plus", "hulu", "prime_video", "hbo_max",
-                "amazon", "playstation", "chewy", "petsmart", "petco", "quora"].contains(source)
+                "amazon", "playstation", "chewy", "petsmart", "petco"].contains(source)
     }
 
     private func keepGoingOffScreen(_ source: String) {
@@ -399,7 +397,6 @@ final class DistillViewModel: ObservableObject {
         case "reddit": distillReddit()
         case "twitter":
             if AppConfig.xReplayEnabled { showsXArchiveConsent = true }
-        case "quora": distillStreaming("quora")
         case "duolingo": distillDuolingo()
         case "xbox": distillXbox()
         case "playstation": distillStreaming("playstation")
@@ -1448,7 +1445,6 @@ final class DistillViewModel: ObservableObject {
         case "prime_video": primeVideoStatus = status
         case "hbo_max": hboMaxStatus = status
         case "reddit": redditStatus = status
-        case "quora": quoraStatus = status
         default: petsmartStatus = status
         }
     }
