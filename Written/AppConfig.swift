@@ -420,39 +420,26 @@ enum AppConfig {
 
     // MARK: Distillation limits (MVP guardrails so a distill finishes quickly)
 
-    /// Maximum pages fetched per paginated endpoint (50 items/page for YouTube,
-    /// 100 items/page for most Apple Music endpoints).
     /// How many of the most recent photos Apple Photos looks at, on the phone,
     /// per distillation (`PhotosDistiller`). A sample, not the library:
     /// classifying tens of thousands of images would hold the phone for
     /// minutes, and the newest photos are the life being lived now.
     static let maxPhotosAnalyzed = 1500
 
+    /// Maximum pages for connectors that intentionally collect a sample.
     static let maxPagesPerEndpoint = 10
 
     /// Maximum playlists whose individual tracks are expanded.
     static let maxPlaylistsExpanded = 15
 
-    /// Maximum library songs checked for a like/dislike rating.
-    ///
-    /// The only term in a distillation that scaled with the size of someone's
-    /// library: ratings are asked for a hundred ids at a time, so an unbounded
-    /// library meant an unbounded number of round trips, and Apple Music took
-    /// far longer to connect than YouTube or Health for no visible reason. The
-    /// songs are read most-recent-first, and ratings are a weak signal next to
-    /// heavy rotation and play counts, so the tail is worth little.
-    static let maxSongsRated = 1_000
-
     /// Ceiling on songs read from the *device* library — see
     /// `MusicLibraryDistiller`, which is what covers people with no Apple Music
-    /// subscription. Higher than `maxSongsRated` because this costs no round
-    /// trips at all: it is a local query, not a thousand ids over the network.
+    /// subscription. This is a local query rather than a network request.
     static let maxLibrarySongs = 3_000
 
     /// Ceiling on Spotify tracks looked up in Apple Music's catalog for a
     /// composer — see `ComposerService`.
     ///
-    /// **The same hazard `maxSongsRated` describes, one service further out.**
     /// Spotify returns no composer, so a classical listener's whole library is
     /// eligible, and without a ceiling this would scale with the size of it.
     /// Two things already bound it before this does: the lookup is batched a
@@ -544,7 +531,7 @@ enum AppConfig {
     /// questions. The *show* is the taste and there are only ever so many of
     /// them; the *episodes* are instances of it, and past a point another fifty
     /// of the same podcast tell the ontology stage nothing it did not already
-    /// have from the first ten. Same argument as `maxSongsRated`.
+    /// have from the first ten.
     static let maxPodcastShows = 200
     static let maxPodcastEpisodes = 500
 }

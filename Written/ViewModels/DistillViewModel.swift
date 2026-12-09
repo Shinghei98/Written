@@ -469,7 +469,8 @@ final class DistillViewModel: ObservableObject {
         // account that is no longer signed in on this phone. Detached because
         // `RawArchive` is an actor and this method is not async — and a
         // sign-out must not wait on a directory walk.
-        Task.detached { await RawArchive.shared.forget() }
+        let archiveOwner = AccountScope.current
+        Task.detached { await RawArchive.shared.forget(owner: archiveOwner) }
 
         // The next person on this phone must be asked rather than inherit an
         // answer — a consent decision is the last thing to carry across.
@@ -911,6 +912,7 @@ final class DistillViewModel: ObservableObject {
                 missing = report.missingDataTypes
                 replaceRecords(from: "apple_music", with: report.records, missing: missing)
                 collected += report.records.count
+                Task(priority: .utility) { await RawArchive.shared.flushAppleMusic() }
             } catch {
                 failure = Self.detail(of: error)
             }
@@ -2863,8 +2865,7 @@ final class DistillViewModel: ObservableObject {
             // those rows were derived from — erasing the readings and keeping
             // the source material is the worse of the two arrangements, and it
             // is exactly the arrangement that sentence was about.
-            await RawArchive.shared.forget()
-            _ = try? await PostgREST.callFunction("forget_raw_archives")
+            let archiveFailure = await RawArchive.shared.eraseCurrentAccount()
 
             // **The same line the server draws, drawn again here.** Wiping the
             // local copy wholesale emptied the profile even where the rows had
@@ -2893,6 +2894,7 @@ final class DistillViewModel: ObservableObject {
             // claims, and clearing it would say the page is empty when it is
             // not.
             saveError = vaultFailure.map { "Disconnected, but your terms are still there — \($0)" }
+                ?? archiveFailure.map { "Disconnected, but the cloud archive could not be erased — \($0)" }
             // The page holds its own copy, so it has to be told rather than
             // left to notice. `distillationCleared` is what Memories watches.
             distillationCleared &+= 1

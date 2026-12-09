@@ -227,6 +227,10 @@ struct AppShell: View {
         // otherwise: onboarding's freshly-picked array would be overwritten by
         // the server's copy of the same photographs, and one removed while its
         // download was in flight would come back.
+        .task { await RawArchive.shared.flushAppleMusic() }
+        .onChange(of: reachability.isOnline) { online in
+            if online { Task(priority: .utility) { await RawArchive.shared.flushAppleMusic() } }
+        }
         .task {
             // **Unsent work first.** A photograph staged and then lost to a
             // crash or a kill is the user's latest intent, so it goes back into
@@ -333,6 +337,7 @@ struct AppShell: View {
             if phase == .active {
                 viewModel.refreshStreamingIfDue()
                 viewModel.importSafariIfDelivered()
+                Task(priority: .utility) { await RawArchive.shared.flushAppleMusic() }
             }
             // **`.inactive` as well as `.background`, and `.inactive` is the one
             // that matters.** Raising the app switcher makes the app inactive

@@ -630,7 +630,7 @@
 				INFOPLIST_FILE = "Written-Info.plist";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.social-networking";
-				INFOPLIST_KEY_NSAppleMusicUsageDescription = "Written reads your music library and listening history — artists, songs, playlists, play counts — to build your dating profile. It is saved to your Written account so your profile survives a new phone.";
+				INFOPLIST_KEY_NSAppleMusicUsageDescription = "Written reads your music library, playlists, recent listening, and track ratings to build your dating profile. It saves the Apple Music data to your Written account so it can update your profile from the saved snapshot.";
 				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Written reads your calendar event titles, locations, and organizers when you connect Apple Calendar, then uses them to build and sync your dating profile.";
 				INFOPLIST_KEY_NSCalendarsUsageDescription = "Written reads your calendar event titles, locations, and organizers when you connect Apple Calendar, then uses them to build and sync your dating profile.";
 				INFOPLIST_KEY_NSContactsUsageDescription = "Written reads the names in your contacts only when you turn on Sync contacts, so it can block people you already know from seeing your profile. Names are matched on this phone; no phone numbers or email addresses are uploaded.";
@@ -670,7 +670,7 @@
 				INFOPLIST_FILE = "Written-Info.plist";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.social-networking";
-				INFOPLIST_KEY_NSAppleMusicUsageDescription = "Written reads your music library and listening history — artists, songs, playlists, play counts — to build your dating profile. It is saved to your Written account so your profile survives a new phone.";
+				INFOPLIST_KEY_NSAppleMusicUsageDescription = "Written reads your music library, playlists, recent listening, and track ratings to build your dating profile. It saves the Apple Music data to your Written account so it can update your profile from the saved snapshot.";
 				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Written reads your calendar event titles, locations, and organizers when you connect Apple Calendar, then uses them to build and sync your dating profile.";
 				INFOPLIST_KEY_NSCalendarsUsageDescription = "Written reads your calendar event titles, locations, and organizers when you connect Apple Calendar, then uses them to build and sync your dating profile.";
 				INFOPLIST_KEY_NSContactsUsageDescription = "Written reads the names in your contacts only when you turn on Sync contacts, so it can block people you already know from seeing your profile. Names are matched on this phone; no phone numbers or email addresses are uploaded.";

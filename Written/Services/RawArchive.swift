@@ -1,5 +1,7 @@
 import Foundation
 import Compression
+import CryptoKit
+import MusicKit
 
 /// A copy of what each source actually said, before Written made anything of it.
 ///
@@ -53,17 +55,34 @@ actor RawArchive {
     /// and this project has paid for confusing them more than once.
     private(set) var refusals: [String: Int] = [:]
 
+    struct AppleMusicRun: Sendable {
+        fileprivate let id: UUID
+        fileprivate let owner: String
+    }
+
+    private struct AppleMusicCapture {
+        let owner: String
+        let startedAt = Date()
+        var received = 0
+        var pages: [[String: Any]] = []
+    }
+
+    private var appleMusicCaptures: [UUID: AppleMusicCapture] = [:]
+    private var flushingAppleMusic: Set<String> = []
+    private var erasingOwners: Set<String> = []
+    private var activeUploads: [UUID: (owner: String, task: Task<Int?, Never>)] = [:]
+
     private init() {}
 
     // MARK: - Where it lands
 
-    private static var directory: URL? {
+    private static func directory(for owner: String) -> URL? {
         guard let support = try? FileManager.default.url(
             for: .applicationSupportDirectory, in: .userDomainMask,
             appropriateFor: nil, create: true
         ) else { return nil }
         let directory = support.appendingPathComponent(
-            "written-raw-archive-\(AccountScope.current)"
+            "written-raw-archive-\(owner)"
         )
         if !FileManager.default.fileExists(atPath: directory.path) {
             try? FileManager.default.createDirectory(
@@ -91,6 +110,93 @@ actor RawArchive {
     }
 
     // MARK: - Capture
+
+    func beginAppleMusicRun() -> AppleMusicRun? {
+        guard AppConfig.rawArchiveEnabled, let owner = SupabaseAuth.storedUserID,
+              !erasingOwners.contains(owner)
+        else { return nil }
+        let run = AppleMusicRun(id: UUID(), owner: owner)
+        appleMusicCaptures[run.id] = AppleMusicCapture(owner: owner)
+        return run
+    }
+
+    func captureAppleMusicPage(_ run: AppleMusicRun, request: URLRequest, data: Data) {
+        guard AccountScope.current == run.owner, var capture = appleMusicCaptures[run.id] else { return }
+        capture.received += 1
+        defer { appleMusicCaptures[run.id] = capture }
+
+        let filename = AppleMusicArchiveFormat.pageName(runID: run.id, number: capture.received)
+        let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        var envelope: [String: Any] = [
+            "schema": "written-raw-capture-v1",
+            "kind": "http_response",
+            "source": "apple_music",
+            "endpoint": request.url?.path ?? "",
+            "url": request.url?.absoluteString ?? "",
+            "method": request.httpMethod ?? "GET",
+            "captured_at": ISO8601DateFormatter().string(from: Date()),
+            "capture_run_id": run.id.uuidString,
+            "page_number": capture.received,
+            "body_bytes": data.count,
+            "body_sha256": hash,
+        ]
+        if let text = String(data: data, encoding: .utf8), Data(text.utf8) == data {
+            envelope["body_utf8"] = text
+        } else {
+            envelope["body_base64"] = data.base64EncodedString()
+        }
+        if stageAppleMusic(envelope, filename: filename) {
+            capture.pages.append(["object": filename, "endpoint": request.url?.path ?? "",
+                                  "body_sha256": hash, "body_bytes": data.count])
+        }
+    }
+
+    /// A manifest is staged only when all endpoint results are known. A run
+    /// interrupted before this step can still upload the pages it did receive.
+    @discardableResult
+    func finishAppleMusicRun(
+        _ run: AppleMusicRun,
+        shortfalls: [AppleMusicDistiller.Shortfall],
+        subscriptionState: String
+    ) -> Bool {
+        guard let capture = appleMusicCaptures.removeValue(forKey: run.id),
+              AccountScope.current == run.owner
+        else { return false }
+        let formatter = ISO8601DateFormatter()
+        let allPagesStaged = capture.pages.count == capture.received
+        let manifest: [String: Any] = [
+            "schema": "written-apple-music-capture-v1",
+            "source": "apple_music",
+            "capture_run_id": run.id.uuidString,
+            "started_at": formatter.string(from: capture.startedAt),
+            "finished_at": formatter.string(from: Date()),
+            "capture_status": shortfalls.isEmpty && allPagesStaged ? "complete" : "partial",
+            "subscription_state": subscriptionState,
+            "responses_received": capture.received,
+            "responses_archived": capture.pages.count,
+            "pages": capture.pages,
+            "shortfalls": shortfalls.map { [
+                "endpoint": $0.endpoint, "reason": $0.reason, "data_types": $0.dataTypes,
+            ] },
+        ]
+        let saved = stageAppleMusic(manifest, filename: AppleMusicArchiveFormat.manifestName(runID: run.id))
+        return saved && allPagesStaged
+    }
+
+    private func stageAppleMusic(_ envelope: [String: Any], filename: String) -> Bool {
+        guard let json = try? JSONSerialization.data(withJSONObject: envelope, options: [.sortedKeys]),
+              let compressed = AppleMusicArchiveFormat.gzip(json)
+        else {
+            count("not_encodable:apple_music")
+            return false
+        }
+        // The Storage bucket limit in migration 0327 applies per object.
+        guard compressed.count <= 64 * 1024 * 1024 else {
+            count("over_object_limit:apple_music")
+            return false
+        }
+        return stage(compressed, filename: filename, source: "apple_music")
+    }
 
     /// One HTTP response, exactly as it arrived.
     ///
@@ -160,29 +266,34 @@ actor RawArchive {
     // MARK: - Writing
 
     private func write(_ json: Data, source: String, endpoint: String) async {
-        guard let directory = Self.directory else {
-            count("no_directory")
-            return
-        }
         guard let squeezed = Self.gzip(json) else {
             count("not_compressible:\(source)")
             return
+        }
+        _ = stage(squeezed, filename: Self.name(source: source, endpoint: endpoint, at: Date()), source: source)
+    }
+
+    private func stage(_ bytes: Data, filename: String, source: String) -> Bool {
+        let owner = AccountScope.current
+        guard !erasingOwners.contains(owner), let directory = Self.directory(for: owner) else {
+            count("no_directory")
+            return false
         }
         // **Refuse past the ceiling; never delete to make room.** Choosing
         // which of somebody's data to drop is not a decision a size limit
         // should be making, and a silently-pruned archive is worse than one
         // that stopped and said so.
-        if stagedBytes() + squeezed.count > AppConfig.rawArchiveMaxBytes {
+        if stagedBytes() + bytes.count > AppConfig.rawArchiveMaxBytes {
             count("over_ceiling:\(source)")
-            return
+            return false
         }
-        let url = directory.appendingPathComponent(
-            Self.name(source: source, endpoint: endpoint, at: Date())
-        )
+        let url = directory.appendingPathComponent(filename)
         do {
-            try squeezed.write(to: url, options: .atomic)
+            try bytes.write(to: url, options: .atomic)
+            return true
         } catch {
             count("write_failed:\(source)")
+            return false
         }
     }
 
@@ -217,8 +328,10 @@ actor RawArchive {
     // MARK: - Reading, for the export and the upload queue
 
     /// Every archived file for this account, newest last.
-    func staged() -> [URL] {
-        guard let directory = Self.directory,
+    func staged() -> [URL] { staged(for: AccountScope.current) }
+
+    private func staged(for owner: String) -> [URL] {
+        guard let directory = Self.directory(for: owner),
               let entries = try? FileManager.default.contentsOfDirectory(
                 at: directory, includingPropertiesForKeys: nil
               ) else { return [] }
@@ -250,10 +363,11 @@ actor RawArchive {
     /// Returns how many objects landed and how many were left for next time.
     @discardableResult
     func flush() async -> (sent: Int, remaining: Int) {
-        let staged = staged()
+        let staged = staged().filter { !$0.lastPathComponent.hasPrefix("apple_music__") }
         guard !staged.isEmpty else { return (0, 0) }
+        let owner = AccountScope.current
         guard let token = await SupabaseAuth.shared.validAccessToken(),
-              let userID = await SupabaseAuth.shared.userID else {
+              let userID = await SupabaseAuth.shared.userID, owner == userID, AccountScope.current == owner else {
             // **Not signed in is not a failure to record against the data.**
             // The files stay; the next launch tries again.
             count("not_signed_in")
@@ -262,10 +376,6 @@ actor RawArchive {
 
         var sent = 0
         for file in staged {
-            guard let bytes = try? Data(contentsOf: file) else {
-                count("unreadable_staged_file")
-                continue
-            }
             // `<user_id>/<file>` — the owner first, because the storage
             // policies read `storage.foldername(name)[1]` and compare it to
             // `auth.uid()`. Built as a string rather than with
@@ -288,10 +398,7 @@ actor RawArchive {
             // The name carries a millisecond stamp, so a re-upload of the same
             // capture is the same object rather than a duplicate.
             request.setValue("true", forHTTPHeaderField: "x-upsert")
-            request.httpBody = bytes
-
-            guard let (_, response) = try? await URLSession.shared.data(for: request),
-                  (200..<300).contains((response as? HTTPURLResponse)?.statusCode ?? 0)
+            guard let status = await upload(request, file: file, owner: owner), (200..<300).contains(status)
             else {
                 count("upload_refused")
                 continue
@@ -302,12 +409,143 @@ actor RawArchive {
         return (sent, staged.count - sent)
     }
 
+    /// Retry from disk on launch and after collection. This needs a Written
+    /// session to store the files, but never needs a new MusicKit authorization.
+    /// Send a manifest only after the server has acknowledged all its staged pages.
+    func flushAppleMusic() async {
+        guard AppConfig.rawArchiveEnabled, MusicAuthorization.currentStatus == .authorized,
+              let owner = SupabaseAuth.storedUserID,
+              staged().contains(where: { $0.lastPathComponent.hasPrefix("apple_music__") }),
+              flushingAppleMusic.insert(owner).inserted
+        else { return }
+        defer { flushingAppleMusic.remove(owner) }
+
+        guard await SupabaseAuth.shared.currentUserID() == owner,
+              let token = await SupabaseAuth.shared.validAccessToken(), AccountScope.current == owner
+        else { return }
+
+        let directory = AppConfig.supabaseURL.appendingPathComponent("storage/v1/object")
+            .appendingPathComponent(Self.bucket).appendingPathComponent(owner)
+        var attempted: Set<String> = []
+        while !Task.isCancelled, AccountScope.current == owner, MusicAuthorization.currentStatus == .authorized {
+            let files = staged(for: owner).filter { $0.lastPathComponent.hasPrefix("apple_music__") }
+            let pending = Set(files.map(\.lastPathComponent))
+            guard let file = files.first(where: {
+                let name = $0.lastPathComponent
+                return !attempted.contains(name) && AppleMusicArchiveFormat.canUpload(name, withPending: pending)
+            }) else { return }
+            let name = file.lastPathComponent
+            attempted.insert(name)
+            var request = URLRequest(url: directory.appendingPathComponent(name), timeoutInterval: 30)
+            request.httpMethod = "POST"
+            request.setValue(AppConfig.supabaseAnonKey, forHTTPHeaderField: "apikey")
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            request.setValue("application/gzip", forHTTPHeaderField: "Content-Type")
+            request.setValue("true", forHTTPHeaderField: "x-upsert")
+
+            guard let status = await upload(request, file: file, owner: owner) else {
+                count("upload_refused:apple_music")
+                return
+            }
+            if !(200..<300).contains(status) {
+                count("upload_refused:apple_music")
+                // Stop on account and service failures. A single invalid object
+                // should not starve independent runs of the same user's queue.
+                if [401, 403, 429].contains(status) || status >= 500 { return }
+                continue
+            }
+            do {
+                try FileManager.default.removeItem(at: file)
+            } catch {
+                count("staged_cleanup_failed:apple_music")
+            }
+        }
+    }
+
+    private func upload(_ request: URLRequest, file: URL, owner: String) async -> Int? {
+        guard AccountScope.current == owner, !erasingOwners.contains(owner),
+              FileManager.default.fileExists(atPath: file.path)
+        else { return nil }
+        let uploadID = UUID()
+        let task = Task {
+            let result = try? await URLSession.shared.upload(for: request, fromFile: file)
+            return (result?.1 as? HTTPURLResponse)?.statusCode
+        }
+        activeUploads[uploadID] = (owner, task)
+        defer { activeUploads.removeValue(forKey: uploadID) }
+        return await task.value
+    }
+
+    /// Disconnect-all must erase the objects, not just the Storage index rows.
+    /// Stop the local spool first so a retried upload cannot recreate the data.
+    func eraseCurrentAccount() async -> String? {
+        guard let owner = SupabaseAuth.storedUserID else { return "Sign in to erase the cloud archive." }
+        guard erasingOwners.insert(owner).inserted else { return "Archive erasure is already running." }
+        defer { erasingOwners.remove(owner) }
+
+        let uploads = activeUploads.values.filter { $0.owner == owner }.map(\.task)
+        forget(owner: owner)
+        for task in uploads {
+            // An in-flight request may have committed even when removed locally.
+            // Wait for it to settle before listing the server's objects.
+            _ = await task.value
+        }
+        guard await SupabaseAuth.shared.currentUserID() == owner,
+              let token = await SupabaseAuth.shared.validAccessToken(), AccountScope.current == owner
+        else { return "Could not authenticate the archive erasure." }
+
+        let base = AppConfig.supabaseURL.appendingPathComponent("storage/v1/object")
+        let listURL = base.appendingPathComponent("list").appendingPathComponent(Self.bucket)
+        let deleteURL = base.appendingPathComponent(Self.bucket)
+        var previous: Set<String> = []
+        while AccountScope.current == owner {
+            do {
+                let body = try await storageJSON(url: listURL, method: "POST", token: token,
+                                                 payload: ["prefix": "\(owner)/", "limit": 100, "offset": 0])
+                guard let objects = try JSONSerialization.jsonObject(with: body) as? [[String: Any]] else {
+                    return "Could not read the archived object list."
+                }
+                if objects.isEmpty { return nil }
+                let keys = Set(objects.compactMap { object -> String? in
+                    guard let name = object["name"] as? String, !name.isEmpty, !name.contains("/"),
+                          object["id"] is String
+                    else { return nil }
+                    return "\(owner)/\(name)"
+                })
+                guard keys.count == objects.count, keys != previous else {
+                    return "Could not verify that the archived objects were erased."
+                }
+                _ = try await storageJSON(url: deleteURL, method: "DELETE", token: token,
+                                          payload: ["prefixes": keys.sorted()])
+                previous = keys
+            } catch {
+                return "The archive storage service refused erasure. Try disconnecting again."
+            }
+        }
+        return "The account changed while the cloud archive was being erased."
+    }
+
+    private func storageJSON(url: URL, method: String, token: String, payload: [String: Any]) async throws -> Data {
+        var request = URLRequest(url: url, timeoutInterval: 30)
+        request.httpMethod = method
+        request.setValue(AppConfig.supabaseAnonKey, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: payload)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard (200..<300).contains((response as? HTTPURLResponse)?.statusCode ?? 0) else {
+            throw URLError(.badServerResponse)
+        }
+        return data
+    }
+
     /// Erase this account's archive. Called by *Disconnect all*, by account
     /// deletion, and by sign-out — **a deletion control names every place or it
     /// is not finished**, and this is a third place beside `public` and the
     /// vault.
-    func forget() {
-        for url in staged() { try? FileManager.default.removeItem(at: url) }
+    func forget(owner: String = AccountScope.current) {
+        appleMusicCaptures = appleMusicCaptures.filter { $0.value.owner != owner }
+        for url in staged(for: owner) { try? FileManager.default.removeItem(at: url) }
         refusals = [:]
     }
 }

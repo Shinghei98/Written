@@ -147,6 +147,12 @@ Deno.serve(async (req: Request) => {
     const photoKeys = await objectsUnder("profile-photos", user.id);
     await removeObjects("profile-photos", photoKeys);
     photoCount = photoKeys.length;
+
+    // SQL deletion from storage.objects would leave the actual bodies behind.
+    const archiveKeys = await objectsUnder("raw-source-archives", user.id);
+    for (let start = 0; start < archiveKeys.length; start += 100) {
+      await removeObjects("raw-source-archives", archiveKeys.slice(start, start + 100));
+    }
   } catch (error) {
     // Deliberately before the account is touched, so this is retryable: the
     // session still works and nothing has been half-removed.

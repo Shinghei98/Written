@@ -1093,9 +1093,10 @@ the signed-in account isn't on it.
   `Accept: text/html` — injection does, and a User-Agent-keyed check answers 0
   unconditionally. **Run any such check while the thing is still switched on
   before trusting its zero.**
-- Pagination is capped by `AppConfig.maxPagesPerEndpoint` /
-  `maxPlaylistsExpanded` / `maxSongsRated`. **A per-item fetch that can't be
-  capped is a red flag.**
+- Pagination is capped by `AppConfig.maxPagesPerEndpoint` and
+  `maxPlaylistsExpanded` where a connection is a sample. Apple Music follows
+  provider continuations, archives the returned pages and reports partial
+  capture. Playlist and rating requests still use bounded concurrency.
 - **Independent fetches within a distiller run concurrently** —
   `AppleMusicDistiller.distill` is the shape to copy: one `async let` per
   independent endpoint, dependent passes through `inParallel`, which keeps five

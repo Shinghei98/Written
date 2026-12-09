@@ -1,0 +1,44 @@
+import Foundation
+import zlib
+
+enum AppleMusicArchiveFormat {
+    /// A real RFC 1952 gzip member, including its CRC and uncompressed length.
+    /// The original archive used the raw DEFLATE output of Apple's Compression API.
+    static func gzip(_ input: Data) -> Data? {
+        guard !input.isEmpty, input.count <= Int(UInt32.max) - 64 else { return nil }
+        var stream = z_stream()
+        guard deflateInit2_(&stream, Z_DEFAULT_COMPRESSION, Z_DEFLATED, 31,
+                           8, Z_DEFAULT_STRATEGY, ZLIB_VERSION, Int32(MemoryLayout<z_stream>.size)) == Z_OK
+        else { return nil }
+        defer { deflateEnd(&stream) }
+
+        let capacity = Int(deflateBound(&stream, uLong(input.count)))
+        guard capacity <= UInt32.max else { return nil }
+        var output = Data(count: capacity)
+        let status = output.withUnsafeMutableBytes { destination in
+            input.withUnsafeBytes { source in
+                stream.next_in = UnsafeMutablePointer(mutating: source.bindMemory(to: Bytef.self).baseAddress!)
+                stream.avail_in = uInt(input.count)
+                stream.next_out = destination.bindMemory(to: Bytef.self).baseAddress!
+                stream.avail_out = uInt(capacity)
+                return deflate(&stream, Z_FINISH)
+            }
+        }
+        guard status == Z_STREAM_END else { return nil }
+        return output.prefix(Int(stream.total_out))
+    }
+
+    static func pageName(runID: UUID, number: Int) -> String {
+        "apple_music__\(runID.uuidString)__page-\(number).json.gz"
+    }
+
+    static func manifestName(runID: UUID) -> String {
+        "apple_music__\(runID.uuidString)__manifest.json.gz"
+    }
+
+    static func canUpload(_ filename: String, withPending pending: Set<String>) -> Bool {
+        guard filename.hasSuffix("__manifest.json.gz") else { return true }
+        let prefix = filename.dropLast("manifest.json.gz".count) + "page-"
+        return !pending.contains { $0.hasPrefix(prefix) }
+    }
+}

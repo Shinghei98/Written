@@ -75,11 +75,14 @@ enum ArchiveExporter {
             This folder holds what each connected service actually returned,
             before Written made anything of it.
 
-            Each file is gzipped JSON. The name is
-            <source>__<endpoint>__<timestamp>.json.gz, and inside, "body_utf8"
-            is the response exactly as it arrived for services that speak HTTP,
-            or "objects" is what the device framework returned for the ones
-            that do not.
+            Apple Music pages are grouped by capture run ID. A run's manifest
+            lists its pages, body checksums and collection status. The original
+            response is in "body_utf8" or "body_base64".
+
+            Older capture files use the name
+            <source>__<endpoint>__<timestamp>.json.gz. Some older files contain
+            raw DEFLATE data. HTTP captures carry "body_utf8" and device
+            framework captures carry "objects".
 
             The CSV beside this folder is Written's reading of the same data.
             This folder is the source material it was read from.

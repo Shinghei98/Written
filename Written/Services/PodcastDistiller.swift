@@ -93,7 +93,7 @@ struct PodcastDistiller {
 
         // Then the episodes. Capped, because a heavy downloader can hold
         // hundreds and the ontology stage wants the shape of the taste rather
-        // than a complete manifest — the same argument `maxSongsRated` makes.
+        // than a complete manifest.
         let episodes = collections.flatMap { $0.items }
         for item in episodes.prefix(AppConfig.maxPodcastEpisodes) {
             guard let title = item.title else { continue }

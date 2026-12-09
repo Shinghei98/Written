@@ -38,7 +38,7 @@ struct AppleMusicDistiller {
 
         var isPartial: Bool { !shortfalls.isEmpty }
         /// Every data type that went missing, for the card and the vault.
-        var missingDataTypes: [String] { shortfalls.flatMap(\.dataTypes).sorted() }
+        var missingDataTypes: [String] { Set(shortfalls.flatMap(\.dataTypes)).sorted() }
     }
 
     /// Collects failures across the concurrent phase. A reference type because
@@ -74,11 +74,10 @@ struct AppleMusicDistiller {
         }
     }
 
-    private static let apiBase = "https://api.music.apple.com"
-
     func distill() async throws -> Report {
         let status = await MusicAuthorization.request()
         guard status == .authorized else { throw MusicError.notAuthorized }
+        let archive = await RawArchive.shared.beginAppleMusicRun()
 
         var records: [DistilledRecord] = []
 
@@ -102,15 +101,15 @@ struct AppleMusicDistiller {
         // Apple's own. Without it an Apple-only library cannot be resolved
         // against a catalogue at all, and `sources.online_resolution_policy` is
         // `catalog_ids_only`: an id may be sent, a performer's name may not.
-        async let songsTask = fetchAllPages(path: "/v1/me/library/songs?limit=100&include=catalog")
-        async let albumsTask = fetchAllPages(path: "/v1/me/library/albums?limit=100")
-        async let artistsTask = fetchAllPages(path: "/v1/me/library/artists?limit=100")
-        async let videosTask = fetchAllPages(path: "/v1/me/library/music-videos?limit=100")
-        async let playlistsTask = fetchAllPages(path: "/v1/me/library/playlists?limit=100")
-        async let recentlyAddedTask = fetchAllPages(path: "/v1/me/library/recently-added?limit=25")
-        async let recentlyPlayedTask = fetchAllPages(path: "/v1/me/recent/played/tracks?limit=30")
-        async let heavyRotationTask = fetchAllPages(path: "/v1/me/history/heavy-rotation?limit=10")
-        async let recommendationsTask = fetchAllPages(path: "/v1/me/recommendations?limit=30")
+        async let songsTask = fetchAllPages(path: "/v1/me/library/songs?limit=100&include=catalog", archive: archive)
+        async let albumsTask = fetchAllPages(path: "/v1/me/library/albums?limit=100", archive: archive)
+        async let artistsTask = fetchAllPages(path: "/v1/me/library/artists?limit=100", archive: archive)
+        async let videosTask = fetchAllPages(path: "/v1/me/library/music-videos?limit=100", archive: archive)
+        async let playlistsTask = fetchAllPages(path: "/v1/me/library/playlists?limit=100", archive: archive)
+        async let recentlyAddedTask = fetchAllPages(path: "/v1/me/library/recently-added?limit=25", archive: archive)
+        async let recentlyPlayedTask = fetchAllPages(path: "/v1/me/recent/played/tracks?limit=30", archive: archive)
+        async let heavyRotationTask = fetchAllPages(path: "/v1/me/history/heavy-rotation?limit=10", archive: archive)
+        async let recommendationsTask = fetchAllPages(path: "/v1/me/recommendations?limit=30", archive: archive)
 
         // 1. Library songs (also the id list the ratings pass works from).
         //
@@ -137,6 +136,9 @@ struct AppleMusicDistiller {
             shortfalls.add("library/songs", error, losing: ["library_song", "rating"])
         }
         let librarySongIDs = songs.compactMap { $0["id"] as? String }
+        if librarySongIDs.count != songs.count {
+            shortfalls.add("library/songs", AppleMusicPages.Failure.invalidResponse, losing: ["rating"])
+        }
         records += songs.map { makeRecord(dataType: "library_song", resource: $0) }
 
         // 2–4. Library albums, artists, music videos.
@@ -178,18 +180,34 @@ struct AppleMusicDistiller {
             }
         }
 
-        // Phase two: the two passes that need phase one's answers first. Both
-        // were loops of sequential round trips, and the ratings one grows with
-        // the size of the library — the "per-item fetch that can't be capped"
-        // CLAUDE.md warns about, in the one distiller nobody could test.
-        async let playlistItems = playlistTracks(in: playlists)
-        async let ratings = ratings(forSongIDs: librarySongIDs)
+        // Expand all returned playlists and song IDs using the existing per-request
+        // page sizes and bounded fan-out. Failures in either pass are recorded.
+        async let playlistItems = playlistTracks(in: playlists, archive: archive, shortfalls: shortfalls)
+        async let ratings = ratings(forSongIDs: librarySongIDs, archive: archive, shortfalls: shortfalls)
         records += await playlistItems
         records += await ratings
 
-        records.append(await Self.subscriptionRecord())
+        let subscription = await Self.subscriptionState()
+        records.append(Self.subscriptionRecord(subscription: subscription))
 
-        return Report(records: records, shortfalls: shortfalls.all)
+        var failures = shortfalls.all
+        if Task.isCancelled {
+            failures.append(Shortfall(endpoint: "Apple Music", reason: "collection was interrupted",
+                                      dataTypes: ["raw archive"]))
+        }
+        if let archive {
+            let staged = await RawArchive.shared.finishAppleMusicRun(
+                archive, shortfalls: failures, subscriptionState: subscription.rawValue
+            )
+            if !staged {
+                failures.append(Shortfall(endpoint: "raw archive", reason: "some files could not be staged",
+                                          dataTypes: ["raw archive"]))
+            }
+        } else if AppConfig.rawArchiveEnabled {
+            failures.append(Shortfall(endpoint: "raw archive", reason: "no signed-in Written account for the archive",
+                                      dataTypes: ["raw archive"]))
+        }
+        return Report(records: records, shortfalls: failures)
     }
 
     /// Whether this person actually has an Apple Music subscription.
@@ -230,14 +248,12 @@ struct AppleMusicDistiller {
         return subscription.canPlayCatalogContent ? .subscribed : .authorizedNoSubscription
     }
 
-    private static func subscriptionRecord() async -> DistilledRecord {
-        let state = await subscriptionState().rawValue
-
+    private static func subscriptionRecord(subscription: Subscription) -> DistilledRecord {
         return DistilledRecord(
             source: "user",
             dataType: "apple_music_subscription",
             itemID: "apple_music_subscription",
-            name: state,
+            name: subscription.rawValue,
             creator: "",
             detail: "",
             extra: "measured=1",
@@ -253,23 +269,28 @@ struct AppleMusicDistiller {
     }
 
     /// The tracks inside each playlist, several at a time.
-    private func playlistTracks(in playlists: [[String: Any]]) async -> [DistilledRecord] {
-        let wanted = playlists.prefix(AppConfig.maxPlaylistsExpanded).compactMap { playlist -> PlaylistRef? in
+    private func playlistTracks(
+        in playlists: [[String: Any]], archive: RawArchive.AppleMusicRun?, shortfalls: Shortfalls
+    ) async -> [DistilledRecord] {
+        let wanted = playlists.compactMap { playlist -> PlaylistRef? in
             guard let id = playlist["id"] as? String else { return nil }
             return PlaylistRef(id: id, name: attribute("name", of: playlist))
         }
+        if wanted.count != playlists.count {
+            shortfalls.add("library/playlists", AppleMusicPages.Failure.invalidResponse, losing: ["playlist_item"])
+        }
 
-        return await inParallel(over: Array(wanted)) { playlist in
-            // Best effort: an empty playlist returns 404, which must not sink
-            // the whole distillation.
-            guard let tracks = try? await fetchAllPages(
-                // `include=catalog` for the same reason as the library songs
-                // call: a playlist's tracks are `library-songs` and state no
-                // ISRC of their own.
-                path: "/v1/me/library/playlists/\(playlist.id)/tracks?limit=100&include=catalog"
-            ) else { return [] }
-            return tracks.map {
-                makeRecord(dataType: "playlist_item", resource: $0, detailOverride: "playlist=\(playlist.name)")
+        return await inParallel(over: wanted) { playlist in
+            do {
+                let tracks = try await fetchAllPages(
+                    path: "/v1/me/library/playlists/\(playlist.id)/tracks?limit=100&include=catalog", archive: archive
+                )
+                return tracks.map {
+                    makeRecord(dataType: "playlist_item", resource: $0, detailOverride: "playlist=\(playlist.name)")
+                }
+            } catch {
+                shortfalls.add("library/playlists/tracks", error, losing: ["playlist_item"])
+                return []
             }
         }
     }
@@ -279,12 +300,19 @@ struct AppleMusicDistiller {
     /// The endpoint answers only for songs the user actually rated, so most
     /// batches come back nearly empty — which is exactly why running them one
     /// after another was such poor value for the time it cost.
-    private func ratings(forSongIDs ids: [String]) async -> [DistilledRecord] {
-        let capped = Array(ids.prefix(AppConfig.maxSongsRated))
-        return await inParallel(over: capped.chunked(into: 100)) { batch in
-            guard let rated = try? await fetchAllPages(
-                path: "/v1/me/ratings/library-songs?ids=\(batch.joined(separator: ","))"
-            ) else { return [] }
+    private func ratings(
+        forSongIDs ids: [String], archive: RawArchive.AppleMusicRun?, shortfalls: Shortfalls
+    ) async -> [DistilledRecord] {
+        return await inParallel(over: ids.chunked(into: 100)) { batch in
+            let rated: [[String: Any]]
+            do {
+                rated = try await fetchAllPages(
+                    path: "/v1/me/ratings/library-songs?ids=\(batch.joined(separator: ","))", archive: archive
+                )
+            } catch {
+                shortfalls.add("ratings/library-songs", error, losing: ["rating"])
+                return []
+            }
             return rated.map { resource in
                 let value = (resource["attributes"] as? [String: Any])?["value"] as? Int ?? 0
                 return DistilledRecord(
@@ -326,7 +354,7 @@ struct AppleMusicDistiller {
             // One new task for each that finishes, so `limit` stay in flight.
             while let batch = await group.next() {
                 collected += batch
-                if index < items.count {
+                if index < items.count, !Task.isCancelled {
                     let item = items[index]
                     group.addTask { await work(item) }
                     index += 1
@@ -341,59 +369,14 @@ struct AppleMusicDistiller {
     /// Fetches a paginated Apple Music API endpoint, following `next` links.
     /// Resources are returned as raw dictionaries because each endpoint mixes
     /// resource types (songs, albums, playlists, stations...).
-    private func fetchAllPages(path: String) async throws -> [[String: Any]] {
-        var resources: [[String: Any]] = []
-        var nextPath: String? = path
-
-        for _ in 0..<AppConfig.maxPagesPerEndpoint {
-            guard let currentPath = nextPath,
-                  let url = URL(string: Self.apiBase + currentPath)
-            else { break }
-
-            let urlRequest = URLRequest(url: url)
-            let request = MusicDataRequest(urlRequest: urlRequest)
-            let response = try await request.response()
-
-            // **The one Apple source with a body to keep.** MusicKit manages
-            // the tokens but `MusicDataRequest` is Apple Music's web API, so
-            // this is bytes off the wire in the same sense YouTube's are —
-            // unlike `MusicLibraryDistiller`, whose `MPMediaQuery` returns
-            // objects and has to be serialised instead.
-            await RawArchive.shared.captureResponse(
-                source: "apple_music", endpoint: currentPath,
-                request: urlRequest, data: response.data
-            )
-
-            guard let json = try JSONSerialization.jsonObject(with: response.data) as? [String: Any] else { break }
-            resources += json["data"] as? [[String: Any]] ?? []
-            nextPath = (json["next"] as? String).map { carrying(queryOf: path, onto: $0) }
-            if nextPath == nil { break }
+    private func fetchAllPages(path: String, archive: RawArchive.AppleMusicRun?) async throws -> [[String: Any]] {
+        try await AppleMusicPages.read(path: path) { urlRequest in
+            try await MusicDataRequest(urlRequest: urlRequest).response().data
+        } capture: { urlRequest, data in
+            if let archive {
+                await RawArchive.shared.captureAppleMusicPage(archive, request: urlRequest, data: data)
+            }
         }
-        return resources
-    }
-
-    /// Apple's `next` states the offset and forgets everything else.
-    ///
-    /// **Measured 2026-08-14: `include=catalog` reached exactly 100 of 320
-    /// library songs — one page.** The paging link comes back as
-    /// `/v1/me/library/songs?offset=100` with no `include`, so every page after
-    /// the first returned library resources with no catalogue relationship and
-    /// therefore no ISRC. Nothing failed; the field was simply absent for 69% of
-    /// the library, which reads exactly like Apple not having the data.
-    ///
-    /// Carried generically rather than by re-appending the one parameter,
-    /// because the next `include` or `extend` added here would land the same way
-    /// and the symptom is a quietly incomplete answer rather than an error.
-    /// Anything the paging link states itself wins — the offset is its business.
-    private func carrying(queryOf original: String, onto next: String) -> String {
-        guard var components = URLComponents(string: next),
-              let originalItems = URLComponents(string: original)?.queryItems
-        else { return next }
-        var items = components.queryItems ?? []
-        let stated = Set(items.map(\.name))
-        items += originalItems.filter { !stated.contains($0.name) }
-        components.queryItems = items
-        return components.string ?? next
     }
 
     // MARK: - Normalization
