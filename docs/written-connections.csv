@@ -23,7 +23,7 @@ Lifestyle,Apple Photos,"iOS system permission (PhotoKit), one tap, no login; ana
 Lifestyle,Amazon,In-app sign-in on Amazon's mobile page (login kept on the phone),"Order history year by year: product title, ASIN, date",Connected (live in 1.0.1),
 Games,Steam,Steam OpenID sign-in and official Web API via our server,"Profile, Steam level, owned games and playtime, recently played games",Connected (live in 1.0.1),"Steam privacy settings control game visibility. The internal pilot can retain the original API responses in private Supabase storage."
 Games,Xbox,"Microsoft OAuth (XboxLive.signin), consumers authority",Title history (games played),Hidden,"The documented achievement API covers titles with achievement activity. Written's existing reader uses the undocumented titlehub endpoint."
-Games,PlayStation,In-app sign-in on Sony's page (login kept on the phone),Played games and purchased games,Connected (live in 1.0.1),
+Games,PlayStation,Internal GraphQL and library page,Played games and purchased games,Hidden,"Paused pending a documented API for full account play history."
 Games,Twitch,Twitch OAuth (user:read:follows) via our server,"Profile, followed channels, channel metadata, and current followed live streams",Connected (live in 1.0.1),"The internal pilot can save raw API pages in private Supabase storage. Twitch revokes the access token after the import. Helix has no viewer watch-history endpoint."
 Pets,Chewy,In-app sign-in (login kept on the phone),"Pets on the account, purchased products",Connected (live in 1.0.1),
 Pets,PetSmart,In-app sign-in (login kept on the phone),"Pets on the account, purchased products",Connected (live in 1.0.1),

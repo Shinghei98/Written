@@ -31,7 +31,6 @@ final class DistillViewModel: ObservableObject {
     @Published var showsXArchiveConsent = false
     @Published private(set) var xArchiveAccount: String?
     @Published var duolingoStatus: SourceStatus = .idle
-    @Published var playstationStatus: SourceStatus = .idle
     @Published var photosStatus: SourceStatus = .idle
     @Published var netflixStatus: SourceStatus = .idle
     @Published var crunchyrollStatus: SourceStatus = .idle
@@ -244,7 +243,7 @@ final class DistillViewModel: ObservableObject {
         var running: Set<String> = []
         for source in ["youtube", "apple_music", "health", "apple_podcasts",
                        "apple_calendar", "google_calendar", "outlook_calendar",
-                       "spotify", "steam", "photos", "netflix", "crunchyroll", "chewy", "petsmart", "twitch", "app_store", "playstation", "safari", "amazon", "petco", "disney_plus", "hulu", "prime_video", "hbo_max", "twitter", "duolingo"]
+                       "spotify", "steam", "photos", "netflix", "crunchyroll", "chewy", "petsmart", "twitch", "app_store", "safari", "amazon", "petco", "disney_plus", "hulu", "prime_video", "hbo_max", "twitter", "duolingo"]
             where status(for: source).isRunning {
             running.insert(source)
         }
@@ -265,7 +264,6 @@ final class DistillViewModel: ObservableObject {
         case "spotify": return spotifyStatus
         case "steam": return steamStatus
         case "twitch": return twitchStatus
-        case "playstation": return playstationStatus
         case "app_store": return appStoreStatus
         case "photos": return photosStatus
         case "safari": return safariStatus
@@ -343,7 +341,7 @@ final class DistillViewModel: ObservableObject {
     /// get the grace time only.
     private func readsInWebPage(_ source: String) -> Bool {
         return ["netflix", "crunchyroll", "disney_plus", "hulu", "prime_video", "hbo_max",
-                "amazon", "playstation", "chewy", "petsmart", "petco"].contains(source)
+                "amazon", "chewy", "petsmart", "petco"].contains(source)
     }
 
     private func keepGoingOffScreen(_ source: String) {
@@ -393,7 +391,6 @@ final class DistillViewModel: ObservableObject {
         case "twitter":
             if AppConfig.xReplayEnabled { showsXArchiveConsent = true }
         case "duolingo": distillDuolingo()
-        case "playstation": distillStreaming("playstation")
         case "app_store": distillAppStore()
         case "photos": distillPhotos()
         case "safari": distillSafari()
@@ -1378,7 +1375,6 @@ final class DistillViewModel: ObservableObject {
         case "netflix": netflixStatus = status
         case "crunchyroll": crunchyrollStatus = status
         case "chewy": chewyStatus = status
-        case "playstation": playstationStatus = status
         case "amazon": amazonStatus = status
         case "petco": petcoStatus = status
         case "disney_plus": disneyPlusStatus = status
