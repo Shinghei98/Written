@@ -82,6 +82,9 @@ enum RawArchiveSerialiser {
     static func event(_ event: EKEvent) -> [String: Any] {
         var dictionary: [String: Any] = [
             "event_identifier": event.eventIdentifier ?? "",
+            "calendar_item_identifier": event.calendarItemIdentifier,
+            "calendar_identifier": event.calendar?.calendarIdentifier ?? "",
+            "occurrence_date": iso(event.occurrenceDate),
             "title": event.title ?? "",
             "is_all_day": event.isAllDay,
             "status": event.status.rawValue,
@@ -115,7 +118,16 @@ enum RawArchiveSerialiser {
                     "frequency": rule.frequency.rawValue,
                     "interval": rule.interval,
                     "end_date": iso(rule.recurrenceEnd?.endDate),
-                    "occurrence_count": rule.recurrenceEnd?.occurrenceCount ?? 0
+                    "occurrence_count": rule.recurrenceEnd?.occurrenceCount ?? 0,
+                    "first_day_of_week": rule.firstDayOfTheWeek,
+                    "days_of_week": (rule.daysOfTheWeek ?? []).map {
+                        ["day": $0.dayOfTheWeek.rawValue, "week_number": $0.weekNumber]
+                    },
+                    "days_of_month": (rule.daysOfTheMonth ?? []).map(\.intValue),
+                    "months_of_year": (rule.monthsOfTheYear ?? []).map(\.intValue),
+                    "weeks_of_year": (rule.weeksOfTheYear ?? []).map(\.intValue),
+                    "days_of_year": (rule.daysOfTheYear ?? []).map(\.intValue),
+                    "set_positions": (rule.setPositions ?? []).map(\.intValue),
                 ] as [String: Any]
             }
         }

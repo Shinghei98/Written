@@ -431,6 +431,8 @@ final class DistillViewModel: ObservableObject {
     /// the session would be retention with extra steps.
     func signOutLocalState() {
         googleOAuth.disconnect()
+        googleCalendarOAuth.disconnect()
+        outlookCalendarOAuth.disconnect()
         xboxOAuth.disconnect()
         // Kept streaming logins go with the account that kept them.
         StreamingCredentials.deleteAll()
@@ -1166,71 +1168,16 @@ final class DistillViewModel: ObservableObject {
         }
     }
 
-    /// Apple Calendar: the events someone keeps, and the calendars they sit in.
-    ///
-    /// Unlike Health, the rows are kept and synced — the titles are the signal
-    /// here rather than something to reduce to a count. See `CalendarDistiller`
-    /// for what that means for other people's names.
     func distillCalendar() {
-        guard !calendarStatus.isRunning else { return }
-        calendarStatus = .running
-        Task {
-            do {
-                let newRecords = try await CalendarDistiller().distill()
-                // **A granted permission over an empty calendar is connected.**
-                //
-                // This used to require at least one `event` row, on the reading
-                // that granted-and-empty is indistinguishable from declined —
-                // the way an empty HealthKit read genuinely is. For EventKit
-                // that reading was wrong: `requestFullAccessToEvents` returns
-                // false when access is refused and `distill` throws
-                // `.notAuthorized` on it, so reaching this line already means
-                // the permission was given. The two were never confusable here.
-                //
-                // The cost of the old guard fell on exactly the people least
-                // able to work it out: a quiet calendar, or a fresh phone,
-                // could not connect *anything*, because this is the one source
-                // needing no subscription and no external account. It ended the
-                // flow with "we found nothing" and no way forward.
-                replaceRecords(from: "apple_calendar", with: newRecords)
-                calendarStatus = .done(count: newRecords.count)
-            } catch {
-                calendarStatus = .failed(message: error.localizedDescription)
-            }
+        distillCalendarSource("apple_calendar", status: \.calendarStatus) {
+            try await CalendarDistiller().distill()
         }
     }
 
-    /// Google Calendar, for people whose phone is not already supplying it.
-    ///
-    /// **Not offered where a Google account is already on the device** — see
-    /// `CalendarDistiller.hasGoogleAccountOnDevice`. This is the guard behind
-    /// that, because a hidden row is a drawing and not a rule: somebody who adds
-    /// the account to their phone *after* connecting here would otherwise start
-    /// collecting every event twice.
     func distillGoogleCalendar() {
-        guard !googleCalendarStatus.isRunning else { return }
-        googleCalendarStatus = .running
-        Task {
-            do {
-                let newRecords = try await GoogleCalendarDistiller(oauth: googleCalendarOAuth).distill()
-                // An account with calendars and no events is a real answer and
-                // not a useful one, and it looks exactly like a refused grant —
-                // the same reason Apple Calendar and Health both fail loudly on
-                // nothing.
-                guard newRecords.contains(where: { $0.dataType == "event" }) else {
-                    googleCalendarStatus = .failed(
-                        message: "No events in that Google Calendar."
-                    )
-                    return
-                }
-                replaceRecords(from: "google_calendar", with: newRecords)
-                googleCalendarStatus = .done(count: newRecords.count)
-            } catch OAuthPKCEService.OAuthError.cancelled {
-                // Closing the browser sheet is not a failure.
-                googleCalendarStatus = .idle
-            } catch {
-                googleCalendarStatus = Self.status(after: error)
-            }
+        distillCalendarSource("google_calendar", status: \.googleCalendarStatus,
+                              emptyMessage: "No events in that Google Calendar.") {
+            try await GoogleCalendarDistiller(oauth: self.googleCalendarOAuth).distill()
         }
     }
 
@@ -1473,28 +1420,39 @@ final class DistillViewModel: ObservableObject {
     }
 
     func distillOutlookCalendar() {
-        guard !outlookCalendarStatus.isRunning else { return }
-        outlookCalendarStatus = .running
+        distillCalendarSource("outlook_calendar", status: \.outlookCalendarStatus,
+                              emptyMessage: "No events in that Outlook calendar.") {
+            try await OutlookCalendarDistiller(oauth: self.outlookCalendarOAuth).distill()
+        }
+    }
+
+    private func distillCalendarSource(
+        _ source: String, status: ReferenceWritableKeyPath<DistillViewModel, SourceStatus>,
+        emptyMessage: String? = nil, load: @escaping () async throws -> CalendarImportReport
+    ) {
+        guard !self[keyPath: status].isRunning, !isDisconnectingAll else { return }
+        self[keyPath: status] = .running
+        let owner = AccountScope.current
         Task {
+            defer { Task(priority: .utility) { await RawArchive.shared.flushReplayArchives() } }
             do {
-                let newRecords = try await OutlookCalendarDistiller(
-                    oauth: outlookCalendarOAuth
-                ).distill()
-                // Same reading as Google Calendar: an account with calendars
-                // and no events is a real answer that is indistinguishable
-                // from a refused grant, so it fails loudly.
-                guard newRecords.contains(where: { $0.dataType == "event" }) else {
-                    outlookCalendarStatus = .failed(
-                        message: "No events in that Outlook calendar."
-                    )
+                let report = try await load()
+                guard AccountScope.current == owner else { return }
+                guard !isDisconnectingAll else {
+                    self[keyPath: status] = .idle
                     return
                 }
-                replaceRecords(from: "outlook_calendar", with: newRecords)
-                outlookCalendarStatus = .done(count: newRecords.count)
-            } catch OAuthPKCEService.OAuthError.cancelled {
-                outlookCalendarStatus = .idle
+                if let emptyMessage, !report.records.contains(where: { $0.dataType == "event" }) {
+                    self[keyPath: status] = .failed(message: emptyMessage)
+                    return
+                }
+                replaceRecords(from: source, with: report.records)
+                self[keyPath: status] = report.archiveStaged
+                    ? .done(count: report.records.count)
+                    : .partial(count: report.records.count, missing: ["raw_archive"])
             } catch {
-                outlookCalendarStatus = Self.status(after: error)
+                guard AccountScope.current == owner else { return }
+                self[keyPath: status] = isDisconnectingAll ? .idle : Self.status(after: error)
             }
         }
     }
@@ -2858,6 +2816,7 @@ final class DistillViewModel: ObservableObject {
             // be used for a retry that is not going to be offered anyway.
             await googleOAuth.revoke()
             await googleCalendarOAuth.revoke()
+            outlookCalendarOAuth.disconnect()
             spotifyOAuth.disconnect()
             xboxOAuth.disconnect()
             // The kept Netflix and Crunchyroll logins: disconnecting is the

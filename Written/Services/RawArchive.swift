@@ -3,6 +3,7 @@ import Compression
 import CryptoKit
 import MusicKit
 import MediaPlayer
+import EventKit
 
 /// A copy of what each source actually said, before Written made anything of it.
 ///
@@ -138,7 +139,8 @@ actor RawArchive {
     }
 
     func capturePage(
-        _ run: CaptureRun, request: URLRequest, data: Data, httpStatus: Int? = nil
+        _ run: CaptureRun, request: URLRequest, data: Data, httpStatus: Int? = nil,
+        bodyFiltered: Bool = false
     ) {
         let endpoint = request.url?.path ?? ""
         let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
@@ -151,6 +153,7 @@ actor RawArchive {
             "body_sha256": hash,
         ]
         envelope["http_status"] = httpStatus
+        if bodyFiltered { envelope["body_filtered"] = true }
         if let text = String(data: data, encoding: .utf8), Data(text.utf8) == data {
             envelope["body_utf8"] = text
         } else {
@@ -208,7 +211,8 @@ actor RawArchive {
         _ run: CaptureRun,
         shortfalls: [Shortfall],
         subscriptionState: String? = nil,
-        observedObjects: [String: Int]? = nil
+        observedObjects: [String: Int]? = nil,
+        requestedWindow: DateInterval? = nil
     ) -> Bool {
         guard let capture = captures.removeValue(forKey: run.id),
               AccountScope.current == run.owner
@@ -232,6 +236,12 @@ actor RawArchive {
         ]
         manifest["subscription_state"] = subscriptionState
         manifest["objects_observed"] = observedObjects
+        if let requestedWindow {
+            manifest["requested_window"] = [
+                "start": formatter.string(from: requestedWindow.start),
+                "end": formatter.string(from: requestedWindow.end),
+            ]
+        }
         let saved = stageReplay(manifest, filename: ReplayArchiveFormat.manifestName(runKey: run.key),
                                 source: run.source)
         return saved && allPagesStaged
@@ -529,6 +539,15 @@ actor RawArchive {
         if name.hasPrefix(ReplayArchiveSource.applePodcasts.filenamePrefix) {
             return MPMediaLibrary.authorizationStatus() == .authorized ? .applePodcasts : nil
         }
+        if name.hasPrefix(ReplayArchiveSource.appleCalendar.filenamePrefix) {
+            let status = EKEventStore.authorizationStatus(for: .event)
+            if #available(iOS 17.0, *) { return status == .fullAccess ? .appleCalendar : nil }
+            return status == .authorized ? .appleCalendar : nil
+        }
+        // Old remote calendar files were captured without field and privacy
+        // filters. Only newly scoped runs enter this upload queue.
+        if ReplayArchiveFormat.isRunObject(name, source: .googleCalendar) { return .googleCalendar }
+        if ReplayArchiveFormat.isRunObject(name, source: .outlookCalendar) { return .outlookCalendar }
         if name.hasPrefix(ReplayArchiveSource.youtube.filenamePrefix),
            let origin = ReplayArchiveFormat.youtubeExpirationOrigin(name),
            origin > Date().addingTimeInterval(-29 * 86_400) {

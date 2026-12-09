@@ -39,51 +39,56 @@ struct GoogleCalendarDistiller {
         self.oauth = oauth
     }
 
-    /// The same window `CalendarDistiller` uses, and for the same reason: a
-    /// ticket bought today for November only exists ahead of now, and a trip is
-    /// what sits outside a year.
-    private static var window: (from: Date, to: Date) {
-        let now = Date()
-        return (
-            now.addingTimeInterval(-Double(AppConfig.calendarLookbackDays) * 86_400),
-            now.addingTimeInterval(Double(AppConfig.calendarLookaheadDays) * 86_400)
-        )
-    }
-
-    func distill() async throws -> [DistilledRecord] {
-        // Throws rather than answering nil — `OAuthPKCEService` reports a
-        // missing or refused grant as an error, which is right: an empty
-        // calendar and a revoked connection must not look the same.
+    func distill() async throws -> CalendarImportReport {
+        let owner = AccountScope.current
         let token = try await oauth.validAccessToken()
+        guard AccountScope.current == owner else { throw CalendarArchivePages.Failure.accountChanged }
 
+        let now = Date()
+        let window = DateInterval(
+            start: now.addingTimeInterval(-Double(AppConfig.calendarLookbackDays) * 86_400),
+            end: now.addingTimeInterval(Double(AppConfig.calendarLookaheadDays) * 86_400)
+        )
+        let archive = await RawArchive.shared.beginRun(source: .googleCalendar, expectedOwner: owner)
         var records: [DistilledRecord] = []
-        var seen = Set<String>()
+        var seen: Set<String> = []
+        var counts = ["calendar": 0, "event": 0]
+        var endpoint = "calendarList"
 
-        for calendar in try await calendars(token: token) {
-            // **Excluded before a single event is fetched.** Holiday and
-            // birthday calendars are the bulk of most accounts — measured at
-            // fifteen to one on a real device — and not asking for them at all
-            // is cheaper than filtering them afterwards and kinder to the quota.
-            guard !CalendarDistiller.isGenerated(calendar.summary) else { continue }
-            records.append(Self.record(for: calendar))
-            // **Events are read from owned calendars only**, because the grant
-            // is `calendar.events.owned.readonly`: a shared or subscribed
-            // calendar would answer 403 and abort the whole distill. Its name
-            // (recorded above, under the list scope) is still a signal.
-            guard calendar.accessRole == "owner" else { continue }
-
-            for event in try await events(in: calendar.id, token: token) {
-                guard let record = Self.record(for: event, calendar: calendar) else { continue }
-                // One row per recurring series, matching the Apple path: a
-                // weekly standup is one fact about somebody's week, not
-                // fifty-two. `recurringEventId` groups the occurrences and the
-                // first in the window wins.
-                guard seen.insert(record.itemID).inserted else { continue }
-                records.append(record)
-                if records.count >= AppConfig.maxCalendarEvents { return records }
+        do {
+            let entries = try await calendars(token: token, owner: owner, archive: archive)
+            counts["calendar"] = entries.count
+            for calendar in entries where !CalendarDistiller.isGenerated(calendar.summary) {
+                if records.count < AppConfig.maxCalendarEvents { records.append(Self.record(for: calendar)) }
+                guard calendar.accessRole == "owner" else { continue }
+                endpoint = "events"
+                try await events(in: calendar.id, window: window, token: token, owner: owner, archive: archive) { events in
+                    counts["event", default: 0] += events.count
+                    for event in events where records.count < AppConfig.maxCalendarEvents {
+                        guard let record = Self.record(for: event, calendar: calendar),
+                              seen.insert(record.itemID).inserted else { continue }
+                        records.append(record)
+                    }
+                }
             }
+        } catch {
+            if let archive {
+                await RawArchive.shared.finishRun(
+                    archive, shortfalls: [.init(endpoint: endpoint, reason: CalendarArchivePages.Failure.code(for: error),
+                                                dataTypes: ["raw_archive"])],
+                    observedObjects: counts, requestedWindow: window
+                )
+            }
+            throw error
         }
-        return records
+
+        var saved = !AppConfig.rawArchiveEnabled
+        if let archive {
+            saved = await RawArchive.shared.finishRun(
+                archive, shortfalls: [], observedObjects: counts, requestedWindow: window
+            )
+        }
+        return CalendarImportReport(records: records, archiveStaged: saved)
     }
 
     // MARK: - Fetching
@@ -123,83 +128,73 @@ struct GoogleCalendarDistiller {
         var eventType: String?
     }
 
-    private func calendars(token: String) async throws -> [CalendarEntry] {
-        struct Page: Decodable { var items: [CalendarEntry]? }
-        let data = try await get(
-            "https://www.googleapis.com/calendar/v3/users/me/calendarList",
-            query: ["minAccessRole": "reader", "maxResults": "250"],
-            token: token
-        )
-        return (try? JSONDecoder().decode(Page.self, from: data))?.items ?? []
+    private struct Page<Item: Decodable>: Decodable {
+        let kind: String
+        let items: [Item]?
+        let nextPageToken: String?
     }
 
-    private func events(in calendarID: String, token: String) async throws -> [EventEntry] {
-        struct Page: Decodable {
-            var items: [EventEntry]?
-            var nextPageToken: String?
+    private func calendars(token: String, owner: String, archive: RawArchive.CaptureRun?) async throws -> [CalendarEntry] {
+        var entries: [CalendarEntry] = []
+        try await CalendarArchivePages.follow { cursor in
+            var query = ["minAccessRole": "reader", "maxResults": "250",
+                         "fields": CalendarArchivePages.googleCalendarFields]
+            query["pageToken"] = cursor
+            let data = try await get("https://www.googleapis.com/calendar/v3/users/me/calendarList",
+                                     query: query, token: token, owner: owner, archive: archive)
+            let page = try JSONDecoder().decode(Page<CalendarEntry>.self, from: data)
+            guard page.kind == "calendar#calendarList" else { throw CalendarArchivePages.Failure.unreadablePage }
+            entries += page.items ?? []
+            return page.nextPageToken
         }
-        let window = Self.window
-        var all: [EventEntry] = []
-        var pageToken: String?
-        var pages = 0
+        return entries
+    }
 
-        repeat {
+    private func events(
+        in calendarID: String, window: DateInterval, token: String, owner: String,
+        archive: RawArchive.CaptureRun?, consume: ([EventEntry]) -> Void
+    ) async throws {
+        let path = "https://www.googleapis.com/calendar/v3/calendars/"
+            + (calendarID.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? calendarID)
+            + "/events"
+        try await CalendarArchivePages.follow { cursor in
             var query = [
-                "timeMin": Self.rfc3339.string(from: window.from),
-                "timeMax": Self.rfc3339.string(from: window.to),
-                // Google expands a recurring series only when asked. Left off,
-                // one row comes back per series — which is exactly what this
-                // wants, and saves expanding a decade of standups to discard
-                // them.
-                "singleEvents": "false",
-                "maxResults": "250",
-                // Cancelled events are still returned by default and are noise.
-                "showDeleted": "false",
+                "timeMin": Self.rfc3339.string(from: window.start),
+                "timeMax": Self.rfc3339.string(from: window.end),
+                // The series and its recurrence rules can reproduce its schedule.
+                "singleEvents": "false", "showDeleted": "false", "maxResults": "250",
+                "fields": CalendarArchivePages.googleEventFields,
             ]
-            if let pageToken { query["pageToken"] = pageToken }
-
-            let data = try await get(
-                "https://www.googleapis.com/calendar/v3/calendars/"
-                    + (calendarID.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? calendarID)
-                    + "/events",
-                query: query,
-                token: token
-            )
-            let page = try? JSONDecoder().decode(Page.self, from: data)
-            all += page?.items ?? []
-            pageToken = page?.nextPageToken
-            pages += 1
-            // The same ceiling every fetch in this project has: an uncapped one
-            // is a request that gets slower for the people who use the app most.
-        } while pageToken != nil && pages < AppConfig.maxPagesPerEndpoint
-
-        return all
+            query["pageToken"] = cursor
+            let data = try await get(path, query: query, token: token, owner: owner, archive: archive)
+            let page = try JSONDecoder().decode(Page<EventEntry>.self, from: data)
+            guard page.kind == "calendar#events" else { throw CalendarArchivePages.Failure.unreadablePage }
+            consume(page.items ?? [])
+            return page.nextPageToken
+        }
     }
 
-    private func get(_ url: String, query: [String: String], token: String) async throws -> Data {
+    private func get(
+        _ url: String, query: [String: String], token: String, owner: String, archive: RawArchive.CaptureRun?
+    ) async throws -> Data {
+        guard AccountScope.current == owner else { throw CalendarArchivePages.Failure.accountChanged }
         var components = URLComponents(string: url)
-        components?.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) }
-        guard let requestURL = components?.url else {
-            throw CalendarError.server("Bad URL for \(url).")
+        components?.queryItems = query.sorted(by: { $0.key < $1.key }).map {
+            URLQueryItem(name: $0.key, value: $0.value)
         }
-        var request = URLRequest(url: requestURL)
+        guard let requestURL = components?.url else { throw CalendarArchivePages.Failure.invalidContinuation }
+        var request = URLRequest(url: requestURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-
         let (data, response) = try await URLSession.shared.data(for: request)
-        // Kept before the status is judged: Google's error body is the thing
-        // that tells a revoked grant from an exhausted quota, and it is worth
-        // keeping precisely on the runs that produced no events.
-        await RawArchive.shared.captureResponse(
-            source: "google_calendar", endpoint: url, request: request, data: data
-        )
+        guard AccountScope.current == owner else { throw CalendarArchivePages.Failure.accountChanged }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
-            // Google's error body carries a message worth surfacing — a revoked
-            // grant and a quota exhaustion look identical otherwise, and one is
-            // the user's to fix while the other is ours.
             let detail = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])
-                .flatMap { ($0?["error"] as? [String: Any])?["message"] as? String }
+                .flatMap { ($0["error"] as? [String: Any])?["message"] as? String }
             throw CalendarError.server(detail ?? "Google Calendar said \(status).")
+        }
+        if let archive {
+            await RawArchive.shared.capturePage(archive, request: request, data: data, httpStatus: status)
         }
         return data
     }

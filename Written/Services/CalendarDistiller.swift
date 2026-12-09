@@ -64,13 +64,59 @@ struct CalendarDistiller {
         return status == .denied || status == .restricted
     }
 
-    func distill() async throws -> [DistilledRecord] {
+    func distill() async throws -> CalendarImportReport {
+        let owner = AccountScope.current
         guard try await requestAccess() else { throw CalendarError.notAuthorized }
+        guard AccountScope.current == owner else { throw CalendarArchivePages.Failure.accountChanged }
 
         let calendars = store.calendars(for: .event)
-        var records = calendars.map(Self.record(for:))
-        records += try await events(in: calendars.filter(Self.isPersonal))
-        return records
+        let personal = calendars.filter(Self.isPersonal)
+        let now = Date()
+        let calendar = Calendar.current
+        let window = DateInterval(
+            start: calendar.date(byAdding: .day, value: -AppConfig.calendarLookbackDays, to: now) ?? now,
+            end: calendar.date(byAdding: .day, value: AppConfig.calendarLookaheadDays, to: now) ?? now
+        )
+        let run = await RawArchive.shared.beginRun(source: .appleCalendar, expectedOwner: owner)
+        var shortfalls: [RawArchive.Shortfall] = []
+        if let run {
+            for range in CalendarArchivePages.ranges(count: personal.count) {
+                let objects = personal[range].map { calendar -> [String: Any] in
+                    [
+                        "calendar_identifier": calendar.calendarIdentifier,
+                        "title": calendar.title,
+                        "source_title": calendar.source?.title ?? "",
+                        "source_type": calendar.source?.sourceType.rawValue ?? -1,
+                        "calendar_type": calendar.type.rawValue,
+                        "is_subscribed": calendar.isSubscribed,
+                        "allows_content_modifications": calendar.allowsContentModifications,
+                    ]
+                }
+                if !(await Self.capture(run, endpoint: "calendar", objects: objects)) {
+                    shortfalls.append(.init(endpoint: "calendar", reason: "page_staging_failed", dataTypes: ["raw_archive"]))
+                }
+            }
+        }
+
+        let events = await events(in: personal, window: window, now: now, owner: owner, run: run)
+        shortfalls += events.shortfalls
+        var saved = !AppConfig.rawArchiveEnabled
+        if let run {
+            let manifests = await RawArchive.shared.finishRun(
+                run, shortfalls: shortfalls, observedObjects: ["calendar": personal.count, "event": events.observed],
+                requestedWindow: window
+            )
+            saved = manifests && shortfalls.isEmpty
+        }
+        guard AccountScope.current == owner else { throw CalendarArchivePages.Failure.accountChanged }
+        return CalendarImportReport(records: calendars.map(Self.record(for:)) + events.records, archiveStaged: saved)
+    }
+
+    private static func capture(_ run: RawArchive.CaptureRun, endpoint: String, objects: [[String: Any]]) async -> Bool {
+        guard let data = RawArchiveSerialiser.envelope(
+            source: ReplayArchiveSource.appleCalendar.rawValue, kind: endpoint, objects: objects
+        ) else { return false }
+        return await RawArchive.shared.captureFrameworkPage(run, endpoint: endpoint, data: data)
     }
 
     /// Whether a calendar's events say anything about *this* person.
@@ -197,78 +243,50 @@ struct CalendarDistiller {
     /// Both directions on purpose: the past is what someone did, the future is
     /// what they have committed to, and a ticket bought today for a gig in
     /// November only exists ahead of now.
-    private func events(in calendars: [EKCalendar]) async throws -> [DistilledRecord] {
-        guard !calendars.isEmpty else { return [] }
+    private func events(
+        in calendars: [EKCalendar], window: DateInterval, now: Date, owner: String, run: RawArchive.CaptureRun?
+    ) async -> (records: [DistilledRecord], observed: Int, shortfalls: [RawArchive.Shortfall]) {
+        guard !calendars.isEmpty else { return ([], 0, []) }
 
-        let now = Date()
-        let calendar = Calendar.current
-        guard let start = calendar.date(byAdding: .day, value: -AppConfig.calendarLookbackDays, to: now),
-              let end = calendar.date(byAdding: .day, value: AppConfig.calendarLookaheadDays, to: now)
-        else { return [] }
-
-        // EventKit's fetch is synchronous and can take a moment on a busy
-        // calendar, so it happens off the main actor.
         let store = self.store
-        return await Task.detached(priority: .userInitiated) { () -> [DistilledRecord] in
+        return await Task.detached(priority: .userInitiated) { () -> ([DistilledRecord], Int, [RawArchive.Shortfall]) in
             var records: [DistilledRecord] = []
-            var seen = Set<String>()
-
-            // The year-long chunks, built up front so they can be ordered.
-            var windows: [(start: Date, end: Date)] = []
-            var cursor = start
-            while cursor < end {
-                let next = min(calendar.date(byAdding: .year, value: 1, to: cursor) ?? end, end)
-                windows.append((cursor, next))
+            var seen: Set<String> = []
+            var shortfalls: [RawArchive.Shortfall] = []
+            var observed = 0
+            let calendar = Calendar.current
+            var windows: [DateInterval] = []
+            var cursor = window.start
+            while cursor < window.end {
+                let next = min(calendar.date(byAdding: .year, value: 1, to: cursor) ?? window.end, window.end)
+                windows.append(DateInterval(start: cursor, end: next))
                 cursor = next
             }
-
-            // **Nearest to today first, and that is the cap's doing.** The walk
-            // used to run oldest to newest and `return` on `maxCalendarEvents`,
-            // which was harmless across an eighteen-month window and is not
-            // across ten years: a decade of standing meetings would fill the
-            // ceiling somewhere in 2021 and the fetch would stop before reaching
-            // anything ahead of now — losing the booked trip that is the whole
-            // reason the window was widened.
-            //
-            // Outward from today, a cap costs the furthest year in whichever
-            // direction, which is the year worth losing.
-            let now = now
             windows.sort {
                 min(abs($0.start.timeIntervalSince(now)), abs($0.end.timeIntervalSince(now)))
                     < min(abs($1.start.timeIntervalSince(now)), abs($1.end.timeIntervalSince(now)))
             }
 
-            for window in windows {
-                let predicate = store.predicateForEvents(
-                    withStart: window.start, end: window.end, calendars: calendars
-                )
+            for chunk in windows {
+                guard AccountScope.current == owner else { break }
+                let predicate = store.predicateForEvents(withStart: chunk.start, end: chunk.end, calendars: calendars)
                 let matched = store.events(matching: predicate)
-                // **Archived before the cap and before the dedupe**, because
-                // both are Written's readings rather than the calendar's
-                // answer: `maxCalendarEvents` stops at a number and the
-                // recurring-identifier dedupe keeps one occurrence of fifty-two.
-                // An archive that inherited those would be a copy of what we
-                // chose to look at, which is what `distilled_records` already is.
-                if let payload = RawArchiveSerialiser.envelope(
-                    source: "apple_calendar", kind: "event",
-                    objects: matched.map(RawArchiveSerialiser.event)
-                ) {
-                    await RawArchive.shared.captureEncoded(
-                        source: "apple_calendar", endpoint: "event", payload: payload
-                    )
+                observed += matched.count
+                if let run {
+                    for range in CalendarArchivePages.ranges(count: matched.count) {
+                        let objects = matched[range].map(RawArchiveSerialiser.event)
+                        if !(await Self.capture(run, endpoint: "event", objects: objects)) {
+                            shortfalls.append(.init(endpoint: "event", reason: "page_staging_failed",
+                                                    dataTypes: ["raw_archive"]))
+                        }
+                    }
                 }
-                for event in matched {
-                    guard records.count < AppConfig.maxCalendarEvents else { return records }
+                for event in matched where records.count < AppConfig.maxCalendarEvents {
                     let record = Self.record(for: event)
-                    // A repeating event yields one occurrence per instance and
-                    // the identifier is shared across them, so without this a
-                    // weekly standup becomes fifty-two rows that say one thing.
-                    // The first occurrence in the window wins.
-                    guard seen.insert(record.itemID).inserted else { continue }
-                    records.append(record)
+                    if seen.insert(record.itemID).inserted { records.append(record) }
                 }
             }
-            return records
+            return (records, observed, shortfalls)
         }.value
     }
 

@@ -4,6 +4,9 @@ import zlib
 enum ReplayArchiveSource: String, CaseIterable, Sendable {
     case appleMusic = "apple_music"
     case applePodcasts = "apple_podcasts"
+    case appleCalendar = "apple_calendar"
+    case googleCalendar = "google_calendar"
+    case outlookCalendar = "outlook_calendar"
     case youtube
 
     var filenamePrefix: String { rawValue + "__" }
@@ -48,6 +51,16 @@ enum ReplayArchiveFormat {
 
     static func manifestName(runKey: String) -> String {
         "\(runKey)__manifest.json.gz"
+    }
+
+    static func isRunObject(_ filename: String, source: ReplayArchiveSource) -> Bool {
+        let parts = filename.components(separatedBy: "__")
+        guard parts.count == 3, parts[0] == source.rawValue, UUID(uuidString: parts[1]) != nil else { return false }
+        let object = parts[2]
+        if object == "manifest.json.gz" { return true }
+        guard object.hasPrefix("page-"), object.hasSuffix(".json.gz") else { return false }
+        let number = object.dropFirst("page-".count).dropLast(".json.gz".count)
+        return (Int(number) ?? 0) > 0
     }
 
     /// New runs use their start time for every object. Older files carry the

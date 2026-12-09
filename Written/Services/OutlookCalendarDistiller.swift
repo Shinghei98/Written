@@ -22,15 +22,6 @@ import Foundation
 /// `sensitivity`, which exists so the private and confidential ones can be
 /// dropped before anything reads a title.
 ///
-/// **Not in `AppConfig.semanticIngestionSources`, and that is not an
-/// oversight.** Six functions in `semantic_private` name `apple_calendar` and
-/// `google_calendar` by literal — among them
-/// `guard_private_source_generic_lane_v03`, which bars exactly those two and
-/// HealthKit from the generic mention and feedback lanes. An `outlook_calendar`
-/// observation is not in those lists, so it would *not* be barred: calendar
-/// titles could enter the lane the other calendars are explicitly kept out of.
-/// Until those guards learn the third source code, this writes to
-/// `distilled_records` only.
 struct OutlookCalendarDistiller {
 
     enum CalendarError: LocalizedError {
@@ -62,20 +53,6 @@ struct OutlookCalendarDistiller {
 
     init(oauth: OAuthPKCEService) {
         self.oauth = oauth
-    }
-
-    /// The same window the other two calendars use.
-    ///
-    /// Five years either side rather than the six months a narrower reading
-    /// would suggest, because the evidence that matters most sits at the edges:
-    /// a ticket bought today for November only exists ahead of now, and it was
-    /// a flight to Los Angeles that disproved the old 365/180.
-    private static var window: (from: Date, to: Date) {
-        let now = Date()
-        return (
-            now.addingTimeInterval(-Double(AppConfig.calendarLookbackDays) * 86_400),
-            now.addingTimeInterval(Double(AppConfig.calendarLookaheadDays) * 86_400)
-        )
     }
 
     // MARK: - Graph shapes
@@ -112,138 +89,111 @@ struct OutlookCalendarDistiller {
 
     // MARK: - Distillation
 
-    func distill() async throws -> [DistilledRecord] {
-        // Throws rather than answering nil: an empty calendar and a revoked
-        // grant must not look the same.
+    func distill() async throws -> CalendarImportReport {
+        let owner = AccountScope.current
         let token = try await oauth.validAccessToken()
+        guard AccountScope.current == owner else { throw CalendarArchivePages.Failure.accountChanged }
 
-        var fetched: [(CalendarEntry, [EventEntry])] = []
-        for calendar in try await calendars(token: token) {
-            // The same exclusion the other two make, by the same shared test —
-            // a holidays or birthdays calendar is generated rather than
-            // arranged, whoever generated it. Tested before the events are
-            // fetched, so an excluded calendar costs no requests.
-            if CalendarDistiller.isGenerated(calendar.name ?? "") { continue }
-            fetched.append((calendar, try await events(in: calendar.id, token: token)))
+        let now = Date()
+        let window = DateInterval(
+            start: now.addingTimeInterval(-Double(AppConfig.calendarLookbackDays) * 86_400),
+            end: now.addingTimeInterval(Double(AppConfig.calendarLookaheadDays) * 86_400)
+        )
+        let archive = await RawArchive.shared.beginRun(source: .outlookCalendar, expectedOwner: owner)
+        var records: [DistilledRecord] = []
+        var seen: Set<String> = []
+        var calendars: [CalendarEntry] = []
+        var counts = ["calendar": 0, "event": 0]
+        var endpoint = "calendars"
+
+        do {
+            try await readPages(
+                url: "\(AppConfig.microsoftGraphBase)/me/calendars",
+                query: ["$select": CalendarArchivePages.outlookCalendarFields.joined(separator: ","), "$top": "100"],
+                areEvents: false, token: token, owner: owner, archive: archive
+            ) { (entries: [CalendarEntry]) in
+                calendars += entries
+                counts["calendar", default: 0] += entries.count
+            }
+            let chunks = Self.windowChunks(now: now, window: window)
+            for calendar in calendars where !CalendarDistiller.isGenerated(calendar.name ?? "") {
+                if records.count < AppConfig.maxCalendarEvents { records.append(Self.record(for: calendar)) }
+                endpoint = "calendarView"
+                for chunk in chunks {
+                    try await events(in: calendar.id, window: chunk, token: token, owner: owner, archive: archive) {
+                        counts["event", default: 0] += $0.count
+                        Self.appendEvents($0, calendar: calendar, records: &records, seen: &seen)
+                    }
+                }
+            }
+        } catch {
+            if let archive {
+                await RawArchive.shared.finishRun(
+                    archive, shortfalls: [.init(endpoint: endpoint, reason: CalendarArchivePages.Failure.code(for: error),
+                                                dataTypes: ["raw_archive"])],
+                    observedObjects: counts, requestedWindow: window
+                )
+            }
+            throw error
         }
-        return Self.shape(calendars: fetched)
+
+        var saved = !AppConfig.rawArchiveEnabled
+        if let archive {
+            saved = await RawArchive.shared.finishRun(
+                archive, shortfalls: [], observedObjects: counts, requestedWindow: window
+            )
+        }
+        return CalendarImportReport(records: records, archiveStaged: saved)
     }
 
-    /// Everything `distill()` does once the bytes are in hand.
-    ///
-    /// **Split from the fetch so it can be run without a tenant.** Registering
-    /// an Entra application turned out to be days of Microsoft account
-    /// plumbing, and the parse is where the defects actually live — the fetch
-    /// is `OAuthPKCEService` and `URLSession`, both exercised by four other
-    /// sources. `-probe-outlook` drives this against a recorded `calendarView`
-    /// response, so the first real sign-in tests authentication alone.
+    /// Projection used by the recorded Microsoft Graph response probe.
     static func shape(calendars: [(CalendarEntry, [EventEntry])]) -> [DistilledRecord] {
         var records: [DistilledRecord] = []
-        var seen = Set<String>()
-
-        for (calendar, events) in calendars {
-            let name = calendar.name ?? ""
-            if CalendarDistiller.isGenerated(name) { continue }
-
+        var seen: Set<String> = []
+        for (calendar, events) in calendars where !CalendarDistiller.isGenerated(calendar.name ?? "") {
+            guard records.count < AppConfig.maxCalendarEvents else { break }
             records.append(Self.record(for: calendar))
-
-            for event in events {
-                guard let record = Self.record(for: event, calendarName: name) else {
-                    continue
-                }
-                // **One row per series, not per occurrence.** `calendarView`
-                // expands a weekly stand-up into hundreds; keeping them all
-                // would drown a year of real plans in one recurring meeting and
-                // would count that meeting hundreds of times as evidence. The
-                // occurrence is what proves it recurs, which `recurring=1`
-                // records; the series is what it is.
-                guard seen.insert(record.itemID).inserted else { continue }
-                records.append(record)
-                if records.count >= AppConfig.maxCalendarEvents { return records }
-            }
+            appendEvents(events, calendar: calendar, records: &records, seen: &seen)
         }
         return records
     }
 
+    private static func appendEvents(
+        _ events: [EventEntry], calendar: CalendarEntry, records: inout [DistilledRecord], seen: inout Set<String>
+    ) {
+        for event in events where records.count < AppConfig.maxCalendarEvents {
+            guard let record = Self.record(for: event, calendarName: calendar.name ?? ""),
+                  seen.insert(record.itemID).inserted else { continue }
+            records.append(record)
+        }
+    }
+
     // MARK: - Requests
 
-    private func calendars(token: String) async throws -> [CalendarEntry] {
-        struct Page: Decodable { var value: [CalendarEntry]? }
-        let data = try await get(
-            "\(AppConfig.microsoftGraphBase)/me/calendars",
-            query: ["$select": "id,name", "$top": "100"],
-            token: token
-        )
-        return (try JSONDecoder().decode(Page.self, from: data)).value ?? []
+    private struct Page<Item: Decodable>: Decodable {
+        let value: [Item]
+        let nextLink: String?
+
+        enum CodingKeys: String, CodingKey {
+            case value
+            case nextLink = "@odata.nextLink"
+        }
     }
 
-    private func events(in calendarID: String, token: String) async throws -> [EventEntry] {
-        struct Page: Decodable {
-            var value: [EventEntry]?
-            /// Graph's own continuation. **Followed verbatim** — Microsoft says
-            /// not to pull the skip token out and rebuild the URL, because the
-            /// shape of that token is theirs to change.
-            var nextLink: String?
-            enum CodingKeys: String, CodingKey {
-                case value
-                case nextLink = "@odata.nextLink"
-            }
-        }
-
-        var all: [EventEntry] = []
-        // **Chunked, because `calendarView` refuses a span over 1,825 days** —
-        // "The range between the start and end dates is greater than allowed
-        // range. Maximum number of days: 1825." The window here is five years
-        // either side of today, which is 3,650, so a single request is refused
-        // outright and the whole source reads as broken.
-        //
-        // The same limit exists on the Apple path for a different reason and
-        // with a worse failure: `predicateForEvents` returns an *empty list and
-        // no error* past four years, which is indistinguishable from somebody
-        // with no plans. Graph at least says so.
-        //
-        // **Walked outward from today, not oldest-first**, which is the lesson
-        // `CalendarDistiller` already paid for: a decade of standing meetings
-        // fills `maxCalendarEvents` somewhere in the past and the walk stops
-        // before reaching anything ahead of now, losing exactly the booked trip
-        // the wide window exists for. Walked outward, a cap costs the furthest
-        // year in either direction.
-        for chunk in Self.windowChunks() {
-            let fetched = try await events(
-                in: calendarID, from: chunk.from, to: chunk.to, token: token
-            )
-            all.append(contentsOf: fetched)
-            if all.count >= AppConfig.maxCalendarEvents { break }
-        }
-        return all
-    }
-
-    /// The window split into year-long spans, ordered outward from today.
-    ///
-    /// A year rather than the 1,825-day maximum: the chunk size is what decides
-    /// what a cap costs, and losing the furthest *year* is a smaller loss than
-    /// losing the furthest five.
-    private static func windowChunks() -> [(from: Date, to: Date)] {
-        let now = Date()
+    /// Keep the existing year-long windows ordered from today outward.
+    private static func windowChunks(now: Date, window: DateInterval) -> [DateInterval] {
         let year: TimeInterval = 365 * 86_400
-        let back = Double(AppConfig.calendarLookbackDays) * 86_400
-        let ahead = Double(AppConfig.calendarLookaheadDays) * 86_400
-
-        var chunks: [(from: Date, to: Date)] = []
+        let back = now.timeIntervalSince(window.start)
+        let ahead = window.end.timeIntervalSince(now)
+        var chunks: [DateInterval] = []
         var offset: TimeInterval = 0
         while offset < max(back, ahead) {
             let next = offset + year
             if offset < ahead {
-                chunks.append((
-                    now.addingTimeInterval(offset),
-                    now.addingTimeInterval(min(next, ahead))
-                ))
+                chunks.append(DateInterval(start: now.addingTimeInterval(offset), end: now.addingTimeInterval(min(next, ahead))))
             }
             if offset < back {
-                chunks.append((
-                    now.addingTimeInterval(-min(next, back)),
-                    now.addingTimeInterval(-offset)
-                ))
+                chunks.append(DateInterval(start: now.addingTimeInterval(-min(next, back)), end: now.addingTimeInterval(-offset)))
             }
             offset = next
         }
@@ -251,144 +201,76 @@ struct OutlookCalendarDistiller {
     }
 
     private func events(
-        in calendarID: String, from: Date, to: Date, token: String
-    ) async throws -> [EventEntry] {
-        struct Page: Decodable {
-            var value: [EventEntry]?
-            var nextLink: String?
-            enum CodingKeys: String, CodingKey {
-                case value
-                case nextLink = "@odata.nextLink"
-            }
-        }
-
+        in calendarID: String, window: DateInterval, token: String, owner: String,
+        archive: RawArchive.CaptureRun?, consume: ([EventEntry]) -> Void
+    ) async throws {
         let iso = ISO8601DateFormatter()
-        var url: String? = "\(AppConfig.microsoftGraphBase)"
-            + "/me/calendars/\(calendarID)/calendarView"
-        var query: [String: String]? = [
-            "startDateTime": iso.string(from: from),
-            "endDateTime": iso.string(from: to),
-            // Everything the record needs and nothing else. No body, no
-            // attendees, no organiser, no attachments, no web link — the
-            // minimisation `Calendars.Read` no longer performs for us.
-            "$select": "id,iCalUId,subject,start,end,isAllDay,isCancelled,"
-                     + "sensitivity,categories,showAs,type,seriesMasterId",
-            "$top": "1000",
-        ]
-
-        var all: [EventEntry] = []
-        // Bounded for the same reason every pagination here is: a loop with no
-        // ceiling turns one broken continuation into an unbounded spend.
-        for _ in 0..<AppConfig.maxPagesPerEndpoint {
-            guard let next = url else { break }
-            let data = try await get(next, query: query ?? [:], token: token)
-            let page = try JSONDecoder().decode(Page.self, from: data)
-            all.append(contentsOf: page.value ?? [])
-            url = page.nextLink
-            // The continuation already carries its own query string.
-            query = nil
-            if url == nil { break }
-        }
-        return all
+        let encodedID = calendarID.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? calendarID
+        try await readPages(
+            url: "\(AppConfig.microsoftGraphBase)/me/calendars/\(encodedID)/calendarView",
+            query: [
+                "startDateTime": iso.string(from: window.start),
+                "endDateTime": iso.string(from: window.end),
+                "$select": CalendarArchivePages.outlookEventFields.joined(separator: ","),
+                "$top": "1000",
+            ],
+            areEvents: true, token: token, owner: owner, archive: archive, consume: consume
+        )
     }
 
-    private func get(
-        _ url: String, query: [String: String], token: String
-    ) async throws -> Data {
-        var components = URLComponents(string: url)
-        if !query.isEmpty {
-            components?.queryItems = query.map {
-                URLQueryItem(name: $0.key, value: $0.value)
-            }
-        }
-        guard let requestURL = components?.url else {
-            throw CalendarError.server("Bad URL for \(url).")
-        }
+    private func readPages<Item: Decodable>(
+        url: String, query: [String: String], areEvents: Bool, token: String, owner: String,
+        archive: RawArchive.CaptureRun?, consume: ([Item]) -> Void
+    ) async throws {
+        guard var initial = URLComponents(string: url) else { throw CalendarArchivePages.Failure.invalidContinuation }
+        initial.queryItems = query.sorted(by: { $0.key < $1.key }).map { URLQueryItem(name: $0.key, value: $0.value) }
+        guard let initialURL = initial.url else { throw CalendarArchivePages.Failure.invalidContinuation }
 
-        var request = URLRequest(url: requestURL)
+        try await CalendarArchivePages.follow { cursor in
+            let requestURL = try cursor.map { try CalendarArchivePages.outlookURL($0, matching: url) } ?? initialURL
+            let (request, data, status) = try await get(requestURL, token: token, owner: owner)
+            let scoped = try CalendarArchivePages.outlookBody(data, events: areEvents)
+            if let archive {
+                await RawArchive.shared.capturePage(
+                    archive, request: request, data: scoped, httpStatus: status, bodyFiltered: true
+                )
+            }
+            let page = try JSONDecoder().decode(Page<Item>.self, from: scoped)
+            consume(page.value)
+            return page.nextLink
+        }
+    }
+
+    private func get(_ url: URL, token: String, owner: String) async throws -> (URLRequest, Data, Int) {
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        // Graph returns the offsets it is given; asking for UTC keeps the
-        // parsing here from depending on the account's home zone.
-        request.setValue(
-            "outlook.timezone=\"UTC\"", forHTTPHeaderField: "Prefer"
-        )
+        request.setValue("outlook.timezone=\"UTC\"", forHTTPHeaderField: "Prefer")
 
-        let (data, response) = try await URLSession.shared.data(for: request)
-        // **What is archived is the answer to the request actually made**, and
-        // `$select` names twelve fields and never `body`, `attendees`,
-        // `attachments` or `webLink`. That minimisation is ours rather than the
-        // permission's, so it survives here only because the archive keeps the
-        // response and never re-asks a wider question to enrich itself.
-        await RawArchive.shared.captureResponse(
-            source: "outlook_calendar", endpoint: "calendarView",
-            request: request, data: data
-        )
-        let http = response as? HTTPURLResponse
-        let status = http?.statusCode ?? 0
-
-        // **429 is a wait, not a failure.** Microsoft asks callers to honour
-        // `Retry-After` rather than retrying immediately, and one obedient
-        // retry is the difference between a distillation that finishes and one
-        // that reads as broken.
-        if status == 429 {
-            let after = Double(http?.value(forHTTPHeaderField: "Retry-After") ?? "") ?? 2
-            try await Task.sleep(nanoseconds: UInt64(min(after, 30) * 1_000_000_000))
-            return try await get(url, query: query, token: token)
-        }
-
-        guard (200..<300).contains(status) else {
-            let detail = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])
-                .flatMap { ($0?["error"] as? [String: Any])?["message"] as? String }
-            // A tenant policy refusal arrives as 403 after a *successful* sign
-            // in, which is why it cannot be reported as an authentication
-            // problem.
+        for attempt in 0...1 {
+            guard AccountScope.current == owner else { throw CalendarArchivePages.Failure.accountChanged }
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard AccountScope.current == owner else { throw CalendarArchivePages.Failure.accountChanged }
+            let http = response as? HTTPURLResponse
+            let status = http?.statusCode ?? 0
+            if (200..<300).contains(status) { return (request, data, status) }
             if status == 403 { throw CalendarError.tenantRefused }
-            // **The body verbatim when it will not parse.** Graph explains a
-            // 401 in words — "InvalidAuthenticationToken", "Access token
-            // validation failure. Invalid audience." — and those sentences are
-            // the difference between a diagnosis and an afternoon of guessing.
-            // Reporting only the status code is this codebase's own recurring
-            // defect: a call that failed, a reason nobody read.
-            let raw = String(data: data, encoding: .utf8) ?? ""
-            // **A 401 is about the token, so say what the token claims.**
-            // Graph's message names the symptom ("InvalidAuthenticationToken")
-            // and never the cause; `aud` and `scp` name the cause outright —
-            // a token minted for the wrong resource, or minted without the
-            // calendar scope, are different bugs with different fixes and are
-            // indistinguishable from the status code alone.
-            var diagnosis = detail ?? "Outlook Calendar said \(status)."
-            if status == 401 {
-                // **Everything at once, because one variable per attempt is how
-                // this cost an evening.** Four hypotheses were tested serially
-                // — permission type, scope string, stale consent, scope on
-                // refresh — and each round needed a build, an install and a
-                // person tapping a button. The token's length and prefix, the
-                // URL actually requested and the body actually returned are the
-                // whole state of the question.
-                let claims = Self.claims(of: token)
-                diagnosis += " | tokenLen=\(token.count)"
-                diagnosis += " tokenHead=\(token.prefix(6))"
-                diagnosis += " aud=\(claims["aud"] ?? "-") scp=\(claims["scp"] ?? "-")"
-                diagnosis += " | scheme=\(requestURL.scheme ?? "-")"
-                diagnosis += " host=\(requestURL.host ?? "-")"
-                diagnosis += " path=\(requestURL.path)"
-                // **The field that explains an empty-bodied 401.** Graph
-                // answers a refused token with `WWW-Authenticate: Bearer
-                // error="invalid_token", error_description="..."` and no body
-                // at all in some cases, so the reason is in the header or
-                // nowhere.
-                // The *final* url, which differs from the requested one when
-                // something redirected — and URLSession drops the
-                // Authorization header across a redirect, which produces
-                // exactly this signature: 401, no body, no challenge.
-                diagnosis += " final=\(response.url?.host ?? "-")"
-                let challenge = http?.value(forHTTPHeaderField: "WWW-Authenticate") ?? "-"
-                diagnosis += " | challenge=\(challenge.prefix(220))"
-                diagnosis += " | body=\(raw.isEmpty ? "(empty)" : String(raw.prefix(220)))"
+            if status == 429, attempt == 0 {
+                let wait = Double(http?.value(forHTTPHeaderField: "Retry-After") ?? "") ?? 2
+                if wait.isFinite, (0...30).contains(wait) {
+                    try await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+                    continue
+                }
             }
-            throw CalendarError.server(diagnosis)
+            let detail = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])
+                .flatMap { ($0["error"] as? [String: Any])?["message"] as? String }
+            let message = detail ?? "Outlook Calendar said \(status)."
+            if status == 401, BuildKind.showsDiagnostics {
+                let claims = Self.claims(of: token)
+                throw CalendarError.server("\(message) | aud=\(claims["aud"] ?? "-") scp=\(claims["scp"] ?? "-")")
+            }
+            throw CalendarError.server(message)
         }
-        return data
+        throw CalendarArchivePages.Failure.unreadablePage
     }
 
     // MARK: - Normalization
@@ -401,8 +283,7 @@ struct OutlookCalendarDistiller {
         // `personal` joins them for V1. The field exists precisely so the
         // owner's own classification can be honoured, and honouring it costs
         // only the events somebody already marked as not for sharing.
-        let sensitivity = (event.sensitivity ?? "normal").lowercased()
-        if sensitivity != "normal" { return nil }
+        guard CalendarArchivePages.isNormalOutlookEvent(event.sensitivity) else { return nil }
 
         let title = (event.subject ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return nil }
