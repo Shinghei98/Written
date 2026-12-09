@@ -2756,8 +2756,7 @@ struct SourcePickerSheet: View {
     /// 2026-12-01): an app using HealthKit must say so in its interface, and
     /// with the line gone the row read only "Apple Health". Do not remove it.
     static func note(forSource source: String) -> String? {
-        if source == "netflix" { return "Sign in to import viewing history" }
-        if ActivityExportSource(rawValue: source) != nil { return "Import a CSV" }
+        if let export = ActivityExportSource(rawValue: source), export != .netflix { return "Import a CSV" }
         return source == "health" ? "Uses HealthKit to read your workouts and activity" : nil
     }
 

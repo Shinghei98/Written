@@ -15,10 +15,10 @@ enum ActivityExportSource: String, Identifiable, Sendable {
         }
     }
 
-    var instructions: String {
+    var fileImportInstructions: String? {
         switch self {
         case .netflix:
-            return "Sign in on Netflix. Written will save the viewing history for the profile you open in your private cloud archive."
+            return nil
         case .playstation:
             return "Request your data from PlayStation. Open the workbook and save the gameplay activity worksheet as a CSV. Choose only that CSV here."
         case .xbox:
@@ -98,31 +98,20 @@ struct ActivityExportSheet: View {
     }
 
     private var netflixSignIn: some View {
-        VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(source.instructions)
-                Text("If Netflix asks, choose your profile.")
-                    .foregroundStyle(.secondary)
-            }
-            .font(.subheadline)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding()
-
-            NetflixViewingHistoryBrowser(
-                onDownload: { file in
-                    browserDownload = file
-                    selectedFile = file
-                },
-                onFailure: { status = .failed("Written couldn’t download this history from Netflix.") }
-            )
-        }
+        NetflixViewingHistoryBrowser(
+            onDownload: { file in
+                browserDownload = file
+                selectedFile = file
+            },
+            onFailure: { status = .failed("Written couldn’t download this history from Netflix.") }
+        )
     }
 
     private var importStatus: some View {
         Form {
-            if source != .netflix {
+            if let instructions = source.fileImportInstructions {
                 Section {
-                    Text(source.instructions)
+                    Text(instructions)
                     Link(source.exportLink.title, destination: source.exportLink.url)
                 }
             }
