@@ -842,7 +842,7 @@ actor RawArchive {
         await flushReplayArchives()
         guard AccountScope.current == owner else { return (0, 0) }
         let staged = staged(for: owner).filter { file in
-            !ReplayArchiveSource.allCases.contains { file.lastPathComponent.hasPrefix($0.filenamePrefix) }
+            ReplayArchiveSource(filename: file.lastPathComponent) == nil
         }
         guard !staged.isEmpty else { return (0, 0) }
         guard let token = await SupabaseAuth.shared.validAccessToken(),
@@ -895,7 +895,6 @@ actor RawArchive {
               flushingReplayArchives.insert(owner).inserted else { return }
         defer { flushingReplayArchives.remove(owner) }
 
-        pruneExpiredYouTubeSpool(owner: owner)
         pruneUnfinishedActivityExports(owner: owner)
         if AppConfig.internalAPIReplayEnabled, !erasingOwners.contains(owner) {
             recoverNetflixDownloads(owner: owner)
@@ -917,7 +916,6 @@ actor RawArchive {
             .appendingPathComponent(Self.bucket).appendingPathComponent(owner)
         var attempted: Set<String> = []
         while !Task.isCancelled, AccountScope.current == owner, !erasingOwners.contains(owner) {
-            pruneExpiredYouTubeSpool(owner: owner)
             let files = staged(for: owner)
             let pending = Set(files.map(\.lastPathComponent))
             guard let file = files.first(where: {
@@ -977,12 +975,7 @@ actor RawArchive {
         // filters. Only newly scoped runs enter this upload queue.
         if ReplayArchiveFormat.isRunObject(name, source: .googleCalendar) { return .googleCalendar }
         if ReplayArchiveFormat.isRunObject(name, source: .outlookCalendar) { return .outlookCalendar }
-        if name.hasPrefix(ReplayArchiveSource.youtube.filenamePrefix),
-           let origin = ReplayArchiveFormat.youtubeExpirationOrigin(name),
-           origin > Date().addingTimeInterval(-29 * 86_400) {
-            return .youtube
-        }
-        return nil
+        return ReplayArchiveSource(filename: name) == .youtube ? .youtube : nil
     }
 
     /// A file only becomes eligible for upload once its complete manifest
@@ -994,22 +987,6 @@ actor RawArchive {
             if let manifest = ReplayArchiveFormat.activityManifest(for: file.lastPathComponent),
                !pending.contains(manifest) {
                 try? FileManager.default.removeItem(at: file)
-            }
-        }
-    }
-
-    private func pruneExpiredYouTubeSpool(owner: String) {
-        let cutoff = Date().addingTimeInterval(-29 * 86_400)
-        for file in staged(for: owner) where file.lastPathComponent.hasPrefix(ReplayArchiveSource.youtube.filenamePrefix) {
-            let origin = ReplayArchiveFormat.youtubeExpirationOrigin(file.lastPathComponent)
-                ?? (try? file.resourceValues(forKeys: [.creationDateKey]))?.creationDate
-                ?? .distantPast
-            if origin <= cutoff {
-                do {
-                    try FileManager.default.removeItem(at: file)
-                } catch {
-                    count("staged_cleanup_failed:youtube")
-                }
             }
         }
     }
