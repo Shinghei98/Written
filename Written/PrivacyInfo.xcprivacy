@@ -243,7 +243,8 @@
 		     playtime, last-played date and the details Steam returns, plus the
 		     recently played list — fetched by our `steam` edge function, since
 		     Steam's terms keep the API key server-side, and stored with the
-		     rest. Steam is not in the raw archive below.
+		     rest. Internal testers can also agree to save the original Steam
+		     responses in a private cloud archive for later analysis.
 
 		     From Xbox (Microsoft sign-in, XboxLive.signin): the gamertag and
 		     every title played, with last played, achievements, gamerscore,

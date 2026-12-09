@@ -67,7 +67,7 @@ enum AppConfig {
     /// was pasted into a working session.
     static let supabaseAnonKey = "sb_publishable_rKIU-q6beAiLawLkjEiMYA_vZNmC2aT"
 
-    static var twitchRawReplayEnabled: Bool {
+    static var internalAPIReplayEnabled: Bool {
         #if DEBUG
         return true
         #else

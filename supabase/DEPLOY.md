@@ -426,3 +426,25 @@ number and paginate through the page rows when replaying. A run with
 partial data. The stored pages require Written or authorized service access.
 They can be read without a Twitch grant. Disconnect All or Written account
 deletion removes the raw pages.
+
+## Internal Steam replay pilot (0492)
+
+Use the existing `steam` Edge Function, server-only `STEAM_WEB_API_KEY`,
+and Steam OpenID callback at `/functions/v1/steam?mode=return`. The browser
+callback uses the JWT setting in `supabase/config.toml`. The authenticated
+prepare request binds archive consent to the signed-in Written account.
+
+Set `STEAM_RAW_REPLAY_ENABLED=true` in the intended pilot environment after
+applying migration `0492`. Verify that the Steam privacy disclosure covers
+the stored fields, purpose, and actual storage countries before using real
+accounts. The internal Debug build presents the archive consent prompt.
+
+The server keeps the original response text and HTTP status independently for
+profile, Steam level, owned games, and recently played games. Read
+`public.steam_replay_archive_pages` by owner and run ID from
+`public.steam_replay_archives`. A run with a finish time and an empty failure
+field completed all four API calls. Otherwise, read the available responses
+and the recorded endpoint failures. A successful response can still omit
+private game details. Saved runs can be replayed with Written or authorized
+service access and do not require a fresh Steam login. Disconnect All and
+Written account deletion remove the archives.

@@ -16,6 +16,7 @@ final class DistillViewModel: ObservableObject {
     /// Beta only; removed before the App Store build. See `Modality.sources`.
     @Published var spotifyStatus: SourceStatus = .idle
     @Published var steamStatus: SourceStatus = .idle
+    @Published var showsSteamArchiveConsent = false
     @Published var twitchStatus: SourceStatus = .idle
     @Published var showsTwitchArchiveConsent = false
     @Published var appStoreStatus: SourceStatus = .idle
@@ -178,6 +179,7 @@ final class DistillViewModel: ObservableObject {
     private let xOAuth = OAuthPKCEService(provider: .x)
     private var xImportTask: Task<Void, Never>?
     private var twitchImportTask: Task<Void, Never>?
+    private var steamImportTask: Task<Void, Never>?
 
     init() {
         // The last snapshot, before anything draws. A connection is a durable
@@ -382,9 +384,14 @@ final class DistillViewModel: ObservableObject {
         case "google_calendar": distillGoogleCalendar()
         case "outlook_calendar": distillOutlookCalendar()
         case "spotify": distillSpotify()
-        case "steam": distillSteam()
+        case "steam":
+            if AppConfig.internalAPIReplayEnabled {
+                showsSteamArchiveConsent = true
+            } else {
+                distillSteam()
+            }
         case "twitch":
-            if AppConfig.twitchRawReplayEnabled {
+            if AppConfig.internalAPIReplayEnabled {
                 showsTwitchArchiveConsent = true
             } else {
                 distillTwitch()
@@ -448,6 +455,7 @@ final class DistillViewModel: ObservableObject {
         xboxOAuth.disconnect()
         xImportTask?.cancel()
         twitchImportTask?.cancel()
+        steamImportTask?.cancel()
         xOAuth.cancelInteractiveSignIn()
         xOAuth.disconnect()
         XReplayStore.clear(owner: AccountScope.current)
@@ -767,6 +775,12 @@ final class DistillViewModel: ObservableObject {
                 names.append(name)
             }
             guard !names.isEmpty else { continue }
+            if source == "steam" {
+                if missing == ["steam_game_details"] {
+                    return "Steam didn't share your game library. Check Game details in Steam's privacy settings."
+                }
+                return "The Steam import was incomplete. Missing " + names.joined(separator: ", ") + "."
+            }
             if source == "youtube" {
                 return "The YouTube import was incomplete. Try again for " + names.joined(separator: ", ") + "."
             }
@@ -792,6 +806,10 @@ final class DistillViewModel: ObservableObject {
         case "subscription": return "your subscriptions"
         case "channel_details": return "channel details"
         case "liked_video": return "your liked videos"
+        case "steam_player_summaries": return "your profile"
+        case "steam_steam_level": return "your Steam level"
+        case "steam_game_details", "steam_owned_games": return "your game library"
+        case "steam_recently_played": return "recently played games"
         case "x_following": return "accounts you follow"
         case "x_likes": return "liked posts"
         case "x_bookmarks": return "bookmarks"
@@ -1345,20 +1363,32 @@ final class DistillViewModel: ObservableObject {
         }
     }
 
-    func distillSteam() {
-        guard !steamStatus.isRunning else { return }
+    func distillSteam(archive: Bool = false) {
+        guard !steamStatus.isRunning, !isDisconnectingAll else { return }
+        let owner = AccountScope.current
         steamStatus = .running
-        Task {
+        steamImportTask = Task {
+            defer { steamImportTask = nil }
             do {
-                let newRecords = try await SteamDistiller().distill()
-                replaceRecords(from: "steam", with: newRecords)
-                steamStatus = .done(count: newRecords.count)
-            } catch SteamDistiller.SteamError.cancelled {
-                steamStatus = .idle
+                let result = try await SteamDistiller().distill(owner: owner, archive: archive)
+                try Task.checkCancellation()
+                guard AccountScope.current == owner, !isDisconnectingAll else { return }
+                if result.missing.isEmpty {
+                    replaceRecords(from: "steam", with: result.records)
+                    steamStatus = .done(count: result.records.count)
+                } else {
+                    steamStatus = .partial(count: result.records.count, missing: result.missing)
+                }
             } catch {
-                steamStatus = Self.status(after: error)
+                guard AccountScope.current == owner else { return }
+                if case SteamDistiller.SteamError.cancelled = error {
+                    steamStatus = .idle
+                } else {
+                    steamStatus = isDisconnectingAll || error is CancellationError ? .idle : Self.status(after: error)
+                }
             }
         }
+        if archive { keepGoingOffScreen("steam") }
     }
 
     /// **Apple Photos, a second Lifestyle source.** Looked at on the phone;
@@ -2913,6 +2943,7 @@ final class DistillViewModel: ObservableObject {
         isDisconnectingAll = true
         xImportTask?.cancel()
         twitchImportTask?.cancel()
+        steamImportTask?.cancel()
         xOAuth.cancelInteractiveSignIn()
         let owner = AccountScope.current
         Task {
@@ -2925,8 +2956,14 @@ final class DistillViewModel: ObservableObject {
                 return
             }
             outlookCalendarOAuth.disconnect()
+            var steamArchiveFailure: String?
             var twitchArchiveFailure: String?
-            if AppConfig.twitchRawReplayEnabled {
+            if AppConfig.internalAPIReplayEnabled {
+                do {
+                    try await SteamDistiller.eraseArchives(owner: owner)
+                } catch {
+                    steamArchiveFailure = Self.detail(of: error)
+                }
                 do {
                     try await TwitchDistiller.eraseArchives(owner: owner)
                 } catch {
@@ -3015,7 +3052,7 @@ final class DistillViewModel: ObservableObject {
             // here clears local state; this reports a server that kept the
             // claims, and clearing it would say the page is empty when it is
             // not.
-            saveError = (twitchArchiveFailure ?? xArchiveFailure ?? archiveFailure ?? vaultFailure).map {
+            saveError = (steamArchiveFailure ?? twitchArchiveFailure ?? xArchiveFailure ?? archiveFailure ?? vaultFailure).map {
                 "Disconnected, but some saved data couldn't be deleted — \($0)"
             }
                 ?? archiveFailure.map { "Disconnected, but the cloud archive could not be erased — \($0)" }

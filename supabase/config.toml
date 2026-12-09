@@ -420,3 +420,6 @@ verify_jwt = false
 # The browser's OAuth callback has no Written JWT. POST checks the session in the function.
 [functions.twitch]
 verify_jwt = false
+
+[functions.steam]
+verify_jwt = false

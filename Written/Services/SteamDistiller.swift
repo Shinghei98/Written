@@ -1,29 +1,14 @@
 import AuthenticationServices
 import Foundation
 
-/// **Steam — the Games branch's first source** (owner, 2026-11-28).
-///
-/// Chosen over "Apple Games" because iOS cannot say which apps or games are
-/// installed — Game Center exposes only this app's own achievements, and the
-/// Screen Time picker hands back opaque tokens — while Steam's Web API returns
-/// every game somebody owns with the hours they have played it.
-///
-/// **One button, no password in this app.** Steam's own sign-in page opens in
-/// the system sheet (`ASWebAuthenticationSession`, reusing Safari's Steam
-/// cookies, so a returning player usually just taps *Sign In*); the Steam Web
-/// API terms forbid ever handling the Steam password, and this never sees it.
-/// Steam returns the browser to the `steam` edge function, which verifies the
-/// sign-in with Steam and sends the app the SteamID with a five-minute
-/// signature; the app redeems that for the library. **The Web API key lives in
-/// the function**: Steam's terms require it be kept confidential, which a key
-/// in the binary is not.
-///
-/// **A connection is a snapshot**, as everywhere here: the signature expires,
-/// so a re-distill signs in again (one tap with the cookie).
-///
-/// **If it can be distilled, distil it**: every field Steam returns for a game
-/// or the profile goes into `extra`, arrays joined by commas.
+/// Opens Steam's official OpenID login and reads the library through
+/// Written's server. The internal pilot also saves the original API responses.
 struct SteamDistiller {
+    struct Result {
+        let records: [DistilledRecord]
+        let missing: [String]
+    }
+
     enum SteamError: LocalizedError {
         case cancelled
         case notVerified
@@ -54,49 +39,74 @@ struct SteamDistiller {
     }
 
     @MainActor
-    func distill() async throws -> [DistilledRecord] {
-        let link = try await signIn()
-        let library = try await fetchLibrary(link)
-        return try Self.records(from: library, collectedAt: Date())
+    func distill(owner: String, archive: Bool) async throws -> Result {
+        let returnURL = try await Self.returnURL(owner: owner, archive: archive)
+        let payload = try await signIn(returnURL: returnURL, archive: archive)
+        let library = try await Self.request(Self.functionURL, owner: owner, payload: payload)
+        var missing = (library["missing"] as? [String] ?? []).map { "steam_\($0)" }
+        if archive, (library["owned"] as? [String: Any])?["game_count"] == nil,
+           (library["owned"] as? [String: Any])?["games"] == nil,
+           !missing.contains("steam_owned_games") {
+            missing.append("steam_game_details")
+        }
+        let rows = try Self.records(from: library, collectedAt: Date(), allowEmpty: archive || !missing.isEmpty)
+        return Result(records: rows, missing: missing)
     }
 
-    // MARK: - Sign-in
-
-    private struct Link { let steamid: String, exp: String, sig: String }
+    private static func returnURL(owner: String, archive: Bool) async throws -> URL {
+        if archive {
+            let reply = try await request(functionURL, owner: owner, payload: ["mode": "prepare_archive"])
+            guard let text = reply["return_url"] as? String, let url = URL(string: text),
+                  url.scheme == functionURL.scheme, url.host == functionURL.host,
+                  url.port == functionURL.port, url.path == functionURL.path else {
+                throw SteamError.notVerified
+            }
+            return url
+        }
+        var components = URLComponents(url: functionURL, resolvingAgainstBaseURL: false)!
+        components.queryItems = [URLQueryItem(name: "mode", value: "return")]
+        return components.url!
+    }
 
     @MainActor
-    private func signIn() async throws -> Link {
-        var returnTo = URLComponents(url: Self.functionURL, resolvingAgainstBaseURL: false)!
-        returnTo.queryItems = [URLQueryItem(name: "mode", value: "return")]
+    private func signIn(returnURL: URL, archive: Bool) async throws -> [String: String] {
+        try Task.checkCancellation()
         var login = URLComponents(string: "https://steamcommunity.com/openid/login")!
         login.queryItems = [
             URLQueryItem(name: "openid.ns", value: "http://specs.openid.net/auth/2.0"),
             URLQueryItem(name: "openid.mode", value: "checkid_setup"),
-            URLQueryItem(name: "openid.return_to", value: returnTo.url!.absoluteString),
+            URLQueryItem(name: "openid.return_to", value: returnURL.absoluteString),
             URLQueryItem(name: "openid.realm", value: AppConfig.supabaseURL.absoluteString),
             URLQueryItem(name: "openid.identity", value: "http://specs.openid.net/auth/2.0/identifier_select"),
             URLQueryItem(name: "openid.claimed_id", value: "http://specs.openid.net/auth/2.0/identifier_select"),
         ]
 
         let presenter = SteamSignInPresenter()
-        let callback: URL = try await withCheckedThrowingContinuation { continuation in
-            let session = ASWebAuthenticationSession(url: login.url!, callbackURLScheme: "written-steam") { url, error in
-                // Keeps the presenter (and through it the session) alive until
-                // Steam calls back; the session holds its provider weakly.
-                presenter.session = nil
-                if let url {
-                    continuation.resume(returning: url)
-                } else if let error = error as? ASWebAuthenticationSessionError, error.code == .canceledLogin {
-                    continuation.resume(throwing: SteamError.cancelled)
-                } else {
-                    continuation.resume(throwing: error ?? SteamError.notVerified)
+        let callback: URL = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let session = ASWebAuthenticationSession(url: login.url!, callbackURLScheme: "written-steam") { url, error in
+                    guard presenter.session != nil else { return }
+                    presenter.session = nil
+                    if let url {
+                        continuation.resume(returning: url)
+                    } else if let error = error as? ASWebAuthenticationSessionError, error.code == .canceledLogin {
+                        continuation.resume(throwing: SteamError.cancelled)
+                    } else {
+                        continuation.resume(throwing: error ?? SteamError.notVerified)
+                    }
+                }
+                session.presentationContextProvider = presenter
+                session.prefersEphemeralWebBrowserSession = false
+                presenter.session = session
+                if !session.start(), presenter.session != nil {
+                    presenter.session = nil
+                    continuation.resume(throwing: SteamError.notVerified)
                 }
             }
-            session.presentationContextProvider = presenter
-            session.prefersEphemeralWebBrowserSession = false
-            presenter.session = session
-            session.start()
+        } onCancel: {
+            Task { @MainActor in presenter.session?.cancel() }
         }
+        try Task.checkCancellation()
 
         let items = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems ?? []
         func value(_ name: String) -> String? { items.first { $0.name == name }?.value }
@@ -106,33 +116,44 @@ struct SteamDistiller {
         guard let steamid = value("steamid"), let exp = value("exp"), let sig = value("sig") else {
             throw SteamError.notVerified
         }
-        return Link(steamid: steamid, exp: exp, sig: sig)
+        var payload = ["steamid": steamid, "exp": exp, "sig": sig]
+        if archive {
+            guard let ticket = value("archive") else { throw SteamError.notVerified }
+            payload["archive"] = ticket
+        }
+        return payload
     }
 
-    // MARK: - Library
+    static func eraseArchives(owner: String) async throws {
+        let url = AppConfig.supabaseURL.appendingPathComponent("rest/v1/rpc/delete_steam_replay_archives")
+        _ = try await request(url, owner: owner, payload: [:])
+    }
 
-    private func fetchLibrary(_ link: Link) async throws -> [String: Any] {
-        // Awaits a restore rather than reading the cached token, which a cold
-        // launch does not have yet (CLAUDE.md, "Never guard a request on the
-        // stored accessToken").
-        guard let token = await SupabaseAuth.shared.validAccessToken() else {
+    private static func request(_ url: URL, owner: String, payload: [String: String]) async throws -> [String: Any] {
+        try Task.checkCancellation()
+        guard AccountScope.current == owner,
+              let token = await SupabaseAuth.shared.validAccessToken(),
+              await SupabaseAuth.shared.userID == owner,
+              AccountScope.current == owner else {
             throw SteamError.server("Sign in to Written first.")
         }
-        var request = URLRequest(url: Self.functionURL)
+        var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue(AppConfig.supabaseAnonKey, forHTTPHeaderField: "apikey")
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: [
-            "steamid": link.steamid, "exp": link.exp, "sig": link.sig,
-        ])
+        request.httpBody = try JSONSerialization.data(withJSONObject: payload)
         let (data, response) = try await URLSession.shared.data(for: request)
+        try Task.checkCancellation()
+        guard AccountScope.current == owner else { throw SteamError.cancelled }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
         guard (200..<300).contains(status) else {
             switch body["error"] as? String {
             case "steam_not_configured": throw SteamError.notConfigured
-            case "link_expired", "bad_signature": throw SteamError.notVerified
+            case "link_expired", "bad_signature", "archive_account_mismatch": throw SteamError.notVerified
+            case "archive_unavailable": throw SteamError.server("Steam replay storage is unavailable.")
+            case "archive_partial": throw SteamError.server("The Steam archive is incomplete. Responses already saved can still be analyzed.")
             default: throw SteamError.server("Couldn't reach Steam (\(status)). Please try again.")
             }
         }
@@ -141,7 +162,7 @@ struct SteamDistiller {
 
     // MARK: - Records
 
-    static func records(from library: [String: Any], collectedAt: Date) throws -> [DistilledRecord] {
+    static func records(from library: [String: Any], collectedAt: Date, allowEmpty: Bool = false) throws -> [DistilledRecord] {
         let steamid = library["steamid"] as? String ?? ""
         let owned = library["owned"] as? [String: Any]
         let games = owned?["games"] as? [[String: Any]] ?? []
@@ -149,7 +170,7 @@ struct SteamDistiller {
         // 3 is "public"; anything else hides game details from the API.
         let visibility = library["communityVisibility"] as? Int
 
-        if games.isEmpty {
+        if games.isEmpty && !allowEmpty {
             throw visibility == 3 ? SteamError.emptyLibrary : SteamError.privateLibrary
         }
 
@@ -208,6 +229,7 @@ struct SteamDistiller {
 }
 
 /// Holds the session for its lifetime and anchors the sheet.
+@MainActor
 private final class SteamSignInPresenter: NSObject, ASWebAuthenticationPresentationContextProviding {
     var session: ASWebAuthenticationSession?
     func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {

@@ -326,6 +326,12 @@ struct AppShell: View {
         }
         .onChange(of: notifications.pending) { _ in openTabForNotification() }
         .onChange(of: tab) { moved in askForNotificationsIfDue(arrivingAt: moved) }
+        .alert("Connect Steam", isPresented: $viewModel.showsSteamArchiveConsent) {
+            Button("Allow and connect") { viewModel.distillSteam(archive: true) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Written saves the Steam API responses for your profile, level, owned games, playtime, and recent games in a private cloud archive for later analysis. Disconnect All deletes your saved Steam data.")
+        }
         .alert("Connect Twitch", isPresented: $viewModel.showsTwitchArchiveConsent) {
             Button("Allow and connect") { viewModel.distillTwitch(archive: true) }
             Button("Cancel", role: .cancel) {}
