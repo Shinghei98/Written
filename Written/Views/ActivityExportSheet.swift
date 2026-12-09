@@ -18,7 +18,7 @@ enum ActivityExportSource: String, Identifiable, Sendable {
     var instructions: String {
         switch self {
         case .netflix:
-            return "Open Viewing activity for your Netflix profile and tap Download all. Choose that CSV here. Repeat for any other profile you want to import."
+            return "Sign in on Netflix. Written will save the viewing history for the profile you open in your private cloud archive."
         case .playstation:
             return "Request your data from PlayStation. Open the workbook and save the gameplay activity worksheet as a CSV. Choose only that CSV here."
         case .xbox:
@@ -29,7 +29,7 @@ enum ActivityExportSource: String, Identifiable, Sendable {
     var exportLink: (title: String, url: URL) {
         switch self {
         case .netflix:
-            return ("Open Netflix Viewing activity", URL(string: "https://www.netflix.com/settings/viewing-history")!)
+            return ("Netflix export instructions", URL(string: "https://help.netflix.com/en/node/101917")!)
         case .playstation:
             return ("PlayStation export instructions", URL(string: "https://www.playstation.com/en-us/support/account/data-request/")!)
         case .xbox:
@@ -45,25 +45,28 @@ struct ActivityExportSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var isChoosing = false
     @State private var selectedFile: URL?
-    @State private var message: String?
+    @State private var browserDownload: URL?
+    @State private var status: ImportStatus?
+
+    private enum ImportStatus {
+        case saved, queued, failed(String)
+
+        var message: String {
+            switch self {
+            case .saved: return "CSV saved to your private cloud archive."
+            case .queued: return "CSV queued on this device. Written will retry the upload when it’s open and online."
+            case .failed(let message): return message
+            }
+        }
+    }
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    Text(source.instructions)
-                    Link(source.exportLink.title, destination: source.exportLink.url)
-                }
-                Section {
-                    Text("Written saves the full CSV in your private cloud archive so it can analyze the data later.")
-                    if selectedFile != nil {
-                        ProgressView("Saving CSV…")
-                    } else {
-                        Button("Choose and upload CSV") {
-                            isChoosing = true
-                        }
-                    }
-                    if let message { Text(message) }
+            Group {
+                if source == .netflix, selectedFile == nil, status == nil {
+                    netflixSignIn
+                } else {
+                    importStatus
                 }
             }
             .navigationTitle("Import \(source.name)")
@@ -79,11 +82,14 @@ struct ActivityExportSheet: View {
         .fileImporter(isPresented: $isChoosing, allowedContentTypes: [.commaSeparatedText]) { result in
             switch result {
             case .success(let url):
-                message = nil
+                status = nil
                 selectedFile = url
             case .failure:
-                message = "Written couldn’t open the selected file. Try choosing it again."
+                status = .failed("Written couldn’t open the selected file. Try choosing it again.")
             }
+        }
+        .onDisappear {
+            if let browserDownload { removeBrowserDownload(browserDownload) }
         }
         .task(id: selectedFile) {
             guard let selectedFile else { return }
@@ -91,21 +97,77 @@ struct ActivityExportSheet: View {
         }
     }
 
+    private var netflixSignIn: some View {
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(source.instructions)
+                Text("If Netflix asks, choose your profile.")
+                    .foregroundStyle(.secondary)
+            }
+            .font(.subheadline)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding()
+
+            NetflixViewingHistoryBrowser(
+                onDownload: { file in
+                    browserDownload = file
+                    selectedFile = file
+                },
+                onFailure: { status = .failed("Written couldn’t download this history from Netflix.") }
+            )
+        }
+    }
+
+    private var importStatus: some View {
+        Form {
+            if source != .netflix {
+                Section {
+                    Text(source.instructions)
+                    Link(source.exportLink.title, destination: source.exportLink.url)
+                }
+            }
+            Section {
+                if selectedFile != nil {
+                    ProgressView("Saving CSV…")
+                } else if source != .netflix {
+                    Text("Written saves the full CSV in your private cloud archive so it can analyze the data later.")
+                    Button("Choose and upload CSV") { isChoosing = true }
+                }
+                if let status { Text(status.message) }
+                if source == .netflix, case .failed = status {
+                    Button("Open Netflix again") { status = nil }
+                    Button("Choose an existing CSV") { isChoosing = true }
+                    Link(source.exportLink.title, destination: source.exportLink.url)
+                }
+            }
+        }
+    }
+
+    private func removeBrowserDownload(_ url: URL) {
+        guard browserDownload == url else { return }
+        try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+        browserDownload = nil
+    }
+
     private func save(_ url: URL) async {
-        defer { selectedFile = nil }
+        defer {
+            removeBrowserDownload(url)
+            selectedFile = nil
+        }
         do {
             let receipt = try await RawArchive.shared.stageActivityCSV(url, source: source.archiveSource, owner: owner)
+            removeBrowserDownload(url)
             await RawArchive.shared.flushReplayArchives()
             try Task.checkCancellation()
             let queued = try await RawArchive.shared.activityExportIsQueued(receipt)
-            message = queued
-                ? "CSV queued on this device. Written will retry the upload when it’s open and online."
-                : "CSV saved to your private cloud archive."
+            status = queued ? .queued : .saved
         } catch is CancellationError {
             return
         } catch {
-            message = (error as? RawArchive.ActivityExportError)?.errorDescription
-                ?? "Written couldn’t read the CSV. Check that it’s available in Files and try again."
+            let fallback = browserDownload == nil
+                ? "Written couldn’t read the CSV. Check that it’s available in Files and try again."
+                : "Written couldn’t save the Netflix CSV. Try opening Netflix again."
+            status = .failed((error as? RawArchive.ActivityExportError)?.errorDescription ?? fallback)
         }
     }
 }

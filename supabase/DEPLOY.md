@@ -451,11 +451,14 @@ Written account deletion remove the archives.
 
 ## Internal activity CSV imports
 
-Debug builds offer an activity file import from Media → Netflix and Games →
-PlayStation or Xbox. The user selects one CSV to save to the existing private
-`raw-source-archives` bucket. No database migration or provider credentials are
-required. Netflix exports viewing activity by profile. For PlayStation, save
-only the gameplay worksheet of the requested workbook as CSV. For Xbox, import
+Debug builds offer an activity import from Media → Netflix and Games →
+PlayStation or Xbox. Netflix opens Viewing Activity in a temporary browser
+session. The user signs in on Netflix and chooses a profile if prompted.
+Written attempts Netflix's Download all control and archives the returned CSV
+in the existing private `raw-source-archives` bucket. The download is one
+profile's export. Written receives the file through WebKit and discards the
+temporary browser session. For PlayStation, save only the gameplay worksheet
+of the requested workbook as CSV and select it in Written. For Xbox, import
 a gameplay-only CSV when the user has one. Microsoft does not document a
 complete self-service Xbox play-history export.
 
