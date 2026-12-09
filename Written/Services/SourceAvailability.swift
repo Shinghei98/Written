@@ -61,6 +61,9 @@ enum SourceAvailability {
             // tapped Connect and watched a browser open. Absent is better.
             return AppConfig.isMicrosoftConfigured
 
+        case "petsmart":
+            return AppConfig.internalAPIReplayEnabled
+
         default:
             // OAuth sources. The browser is the requirement, and every device
             // has one.

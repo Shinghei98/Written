@@ -1,13 +1,35 @@
 import Foundation
 
 enum OrderHistorySource: String, CaseIterable, Identifiable, Sendable {
-    case amazon, chewy
+    case amazon, chewy, petsmart
     var id: Self { self }
-    var name: String { self == .amazon ? "Amazon" : "Chewy" }
-    var archiveSource: ReplayArchiveSource { self == .amazon ? .amazonOrders : .chewyOrders }
+    var name: String {
+        switch self {
+        case .amazon: return "Amazon"
+        case .chewy: return "Chewy"
+        case .petsmart: return "PetSmart"
+        }
+    }
+    var includesPetProfiles: Bool { self != .amazon }
+
+    var archiveSource: ReplayArchiveSource {
+        switch self {
+        case .amazon: return .amazonOrders
+        case .chewy: return .chewyOrders
+        case .petsmart: return .petSmartOrders
+        }
+    }
+
+    var archiveProvenance: String {
+        switch self {
+        case .amazon: return "written_csv_from_amazon_order_pages"
+        case .chewy: return "written_csv_from_chewy_account_pages"
+        case .petsmart: return "written_csv_from_petsmart_account_pages"
+        }
+    }
 }
 
-struct ChewyPetProfile: Codable, Sendable {
+struct SavedPetProfile: Codable, Sendable {
     let id: String?
     let species: String?
     let breed: String?
@@ -16,6 +38,7 @@ struct ChewyPetProfile: Codable, Sendable {
     let sex: String?
     let weight: String?
     let weightUnit: String?
+    var gotchaDay: String? = nil
 }
 
 /// The purchase fields available on Amazon.com's order listings.
@@ -36,7 +59,7 @@ struct AmazonOrderSnapshot: Codable, Sendable {
 
         var productID: String? = nil
         var quantity: String? = nil
-        var petProfile: ChewyPetProfile? = nil
+        var petProfile: SavedPetProfile? = nil
 
         var id: [String] {
             if let petProfile {
@@ -49,8 +72,8 @@ struct AmazonOrderSnapshot: Codable, Sendable {
         var isPet: Bool { petProfile != nil }
 
         func csvRow(for source: OrderHistorySource) -> String {
-            guard source == .chewy else { return csvRow }
-            let fields: [String]
+            guard source.includesPetProfiles else { return csvRow }
+            var fields: [String]
             if let pet = petProfile {
                 let profile = [pet.id, title, pet.species, pet.breed, pet.birthday, pet.age, pet.sex, pet.weight, pet.weightUnit]
                 fields = ["pet_profile", "", "", "", "", ""] + profile.map { $0 ?? "" }
@@ -58,6 +81,7 @@ struct AmazonOrderSnapshot: Codable, Sendable {
                 fields = ["purchase", order, productID ?? "", title, date, quantity ?? ""]
                     + Array(repeating: "", count: 9)
             }
+            if source == .petsmart { fields.append(petProfile?.gotchaDay ?? "") }
             return fields.map(CSVExporter.escape).joined(separator: ",") + "\r\n"
         }
 
@@ -90,7 +114,8 @@ struct AmazonOrderSnapshot: Codable, Sendable {
 
     static func csvHeader(for source: OrderHistorySource) -> String {
         if source == .amazon { return csvHeader }
-        return "record_type,order_id,product_id,product_title,order_date,quantity,pet_id,pet_name,species,breed,birthday,age,sex,weight,weight_unit\r\n"
+        let petFields = "record_type,order_id,product_id,product_title,order_date,quantity,pet_id,pet_name,species,breed,birthday,age,sex,weight,weight_unit"
+        return petFields + (source == .petsmart ? ",gotcha_day" : "") + "\r\n"
     }
 
     let orders: [Purchase]

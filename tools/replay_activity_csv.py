@@ -12,7 +12,7 @@ import tempfile
 import uuid
 
 
-SOURCES = {"netflix_export", "playstation_export", "xbox_export", "amazon_orders", "chewy_orders"}
+SOURCES = {"netflix_export", "playstation_export", "xbox_export", "amazon_orders", "chewy_orders", "petsmart_orders"}
 
 
 def read_object(path):

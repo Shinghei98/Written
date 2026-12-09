@@ -220,7 +220,7 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         case .lifestyle: return ["health", "photos", "amazon"]
         // Steam first (owner, 2026-11-28): iOS cannot list installed apps,
         // so "Apple Games" has nothing to read; Steam's Web API has the whole
-        // library. Pets has no integration yet: PetSmart / Chewy.
+        // library.
         // Twitch beside Steam (owner, 2026-11-28): followed channels and the
         // games they stream, through Twitch's own consent screen.
         // ARCHIVED-APPSTORE (owner, 2026-11-28: "hide the appstore for now,
@@ -230,9 +230,7 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         // PlayStation and Xbox accept user-supplied gameplay CSVs in internal builds.
         case .games:
             return ["steam", "twitch"] + (AppConfig.internalAPIReplayEnabled ? ["playstation", "xbox"] : [])
-        // Chewy and PetSmart (owner, 2026-11-28): signed in on their own pages
-        // with the login kept on the phone, like Netflix — pets and products,
-        // never payment, address or pharmacy details.
+        // Retail account connections for saved pets and purchased products.
         case .pets: return ["chewy", "petsmart", "petco"]
         }
     }

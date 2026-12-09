@@ -24,7 +24,7 @@ struct StreamingDistiller {
         case "hbo_max": return "HBO Max"
         case "reddit": return "Reddit"
         case "quora": return "Quora"
-        default: return "PetSmart"
+        default: return Modality.displayName(forSource: service)
         }
     }
 
@@ -33,7 +33,7 @@ struct StreamingDistiller {
     /// **only after the read succeeded** — a login that failed is never stored.
     @MainActor
     func distill(askAgain: Bool = false) async throws -> [DistilledRecord] {
-        var config = self.config
+        guard var config = self.config else { throw WebHistoryImporter.ImportError.failed("This connection is unavailable.") }
         // Prime Video signs in with the Amazon account: a stored Amazon login
         // fills it, so connecting both is one sign-in.
         config.login = askAgain ? nil : (StreamingCredentials.read(service)
@@ -48,8 +48,7 @@ struct StreamingDistiller {
     /// The weekly refresh: off screen, stored login only, nil on any failure.
     @MainActor
     func refresh() async -> [DistilledRecord]? {
-        guard let login = StreamingCredentials.read(service) else { return nil }
-        var config = self.config
+        guard var config = self.config, let login = StreamingCredentials.read(service) else { return nil }
         config.login = login
         config.presentsUI = false
         guard let text = try? await WebHistoryImporter.run(config),
@@ -60,7 +59,7 @@ struct StreamingDistiller {
 
     // MARK: - Pages and scripts
 
-    private var config: WebHistoryImporter.Config {
+    private var config: WebHistoryImporter.Config? {
         switch service {
         case "netflix":
             var c = Self.netflix
@@ -77,7 +76,7 @@ struct StreamingDistiller {
         case "hbo_max": return Self.hboMax
         case "reddit": return Self.reddit
         case "quora": return Self.quora
-        default: return Self.petsmart
+        default: return nil
         }
     }
 
@@ -552,23 +551,8 @@ struct StreamingDistiller {
             amazonConfig.scriptArguments = ["fullAmazonOrderSnapshot": true]
             amazonConfig.usesNativeAmazonReader = true
             config = amazonConfig
-        case .chewy:
-            config = WebHistoryImporter.Config(
-                title: source.name,
-                startURL: ChewyAccountHistory.startURL,
-                isLoginPage: { url in
-                    ChewyAccountHistory.allows(url) && (url.path.contains("/login") || url.path.hasPrefix("/auth/")
-                        || url.host?.hasPrefix("login.") == true)
-                },
-                isReady: ChewyAccountHistory.isOrderHistory,
-                redirect: { url in
-                    guard ChewyAccountHistory.allows(url), url.host == ChewyAccountHistory.startURL.host,
-                          ["/", "/app/account", "/app/account/", "/app/account/dashboard", "/app/account/overview"].contains(url.path) else { return nil }
-                    return ChewyAccountHistory.startURL
-                },
-                script: ChewyAccountHistory.script,
-                allowsMainFrameURL: ChewyAccountHistory.allows
-            )
+        case .chewy, .petsmart:
+            config = PetRetailAccountHistory.configuration(for: source)
         }
         var browser = config
         browser.oneTimeImport = true
@@ -593,26 +577,28 @@ struct StreamingDistiller {
         switch source {
         case .amazon:
             records = amazonRows(snapshot.orders, pages: snapshot.pages, collectedAt: now)
-        case .chewy:
+        case .chewy, .petsmart:
             let products = snapshot.orders.filter { !$0.isPet }.map {
-                ["name": $0.title, "order": $0.order, "date": $0.date,
-                 "url": $0.productID.map { "https://www.chewy.com/dp/\($0)" } ?? ""]
+                let url = source == .chewy ? $0.productID.map { "https://www.chewy.com/dp/\($0)" } : nil
+                return ["name": $0.title, "order": $0.order, "date": $0.date, "url": url ?? ""]
             }
             records = try retailRows(source: source.rawValue, displayName: source.name,
                                      ["products": products, "pages": snapshot.pages ?? [:]], collectedAt: now)
-                + chewyPetRows(snapshot.orders, collectedAt: now)
+                + savedPetRows(snapshot.orders, source: source, collectedAt: now)
         }
         return (records, snapshot)
     }
 
-    static func chewyPetRows(_ entries: [AmazonOrderSnapshot.Purchase], collectedAt: Date) -> [DistilledRecord] {
+    static func savedPetRows(
+        _ entries: [AmazonOrderSnapshot.Purchase], source: OrderHistorySource, collectedAt: Date
+    ) -> [DistilledRecord] {
         entries.compactMap { entry in
             guard let pet = entry.petProfile else { return nil }
             let species = pet.species ?? ""
             let fields = ["birthday": pet.birthday, "age": pet.age, "sex": pet.sex, "weight": pet.weight,
-                          "weightUnit": pet.weightUnit].compactMapValues { $0 }
+                          "weightUnit": pet.weightUnit, "gotchaDay": pet.gotchaDay].compactMapValues { $0 }
             return DistilledRecord(
-                source: "chewy", dataType: "pet", itemID: pet.id ?? "\(entry.title)|\(species)",
+                source: source.rawValue, dataType: "pet", itemID: pet.id ?? "\(entry.title)|\(species)",
                 name: entry.title, creator: species,
                 detail: [species, pet.breed ?? ""].filter { !$0.isEmpty }.joined(separator: " · "),
                 extra: ExtraFields.make(fields), collectedAt: collectedAt
@@ -680,11 +666,11 @@ struct StreamingDistiller {
 
     // MARK: Pet stores (owner, 2026-11-28)
     //
-    // Chewy and PetSmart: the account's pets and the products bought, read
+    // Legacy Chewy: the account's pets and the products bought, read
     // from the account's own pages after sign-in. **Never payment details,
     // addresses, phone numbers or emails, and never pharmacy or prescription
     // items** — the script drops any field or product that looks like one,
-    // and so does `retailRows` after it. Both stores run strong bot detection;
+    // and so does `retailRows` after it. Chewy runs strong bot detection;
     // the visible sign-in lets a person pass a challenge, the silent weekly
     // refresh often will not.
 
@@ -708,26 +694,7 @@ struct StreamingDistiller {
             productLink: #"\/dp\/\d+"#)
     )
 
-    private static let petsmart = WebHistoryImporter.Config(
-        title: "PetSmart",
-        startURL: URL(string: "https://www.petsmart.com/account/")!,
-        isLoginPage: { url in url.path.contains("login") || url.path.contains("sign-in") },
-        isReady: { url in
-            url.host?.contains("petsmart.com") == true && url.path.hasPrefix("/account")
-                && !url.path.contains("login")
-        },
-        redirect: { url in
-            guard url.host?.contains("petsmart.com") == true, !url.path.contains("login"),
-                  !url.path.contains("sign-in"), !url.path.hasPrefix("/account") else { return nil }
-            return URL(string: "https://www.petsmart.com/account/")
-        },
-        script: retailScript(
-            orders: ["/order-history/", "/account/order-history/", "/account/orders/", "/orders/"],
-            pets: ["/account/my-pets/", "/account/pets/", "/my-pets/"],
-            productLink: #"-\d{4,}\.html"#)
-    )
-
-    /// Petco (owner, 2026-11-28), the same way as PetSmart. Its pages answer
+    /// Petco (owner, 2026-11-28). Its pages answer
     /// 403 to anything but a real browser, so the candidate paths are the
     /// likely ones and the failure message names what each returned. Redirects
     /// only from the home page — an unrecognised sign-in step is left alone.

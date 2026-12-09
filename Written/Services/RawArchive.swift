@@ -378,7 +378,7 @@ actor RawArchive {
 
         var updated = checkpoint
         updated.count += fresh.count
-        if source == .chewy { updated.petCount = (updated.petCount ?? 0) + fresh.filter(\.isPet).count }
+        if source.includesPetProfiles { updated.petCount = (updated.petCount ?? 0) + fresh.filter(\.isPet).count }
         updated.bytes += UInt64(bytes.count)
         try writeArchiveMetadata(updated, to: files.checkpoint)
         orderCaptures[OrderCaptureKey(owner: owner, source: source)] = active
@@ -635,9 +635,8 @@ actor RawArchive {
                 "content_type": "text/csv", "bytes": byteCount, "sha256": Self.activityChecksum(digest.finalize()),
             ],
         ]
-        if source == .amazonOrders || source == .chewyOrders {
-            manifest["provenance"] = source == .amazonOrders
-                ? "written_csv_from_amazon_order_pages" : "written_csv_from_chewy_account_pages"
+        if let orderSource = OrderHistorySource.allCases.first(where: { $0.archiveSource == source }) {
+            manifest["provenance"] = orderSource.archiveProvenance
             manifest["history_coverage"] = coverage
         }
         guard stageReplay(manifest, filename: manifestName, source: source, owner: owner) else {

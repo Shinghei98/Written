@@ -415,12 +415,12 @@ final class DistillViewModel: ObservableObject {
         case "app_store": distillAppStore()
         case "photos": distillPhotos()
         case "safari": distillSafari()
-        case "amazon", "chewy":
+        case "amazon", "chewy", "petsmart":
             if AppConfig.internalAPIReplayEnabled {
                 if orderImportTask == nil, !status(for: source).isRunning, !isDisconnectingAll {
                     orderImportSheet = OrderHistorySource(rawValue: source)
                 }
-            } else {
+            } else if source != "petsmart" {
                 distillStreaming(source)
             }
         case "petco": distillStreaming("petco")
@@ -428,7 +428,7 @@ final class DistillViewModel: ObservableObject {
         case "hulu": distillStreaming("hulu")
         case "prime_video": distillStreaming("prime_video")
         case "hbo_max": distillStreaming("hbo_max")
-        case "crunchyroll", "petsmart": distillStreaming(source)
+        case "crunchyroll": distillStreaming(source)
         default: break
         }
     }
@@ -1465,7 +1465,7 @@ final class DistillViewModel: ObservableObject {
                         background?.report(0.85 * madeProgress, subtitle: "\(progress.count + added.count) records captured")
                         if !added.isEmpty {
                             progress.count += added.count
-                            let pets = StreamingDistiller.chewyPetRows(added, collectedAt: Date())
+                            let pets = StreamingDistiller.savedPetRows(added, source: source, collectedAt: Date())
                             capturedPets += pets
                             progress.petCount += pets.count
                             progress.recentPurchases = Array((progress.recentPurchases + added).suffix(3))
@@ -1492,10 +1492,8 @@ final class DistillViewModel: ObservableObject {
 
                 var orders = result.records
                 let missing = orderMissing(result.snapshot.coverage)
-                let capturedKeys = Set(orders.map { "\($0.dataType)|\($0.itemID)" })
                 if !missing.isEmpty {
-                    orders += records.filter {
-                        guard $0.source == source.rawValue, !capturedKeys.contains("\($0.dataType)|\($0.itemID)") else { return false }
+                    orders += previousOrderRecords(source: source, excluding: orders).filter {
                         return result.snapshot.coverage != .profilesUnverified || $0.dataType == "pet"
                     }
                 }
@@ -1516,11 +1514,8 @@ final class DistillViewModel: ObservableObject {
                     } catch {
                         orderImportProgress?.phase = .interrupted("The CSV could not be prepared. Written will retry from this device.")
                     }
-                    if source == .chewy, !capturedPets.isEmpty {
-                        let capturedIDs = Set(capturedPets.map(\.itemID))
-                        let existing = records.filter {
-                            $0.source == source.rawValue && ($0.dataType != "pet" || !capturedIDs.contains($0.itemID))
-                        }
+                    if source.includesPetProfiles, !capturedPets.isEmpty {
+                        let existing = previousOrderRecords(source: source, excluding: capturedPets)
                         replaceRecords(from: source.rawValue, with: existing + capturedPets, missing: ["remaining account history"])
                     }
                     setStreamingStatus(source.rawValue, Self.status(after: error))
@@ -1529,6 +1524,15 @@ final class DistillViewModel: ObservableObject {
                     setStreamingStatus(source.rawValue, error is CancellationError ? .idle : Self.status(after: error))
                 }
             }
+        }
+    }
+
+    private func previousOrderRecords(source: OrderHistorySource, excluding captured: [DistilledRecord]) -> [DistilledRecord] {
+        let keys = Set(captured.map { "\($0.dataType)|\($0.itemID)" })
+        let legacyPets = Set(captured.filter { $0.dataType == "pet" }.map { "\($0.name)|\($0.creator)" })
+        return records.filter { record in
+            record.source == source.rawValue && !keys.contains("\(record.dataType)|\(record.itemID)")
+                && (record.dataType != "pet" || !legacyPets.contains(record.itemID))
         }
     }
 
@@ -1589,6 +1593,7 @@ final class DistillViewModel: ObservableObject {
         orderArchives = [:]
         amazonStatus = .idle
         chewyStatus = .idle
+        petsmartStatus = .idle
     }
 
     private func setStreamingStatus(_ source: String, _ status: SourceStatus) {
@@ -1601,7 +1606,8 @@ final class DistillViewModel: ObservableObject {
         case "hulu": huluStatus = status
         case "prime_video": primeVideoStatus = status
         case "hbo_max": hboMaxStatus = status
-        default: petsmartStatus = status
+        case "petsmart": petsmartStatus = status
+        default: break
         }
     }
 

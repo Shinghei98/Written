@@ -499,9 +499,16 @@ arrive and confirms the upload after Supabase accepts the manifest. The
 manifest records `written_csv_from_chewy_account_pages` and reports whether
 the order scan was interrupted or pet profiles could not be verified.
 
+Pets → PetSmart in Debug builds uses the same archive flow. Written reads
+the My Furry Family section in About You before scanning Order History. The
+PetSmart CSV also has a `gotcha_day` column for the adoption date when it is
+saved on the pet's profile. The manifest records provenance as
+`written_csv_from_petsmart_account_pages`.
+
 Storage keys use `<owner>/<source>__<run-id>__<object>.json.gz`, with a source of
-`netflix_export`, `playstation_export`, `xbox_export`, `amazon_orders`, or `chewy_orders`. Written uploads the
-manifest after Storage acknowledges all parts. To replay a run, download its
+`netflix_export`, `playstation_export`, `xbox_export`, `amazon_orders`,
+`chewy_orders`, or `petsmart_orders`. Written uploads the manifest after
+Storage acknowledges all parts. To replay a run, download its
 manifest and numbered parts into the same directory and run
 `python3 tools/replay_activity_csv.py <manifest.json.gz> <output.csv>`. The
 script checks the part offsets and hashes, then verifies the original file's

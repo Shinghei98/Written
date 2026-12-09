@@ -892,7 +892,7 @@ struct GrowProfileView: View {
                     Text("The scan stopped early. The CSV contains the records already captured.")
                         .font(.footnote)
                 } else if archive.coverage == .profilesUnverified {
-                    Text("Chewy order history was captured. Pet profile coverage is unverified.")
+                    Text("\(source.name) order history was captured. Pet profile coverage is unverified.")
                         .font(.footnote)
                 }
             }
@@ -909,7 +909,7 @@ struct GrowProfileView: View {
     }
 
     private func orderImportCount(_ source: OrderHistorySource, count: Int, petCount: Int) -> Text {
-        if source == .chewy {
+        if source.includesPetProfiles {
             return Text("\(petCount) pet profiles and \(count - petCount) purchase items")
         }
         return Text("\(count) items")
