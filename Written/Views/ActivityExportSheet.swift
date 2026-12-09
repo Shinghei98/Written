@@ -46,6 +46,9 @@ struct ActivityExportSheet: View {
     @State private var isChoosing = false
     @State private var selectedFile: URL?
     @State private var browserDownload: URL?
+    @State private var browserWork: ContinuedWork?
+    @State private var downloadingNetflix = false
+    @State private var netflixReceipt: RawArchive.ActivityReceipt?
     @State private var status: ImportStatus?
 
     private enum ImportStatus {
@@ -73,7 +76,7 @@ struct ActivityExportSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                    Button(downloadingNetflix ? "Cancel" : "Done") { dismiss() }
                         .disabled(selectedFile != nil)
                 }
             }
@@ -82,6 +85,7 @@ struct ActivityExportSheet: View {
         .fileImporter(isPresented: $isChoosing, allowedContentTypes: [.commaSeparatedText]) { result in
             switch result {
             case .success(let url):
+                netflixReceipt = nil
                 status = nil
                 selectedFile = url
             case .failure:
@@ -95,16 +99,39 @@ struct ActivityExportSheet: View {
             guard let selectedFile else { return }
             await save(selectedFile)
         }
+        .onReceive(NotificationCenter.default.publisher(for: RawArchive.netflixArchiveChanged)) { _ in
+            if source == .netflix {
+                Task { @MainActor in await refreshNetflixReceipt() }
+            }
+        }
     }
 
     private var netflixSignIn: some View {
         NetflixViewingHistoryBrowser(
-            onDownload: { file in
+            onDownloading: {
+                netflixReceipt = nil
+                downloadingNetflix = true
+            },
+            onDownload: { file, work in
+                downloadingNetflix = false
                 browserDownload = file
+                browserWork = work
                 selectedFile = file
             },
-            onFailure: { status = .failed("Written couldn’t download this history from Netflix.") }
+            onFailure: {
+                downloadingNetflix = false
+                status = .failed("Written couldn’t download this history from Netflix.")
+            }
         )
+        .overlay(alignment: .bottom) {
+            if downloadingNetflix {
+                ProgressView("Downloading Netflix viewing history…")
+                    .padding(12)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding()
+                    .allowsHitTesting(false)
+            }
+        }
     }
 
     private var importStatus: some View {
@@ -138,18 +165,47 @@ struct ActivityExportSheet: View {
         browserDownload = nil
     }
 
+    @MainActor
+    private func refreshNetflixReceipt() async {
+        guard let receipt = netflixReceipt,
+              (try? await RawArchive.shared.netflixDownloadIsSaved(receipt)) == true,
+              selectedFile == nil else { return }
+        status = .saved
+    }
+
     private func save(_ url: URL) async {
+        let automaticNetflix = browserDownload == url && source == .netflix
+        var confirmed = false
         defer {
             removeBrowserDownload(url)
+            browserWork?.end(success: confirmed)
+            browserWork = nil
             selectedFile = nil
         }
         do {
-            let receipt = try await RawArchive.shared.stageActivityCSV(url, source: source.archiveSource, owner: owner)
+            let receipt: RawArchive.ActivityReceipt
+            if automaticNetflix {
+                receipt = try await RawArchive.shared.stageNetflixDownload(url, owner: owner)
+                netflixReceipt = receipt
+            } else {
+                receipt = try await RawArchive.shared.stageActivityCSV(url, source: source.archiveSource, owner: owner)
+            }
             removeBrowserDownload(url)
+            browserWork?.report(0.9, subtitle: "Saving the CSV")
             await RawArchive.shared.flushReplayArchives()
             try Task.checkCancellation()
-            let queued = try await RawArchive.shared.activityExportIsQueued(receipt)
-            status = queued ? .queued : .saved
+            if automaticNetflix {
+                confirmed = try await RawArchive.shared.netflixDownloadIsSaved(receipt)
+                if !confirmed {
+                    try await Task.sleep(for: .seconds(2))
+                    await RawArchive.shared.flushReplayArchives()
+                    confirmed = try await RawArchive.shared.netflixDownloadIsSaved(receipt)
+                }
+            } else {
+                let queued = try await RawArchive.shared.activityExportIsQueued(receipt)
+                confirmed = !queued
+            }
+            status = confirmed ? .saved : .queued
         } catch is CancellationError {
             return
         } catch {

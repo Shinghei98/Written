@@ -50,16 +50,9 @@ struct AmazonOrderBackgroundReader {
               !cookies.isEmpty, !userAgent.isEmpty, !plan.windows.isEmpty,
               plan.coverage != .interrupted else { throw ScanError.unexpectedPage }
 
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.urlCache = nil
-        configuration.urlCredentialStorage = nil
-        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
-        guard let cookieStorage = configuration.httpCookieStorage else { throw ScanError.unexpectedPage }
-        for cookie in cookies {
-            let domain = cookie.domain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
-            if domain == host || domain == "amazon.com" { cookieStorage.setCookie(cookie) }
-        }
-        let session = URLSession(configuration: configuration, delegate: OrderRedirects(host: host), delegateQueue: nil)
+        guard let session = TransientWebSession.make(cookies: cookies, domains: [host, "amazon.com"], allowsURL: {
+            AmazonOrderPageURL.isAllowed($0, host: host)
+        }) else { throw ScanError.unexpectedPage }
         defer { session.invalidateAndCancel() }
 
         return try await scan(plan, host: host, onPage: onPage) { url, year in
@@ -132,20 +125,5 @@ struct AmazonOrderBackgroundReader {
         guard let networkError = error as? URLError else { return false }
         return [.networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost, .timedOut]
             .contains(networkError.code)
-    }
-
-    /// Stop redirects to sign-in, verification screens, or other domains.
-    /// The visible Amazon browser handles those pages when required.
-    private final class OrderRedirects: NSObject, URLSessionTaskDelegate, Sendable {
-        let host: String
-        init(host: String) { self.host = host }
-
-        func urlSession(
-            _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-            newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
-        ) {
-            let allowed = request.url.map { AmazonOrderPageURL.isAllowed($0, host: host) } ?? false
-            completionHandler(allowed ? request : nil)
-        }
     }
 }

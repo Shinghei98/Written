@@ -456,8 +456,12 @@ PlayStation or Xbox. Netflix opens Viewing Activity in a temporary browser
 session. The user signs in on Netflix and chooses a profile if prompted.
 Written attempts Netflix's Download all control and archives the returned CSV
 in the existing private `raw-source-archives` bucket. The download is one
-profile's export. Written receives the file through WebKit and discards the
-temporary browser session. For PlayStation, save only the gameplay worksheet
+profile's export. On iOS 26 and later, Written hands a direct Netflix CSV
+download to a native reader and requests continued execution from iOS.
+Downloads generated on the page still use WebKit. Written preserves the
+original CSV in its private on-device queue before staging it, retries a
+staged CSV after interruption, and confirms only after Supabase acknowledges
+the archive manifest. For PlayStation, save only the gameplay worksheet
 of the requested workbook as CSV and select it in Written. For Xbox, import
 a gameplay-only CSV when the user has one. Microsoft does not document a
 complete self-service Xbox play-history export.

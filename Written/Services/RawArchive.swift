@@ -344,7 +344,7 @@ actor RawArchive {
         let id = UUID()
         let header = Data(AmazonOrderSnapshot.csvHeader.utf8)
         try header.write(to: files.csv, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-        try writeAmazonMetadata(AmazonCheckpoint(id: id, count: 0, bytes: UInt64(header.count)),
+        try writeArchiveMetadata(AmazonCheckpoint(id: id, count: 0, bytes: UInt64(header.count)),
                                 to: files.checkpoint)
         amazonCaptures[owner] = AmazonCapture(id: id)
         return id
@@ -372,7 +372,7 @@ actor RawArchive {
         var updated = checkpoint
         updated.count += fresh.count
         updated.bytes += UInt64(bytes.count)
-        try writeAmazonMetadata(updated, to: files.checkpoint)
+        try writeArchiveMetadata(updated, to: files.checkpoint)
         amazonCaptures[owner] = active
         return fresh
     }
@@ -390,7 +390,7 @@ actor RawArchive {
             throw ActivityExportError.unavailable
         }
         checkpoint.coverage = coverage
-        try writeAmazonMetadata(checkpoint, to: files.checkpoint)
+        try writeArchiveMetadata(checkpoint, to: files.checkpoint)
         try archiveAmazonCheckpoint(checkpoint, files: files, owner: owner)
     }
 
@@ -432,7 +432,7 @@ actor RawArchive {
             _ = try stageActivityCSV(files.csv, source: .amazonOrders, owner: owner,
                                      coverage: coverage.rawValue, runID: checkpoint.id)
         }
-        try writeAmazonMetadata(AmazonArchiveStatus(manifest: manifest, count: checkpoint.count, coverage: coverage),
+        try writeArchiveMetadata(AmazonArchiveStatus(manifest: manifest, count: checkpoint.count, coverage: coverage),
                                 to: files.status)
         files.removeCheckpoint()
         NotificationCenter.default.post(name: Self.amazonArchiveChanged, object: nil)
@@ -448,7 +448,7 @@ actor RawArchive {
         guard var status = amazonArchiveStatus(for: owner), status.manifest == manifest,
               let files = AmazonFiles(owner: owner) else { return }
         status.saved = true
-        try writeAmazonMetadata(status, to: files.status)
+        try writeArchiveMetadata(status, to: files.status)
         NotificationCenter.default.post(name: Self.amazonArchiveChanged, object: nil)
     }
 
@@ -457,8 +457,118 @@ actor RawArchive {
         return try JSONDecoder().decode(AmazonCheckpoint.self, from: Data(contentsOf: files.checkpoint))
     }
 
-    private func writeAmazonMetadata<T: Encodable>(_ metadata: T, to file: URL) throws {
+    private func writeArchiveMetadata<T: Encodable>(_ metadata: T, to file: URL) throws {
         try JSONEncoder().encode(metadata).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    private struct NetflixArchiveStatus: Codable {
+        let manifest: String
+        let capturedAt: Date
+        var saved = false
+    }
+
+    private static let netflixIncomingSuffix = "__incoming.csv"
+    static let netflixArchiveChanged = Notification.Name("written.netflix.archive.changed")
+
+    func stageNetflixDownload(_ download: URL, owner: String) throws -> ActivityReceipt {
+        try Task.checkCancellation()
+        guard AppConfig.rawArchiveEnabled, AppConfig.internalAPIReplayEnabled,
+              SupabaseAuth.storedUserID == owner, !erasingOwners.contains(owner),
+              let directory = Self.directory(for: owner) else { throw ActivityExportError.unavailable }
+        try NetflixCSVDownload.validate(download)
+        let id = UUID()
+        let capturedAt = Date()
+        let key = ReplayArchiveFormat.runKey(source: .netflixExport, id: id, startedAt: capturedAt)
+        let manifest = ReplayArchiveFormat.manifestName(runKey: key)
+        let incoming = directory.appendingPathComponent(key + Self.netflixIncomingSuffix)
+        let file = try FileHandle(forWritingTo: download)
+        defer { try? file.close() }
+        try file.synchronize()
+        try FileManager.default.setAttributes([
+            .protectionKey: FileProtectionType.completeUntilFirstUserAuthentication,
+            .modificationDate: capturedAt,
+        ], ofItemAtPath: download.path)
+        try FileManager.default.moveItem(at: download, to: incoming)
+
+        // The intact file is recoverable even if iOS stops this process during
+        // compression. Its filename fixes the archive ID across every retry.
+        do {
+            try saveNetflixStatus(.init(manifest: manifest, capturedAt: capturedAt), in: directory)
+            try archiveNetflixDownload(incoming, owner: owner, id: id, manifest: manifest)
+        } catch {
+            count("netflix_archive_preparation_pending")
+        }
+        return ActivityReceipt(owner: owner, manifest: manifest)
+    }
+
+    func netflixDownloadIsSaved(_ receipt: ActivityReceipt) throws -> Bool {
+        guard AccountScope.current == receipt.owner, !erasingOwners.contains(receipt.owner) else {
+            throw CancellationError()
+        }
+        guard let directory = Self.directory(for: receipt.owner), let status = netflixStatus(in: directory) else {
+            return false
+        }
+        return status.manifest == receipt.manifest && status.saved
+    }
+
+    private func netflixStatus(in directory: URL) -> NetflixArchiveStatus? {
+        guard let data = try? Data(contentsOf: directory.appendingPathComponent("netflix-latest.json")) else { return nil }
+        return try? JSONDecoder().decode(NetflixArchiveStatus.self, from: data)
+    }
+
+    private func saveNetflixStatus(_ status: NetflixArchiveStatus, in directory: URL) throws {
+        try writeArchiveMetadata(status, to: directory.appendingPathComponent("netflix-latest.json"))
+        NotificationCenter.default.post(name: Self.netflixArchiveChanged, object: nil)
+    }
+
+    private func confirmNetflixUpload(_ manifest: String, owner: String) throws {
+        guard SupabaseAuth.storedUserID == owner, !erasingOwners.contains(owner),
+              let directory = Self.directory(for: owner), var status = netflixStatus(in: directory),
+              status.manifest == manifest else { return }
+        status.saved = true
+        try saveNetflixStatus(status, in: directory)
+    }
+
+    private func netflixDownloads(in directory: URL) -> [URL] {
+        let files = (try? FileManager.default.contentsOfDirectory(at: directory,
+                                                                includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        return files.filter {
+            $0.lastPathComponent.hasPrefix(ReplayArchiveSource.netflixExport.filenamePrefix)
+                && $0.lastPathComponent.hasSuffix(Self.netflixIncomingSuffix)
+        }
+    }
+
+    private func recoverNetflixDownloads(owner: String) {
+        guard let directory = Self.directory(for: owner) else { return }
+        for incoming in netflixDownloads(in: directory) {
+            let key = String(incoming.lastPathComponent.dropLast(Self.netflixIncomingSuffix.count))
+            let rawID = String(key.dropFirst(ReplayArchiveSource.netflixExport.filenamePrefix.count))
+            guard let id = UUID(uuidString: rawID) else { continue }
+            let manifest = ReplayArchiveFormat.manifestName(runKey: key)
+            let capturedAt = (try? incoming.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+                ?? .distantPast
+            do {
+                let last = netflixStatus(in: directory)
+                if last?.manifest == manifest, last?.saved == true {
+                    try FileManager.default.removeItem(at: incoming)
+                    continue
+                }
+                if last == nil || capturedAt > (last?.capturedAt ?? .distantPast) {
+                    try saveNetflixStatus(.init(manifest: manifest, capturedAt: capturedAt), in: directory)
+                }
+                try archiveNetflixDownload(incoming, owner: owner, id: id, manifest: manifest)
+            } catch {
+                count("netflix_archive_preparation_pending")
+            }
+        }
+    }
+
+    private func archiveNetflixDownload(_ incoming: URL, owner: String, id: UUID, manifest: String) throws {
+        let manifestURL = incoming.deletingLastPathComponent().appendingPathComponent(manifest)
+        if !FileManager.default.fileExists(atPath: manifestURL.path) {
+            _ = try stageActivityCSV(incoming, source: .netflixExport, owner: owner, runID: id)
+        }
+        try FileManager.default.removeItem(at: incoming)
     }
 
     func stageActivityCSV(
@@ -780,6 +890,7 @@ actor RawArchive {
         pruneExpiredYouTubeSpool(owner: owner)
         pruneUnfinishedActivityExports(owner: owner)
         if AppConfig.internalAPIReplayEnabled, !erasingOwners.contains(owner) {
+            recoverNetflixDownloads(owner: owner)
             do {
                 try recoverAmazonOrders(owner: owner)
             } catch {
@@ -823,8 +934,9 @@ actor RawArchive {
                 continue
             }
             do {
-                if source == .amazonOrders, name.hasSuffix("__manifest.json.gz") {
-                    try confirmAmazonUpload(name, owner: owner)
+                if name.hasSuffix("__manifest.json.gz") {
+                    if source == .amazonOrders { try confirmAmazonUpload(name, owner: owner) }
+                    if source == .netflixExport { try confirmNetflixUpload(name, owner: owner) }
                 }
                 try FileManager.default.removeItem(at: file)
             } catch {
@@ -999,6 +1111,10 @@ actor RawArchive {
                 files.removeCheckpoint()
                 try? FileManager.default.removeItem(at: files.status)
             }
+        }
+        if source == nil || source == .netflixExport, let directory = Self.directory(for: owner) {
+            for download in netflixDownloads(in: directory) { try? FileManager.default.removeItem(at: download) }
+            try? FileManager.default.removeItem(at: directory.appendingPathComponent("netflix-latest.json"))
         }
         if source == nil { refusals = [:] }
     }
