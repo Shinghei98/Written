@@ -28,7 +28,6 @@ final class DistillViewModel: ObservableObject {
     @Published var huluStatus: SourceStatus = .idle
     @Published var primeVideoStatus: SourceStatus = .idle
     @Published var hboMaxStatus: SourceStatus = .idle
-    @Published var redditStatus: SourceStatus = .idle
     @Published var twitterStatus: SourceStatus = .idle
     @Published var showsXArchiveConsent = false
     @Published private(set) var xArchiveAccount: String?
@@ -245,7 +244,7 @@ final class DistillViewModel: ObservableObject {
         var running: Set<String> = []
         for source in ["youtube", "apple_music", "health", "apple_podcasts",
                        "apple_calendar", "google_calendar", "outlook_calendar",
-                       "spotify", "steam", "photos", "netflix", "crunchyroll", "chewy", "petsmart", "twitch", "app_store", "xbox", "playstation", "safari", "amazon", "petco", "disney_plus", "hulu", "prime_video", "hbo_max", "reddit", "twitter", "duolingo"]
+                       "spotify", "steam", "photos", "netflix", "crunchyroll", "chewy", "petsmart", "twitch", "app_store", "xbox", "playstation", "safari", "amazon", "petco", "disney_plus", "hulu", "prime_video", "hbo_max", "twitter", "duolingo"]
             where status(for: source).isRunning {
             running.insert(source)
         }
@@ -277,7 +276,6 @@ final class DistillViewModel: ObservableObject {
         case "hulu": return huluStatus
         case "prime_video": return primeVideoStatus
         case "hbo_max": return hboMaxStatus
-        case "reddit": return redditStatus
         case "twitter": return twitterStatus
         case "duolingo": return duolingoStatus
         case "netflix": return netflixStatus
@@ -343,9 +341,8 @@ final class DistillViewModel: ObservableObject {
 
     /// Sources read inside a hidden web page, which iOS freezes off screen —
     /// a system progress indicator would promise what cannot happen, so they
-    /// get the grace time only. Reddit is one only until its API client exists.
+    /// get the grace time only.
     private func readsInWebPage(_ source: String) -> Bool {
-        if source == "reddit" { return !AppConfig.redditConfigured }
         return ["netflix", "crunchyroll", "disney_plus", "hulu", "prime_video", "hbo_max",
                 "amazon", "playstation", "chewy", "petsmart", "petco"].contains(source)
     }
@@ -394,7 +391,6 @@ final class DistillViewModel: ObservableObject {
             } else {
                 distillTwitch()
             }
-        case "reddit": distillReddit()
         case "twitter":
             if AppConfig.xReplayEnabled { showsXArchiveConsent = true }
         case "duolingo": distillDuolingo()
@@ -1221,41 +1217,6 @@ final class DistillViewModel: ObservableObject {
     /// **Outlook, which is the third calendar and the second one that can fail
     /// for a reason the person cannot fix.**
     ///
-    /// A work or university Microsoft 365 tenant may refuse the app outright —
-    /// admin consent, conditional access — and that arrives as a 403 *after* a
-    /// successful sign-in, exactly the shape that archived Google Calendar. It
-    /// is said in words rather than drawn as a generic failure, because "your
-    /// organisation blocked this" is actionable and "something went wrong" is
-    /// not. See `OutlookCalendarDistiller.CalendarError.tenantRefused`.
-    /// **Steam, the Games branch's first source.** Sign-in, then the library
-    /// through the `steam` edge function — see `SteamDistiller`. A library
-    /// Steam will not show (private game details) fails with the setting to
-    /// change, never as an empty connection.
-    /// **Twitch**, through its own consent screen and the `twitch` edge
-    /// function — see `TwitchDistiller`. The token is revoked as soon as the
-    /// follows are read.
-    /// **Reddit**: by OAuth once an API client id is approved (`RedditDistiller`);
-    /// until then by its own sign-in page, like Netflix (owner, 2026-11-29).
-    func distillReddit() {
-        guard AppConfig.redditConfigured else {
-            distillStreaming("reddit")
-            return
-        }
-        guard !redditStatus.isRunning else { return }
-        redditStatus = .running
-        Task {
-            do {
-                let newRecords = try await RedditDistiller().distill()
-                replaceRecords(from: "reddit", with: newRecords)
-                redditStatus = .done(count: newRecords.count)
-            } catch RedditDistiller.RedditError.cancelled {
-                redditStatus = .idle
-            } catch {
-                redditStatus = Self.status(after: error)
-            }
-        }
-    }
-
     /// **Duolingo**: username → "Is this you?" → rows, compared with the last
     /// read kept here for per-language XP change — see `DuolingoDistiller`.
     func distillDuolingo() {
@@ -1444,7 +1405,6 @@ final class DistillViewModel: ObservableObject {
         case "hulu": huluStatus = status
         case "prime_video": primeVideoStatus = status
         case "hbo_max": hboMaxStatus = status
-        case "reddit": redditStatus = status
         default: petsmartStatus = status
         }
     }
