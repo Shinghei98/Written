@@ -227,7 +227,8 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         // since it's so unreliable"): `"app_store"` comes back here, and
         // `tools/app_store_probes.py` re-writes `LSApplicationQueriesSchemes`,
         // which was emptied so the shipped app declares no unused schemes.
-        case .games: return ["steam", "xbox", "playstation", "twitch"]
+        // ARCHIVED-XBOX: paused pending a documented full play history API.
+        case .games: return ["steam", "playstation", "twitch"]
         // Chewy and PetSmart (owner, 2026-11-28): signed in on their own pages
         // with the login kept on the phone, like Netflix — pets and products,
         // never payment, address or pharmacy details.

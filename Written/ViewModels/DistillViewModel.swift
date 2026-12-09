@@ -20,7 +20,6 @@ final class DistillViewModel: ObservableObject {
     @Published var twitchStatus: SourceStatus = .idle
     @Published var showsTwitchArchiveConsent = false
     @Published var appStoreStatus: SourceStatus = .idle
-    @Published var xboxStatus: SourceStatus = .idle
     @Published var safariStatus: SourceStatus = .idle
     @Published var amazonStatus: SourceStatus = .idle
     @Published var petcoStatus: SourceStatus = .idle
@@ -172,6 +171,7 @@ final class DistillViewModel: ObservableObject {
     /// other — see `OAuthProvider.googleCalendar`.
     private let googleCalendarOAuth = OAuthPKCEService(provider: .googleCalendar)
     private let outlookCalendarOAuth = OAuthPKCEService(provider: .outlookCalendar)
+    // Used to clear credentials stored by earlier builds.
     private let xboxOAuth = OAuthPKCEService(provider: .xbox)
     private let spotifyOAuth = OAuthPKCEService(provider: .spotify)
     private let xOAuth = OAuthPKCEService(provider: .x)
@@ -244,7 +244,7 @@ final class DistillViewModel: ObservableObject {
         var running: Set<String> = []
         for source in ["youtube", "apple_music", "health", "apple_podcasts",
                        "apple_calendar", "google_calendar", "outlook_calendar",
-                       "spotify", "steam", "photos", "netflix", "crunchyroll", "chewy", "petsmart", "twitch", "app_store", "xbox", "playstation", "safari", "amazon", "petco", "disney_plus", "hulu", "prime_video", "hbo_max", "twitter", "duolingo"]
+                       "spotify", "steam", "photos", "netflix", "crunchyroll", "chewy", "petsmart", "twitch", "app_store", "playstation", "safari", "amazon", "petco", "disney_plus", "hulu", "prime_video", "hbo_max", "twitter", "duolingo"]
             where status(for: source).isRunning {
             running.insert(source)
         }
@@ -265,7 +265,6 @@ final class DistillViewModel: ObservableObject {
         case "spotify": return spotifyStatus
         case "steam": return steamStatus
         case "twitch": return twitchStatus
-        case "xbox": return xboxStatus
         case "playstation": return playstationStatus
         case "app_store": return appStoreStatus
         case "photos": return photosStatus
@@ -394,7 +393,6 @@ final class DistillViewModel: ObservableObject {
         case "twitter":
             if AppConfig.xReplayEnabled { showsXArchiveConsent = true }
         case "duolingo": distillDuolingo()
-        case "xbox": distillXbox()
         case "playstation": distillStreaming("playstation")
         case "app_store": distillAppStore()
         case "photos": distillPhotos()
@@ -1283,24 +1281,6 @@ final class DistillViewModel: ObservableObject {
     /// Safari's side — imported as soon as the app is active.
     func importSafariIfDelivered() {
         if let token = SafariImportBroker.shared.takeUnsolicited() { distillSafari(token: token) }
-    }
-
-    /// **Xbox**: Microsoft's sign-in sheet, then the account's title history —
-    /// see `XboxDistiller`. No password in Written.
-    func distillXbox() {
-        guard !xboxStatus.isRunning else { return }
-        xboxStatus = .running
-        Task {
-            do {
-                let newRecords = try await XboxDistiller(oauth: xboxOAuth).distill()
-                replaceRecords(from: "xbox", with: newRecords)
-                xboxStatus = .done(count: newRecords.count)
-            } catch OAuthPKCEService.OAuthError.cancelled {
-                xboxStatus = .idle
-            } catch {
-                xboxStatus = Self.status(after: error)
-            }
-        }
     }
 
     /// **App Store**: which of the fifty listed popular games are installed —
