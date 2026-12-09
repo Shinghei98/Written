@@ -24,7 +24,7 @@ Lifestyle,Amazon,In-app sign-in on Amazon's mobile page (login kept on the phone
 Games,Steam,Steam OpenID sign-in (no password in Written); Web API via our server,"Owned games with playtime, recently played",Connected (live in 1.0.1),Steam profile's game details must be public; the app says which setting to change.
 Games,Xbox,"Microsoft OAuth (XboxLive.signin), consumers authority",Title history (games played),Connected (live in 1.0.1),Uses Xbox's token chain and the undocumented titlehub endpoint.
 Games,PlayStation,In-app sign-in on Sony's page (login kept on the phone),Played games and purchased games,Connected (live in 1.0.1),
-Games,Twitch,Twitch OAuth (user:read:follows) via our server,Followed channels and what they stream,Connected (live in 1.0.1),Token revoked right after reading; nothing kept. No watch history available to apps.
+Games,Twitch,Twitch OAuth (user:read:follows) via our server,"Profile, followed channels, channel metadata, and current followed live streams",Connected (live in 1.0.1),"The internal pilot can save raw API pages in private Supabase storage. Twitch revokes the access token after the import. Helix has no viewer watch-history endpoint."
 Pets,Chewy,In-app sign-in (login kept on the phone),"Pets on the account, purchased products",Connected (live in 1.0.1),
 Pets,PetSmart,In-app sign-in (login kept on the phone),"Pets on the account, purchased products",Connected (live in 1.0.1),
 Pets,Petco,In-app sign-in (login kept on the phone),"Pets on the account, purchased products",Connected (live in 1.0.1),

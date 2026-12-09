@@ -403,3 +403,26 @@ uploads even after extended periods offline.
 The pilot needs a running compliance process for real X data. Use the X
 approved process for that project and verify delivery before setting
 `private.x_replay_config.enabled` to true.
+
+## Internal Twitch replay pilot (0491)
+
+The Twitch Edge Function uses the existing Twitch authorization-code app and
+callback at `/functions/v1/twitch`. It authenticates its POST requests with
+Written's session. Its browser routes use the JWT setting in `supabase/config.toml`.
+
+An internal Debug build asks for consent to save a private archive and prepares
+an OAuth state bound to the signed-in Written account. Set
+`TWITCH_RAW_REPLAY_ENABLED=true` on the Edge Function only in an environment
+approved to retain the raw data. Review Twitch's storage terms for both
+consented user data and metadata about other broadcasters before enabling the
+pilot with real data. Older app builds continue to receive derived snapshots.
+
+The collector stores each successful Helix response in
+`public.twitch_replay_archive_pages` as the API returned it, including the
+original pagination metadata. Use the owner and run ID from
+`public.twitch_replay_archives` to read the pages. Order by endpoint and page
+number and paginate through the page rows when replaying. A run with
+`finished_at` set and `failure` empty is complete. Other runs can supply
+partial data. The stored pages require Written or authorized service access.
+They can be read without a Twitch grant. Disconnect All or Written account
+deletion removes the raw pages.

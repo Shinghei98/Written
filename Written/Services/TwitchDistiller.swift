@@ -1,31 +1,18 @@
 import AuthenticationServices
 import Foundation
 
-/// **Twitch — the Games branch's second source** (owner, 2026-11-28).
-///
-/// An official API, so it connects like Steam rather than like Netflix: Twitch's
-/// own consent screen in the system sheet, asking only to read the person's
-/// follows, and **no password anywhere in Written**. The `twitch` edge function
-/// holds the client secret, exchanges the approval for a token, and returns it
-/// only as an encrypted five-minute ticket; redeeming the ticket reads the
-/// follows and **revokes the token at once**. Nothing is kept on either side;
-/// a connection is a snapshot.
-///
-/// What it gives the Games branch: every followed channel and what it streams
-/// — the games and categories somebody watches. Twitch exposes no watch history
-/// to apps.
+/// Reads Twitch through the official OAuth flow. The internal replay pilot
+/// saves the original API pages on the server during an authorized import.
 struct TwitchDistiller {
     enum TwitchError: LocalizedError {
         case cancelled
         case notConfigured
-        case noFollows
         case failed(String)
 
         var errorDescription: String? {
             switch self {
             case .cancelled: return "Twitch sign-in was cancelled."
             case .notConfigured: return "Twitch isn't set up on our side yet."
-            case .noFollows: return "That Twitch account doesn't follow any channels yet."
             case .failed(let message): return message
             }
         }
@@ -36,33 +23,56 @@ struct TwitchDistiller {
     }
 
     @MainActor
-    func distill() async throws -> [DistilledRecord] {
-        let ticket = try await signIn()
-        let body = try await redeem(ticket)
-        return try Self.records(from: body, collectedAt: Date())
+    func distill(owner: String, archive: Bool) async throws -> [DistilledRecord] {
+        let ticket = try await signIn(try await startURL(owner: owner, archive: archive))
+        let body = try await Self.request(Self.functionURL, owner: owner, payload: ["ticket": ticket, "archive": archive])
+        return Self.records(from: body, collectedAt: Date())
     }
 
     @MainActor
-    private func signIn() async throws -> String {
+    private func startURL(owner: String, archive: Bool) async throws -> URL {
+        if archive {
+            let body = try await Self.request(Self.functionURL, owner: owner, payload: ["mode": "prepare_archive"])
+            guard let raw = body["authorization_url"] as? String, let url = URL(string: raw),
+                  url.scheme == "https", url.host == "id.twitch.tv" else {
+                throw TwitchError.failed("Twitch sign-in is unavailable.")
+            }
+            return url
+        }
         var start = URLComponents(url: Self.functionURL, resolvingAgainstBaseURL: false)!
         start.queryItems = [URLQueryItem(name: "mode", value: "start")]
+        return start.url!
+    }
+
+    @MainActor
+    private func signIn(_ url: URL) async throws -> String {
+        try Task.checkCancellation()
         let presenter = TwitchSignInPresenter()
-        let callback: URL = try await withCheckedThrowingContinuation { continuation in
-            let session = ASWebAuthenticationSession(url: start.url!, callbackURLScheme: "written-twitch") { url, error in
-                presenter.session = nil
-                if let url {
-                    continuation.resume(returning: url)
-                } else if let error = error as? ASWebAuthenticationSessionError, error.code == .canceledLogin {
-                    continuation.resume(throwing: TwitchError.cancelled)
-                } else {
-                    continuation.resume(throwing: error ?? TwitchError.failed("Twitch didn't answer."))
+        let callback: URL = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let session = ASWebAuthenticationSession(url: url, callbackURLScheme: "written-twitch") { url, error in
+                    guard presenter.session != nil else { return }
+                    presenter.session = nil
+                    if let url {
+                        continuation.resume(returning: url)
+                    } else if let error = error as? ASWebAuthenticationSessionError, error.code == .canceledLogin {
+                        continuation.resume(throwing: TwitchError.cancelled)
+                    } else {
+                        continuation.resume(throwing: error ?? TwitchError.failed("Twitch didn't answer."))
+                    }
+                }
+                session.presentationContextProvider = presenter
+                session.prefersEphemeralWebBrowserSession = false
+                presenter.session = session
+                if !session.start(), presenter.session != nil {
+                    presenter.session = nil
+                    continuation.resume(throwing: TwitchError.failed("Couldn't open Twitch sign-in."))
                 }
             }
-            session.presentationContextProvider = presenter
-            session.prefersEphemeralWebBrowserSession = false
-            presenter.session = session
-            session.start()
+        } onCancel: {
+            Task { @MainActor in presenter.session?.cancel() }
         }
+        try Task.checkCancellation()
         let items = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems ?? []
         func value(_ name: String) -> String? { items.first { $0.name == name }?.value }
         switch value("error") {
@@ -75,22 +85,37 @@ struct TwitchDistiller {
         return ticket
     }
 
-    private func redeem(_ ticket: String) async throws -> [String: Any] {
-        guard let token = await SupabaseAuth.shared.validAccessToken() else {
+    static func eraseArchives(owner: String) async throws {
+        let url = AppConfig.supabaseURL.appendingPathComponent("rest/v1/rpc/delete_twitch_replay_archives")
+        _ = try await request(url, owner: owner, payload: [:])
+    }
+
+    private static func request(_ url: URL, owner: String, payload: [String: Any]) async throws -> [String: Any] {
+        try Task.checkCancellation()
+        guard AccountScope.current == owner,
+              let token = await SupabaseAuth.shared.validAccessToken(),
+              await SupabaseAuth.shared.userID == owner,
+              AccountScope.current == owner else {
             throw TwitchError.failed("Sign in to Written first.")
         }
-        var request = URLRequest(url: Self.functionURL)
+        var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue(AppConfig.supabaseAnonKey, forHTTPHeaderField: "apikey")
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: ["ticket": ticket])
+        request.httpBody = try JSONSerialization.data(withJSONObject: payload)
         let (data, response) = try await URLSession.shared.data(for: request)
+        try Task.checkCancellation()
+        guard AccountScope.current == owner else { throw TwitchError.cancelled }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
         guard (200..<300).contains(status) else {
-            if body["error"] as? String == "not_configured" { throw TwitchError.notConfigured }
-            throw TwitchError.failed("Couldn't reach Twitch (\(status)). Please try again.")
+            switch body["error"] as? String {
+            case "not_configured": throw TwitchError.notConfigured
+            case "archive_unavailable": throw TwitchError.failed("Twitch replay storage is unavailable.")
+            case "archive_partial": throw TwitchError.failed("The Twitch import stopped early. Pages already saved can still be analyzed.")
+            default: throw TwitchError.failed("The Twitch request failed (\(status)).")
+            }
         }
         return body
     }
@@ -102,9 +127,8 @@ struct TwitchDistiller {
         return f
     }()
 
-    static func records(from body: [String: Any], collectedAt: Date) throws -> [DistilledRecord] {
+    static func records(from body: [String: Any], collectedAt: Date) -> [DistilledRecord] {
         let follows = body["follows"] as? [[String: Any]] ?? []
-        guard !follows.isEmpty else { throw TwitchError.noFollows }
         var channels: [String: [String: Any]] = [:]
         for channel in body["channels"] as? [[String: Any]] ?? [] {
             if let id = channel["broadcaster_id"] as? String { channels[id] = channel }
@@ -151,6 +175,7 @@ struct TwitchDistiller {
     }
 }
 
+@MainActor
 private final class TwitchSignInPresenter: NSObject, ASWebAuthenticationPresentationContextProviding {
     var session: ASWebAuthenticationSession?
     func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {

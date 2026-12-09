@@ -416,3 +416,7 @@ enabled = true
 [functions.youtube-archive-retention]
 # Invoked by database cron with a dedicated secret.
 verify_jwt = false
+
+# The browser's OAuth callback has no Written JWT. POST checks the session in the function.
+[functions.twitch]
+verify_jwt = false

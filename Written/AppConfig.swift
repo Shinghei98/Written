@@ -67,6 +67,14 @@ enum AppConfig {
     /// was pasted into a working session.
     static let supabaseAnonKey = "sb_publishable_rKIU-q6beAiLawLkjEiMYA_vZNmC2aT"
 
+    static var twitchRawReplayEnabled: Bool {
+        #if DEBUG
+        return true
+        #else
+        return false
+        #endif
+    }
+
     // MARK: X internal OAuth pilot
 
     static var xNativeClientID: String {

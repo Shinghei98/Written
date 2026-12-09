@@ -17,6 +17,7 @@ final class DistillViewModel: ObservableObject {
     @Published var spotifyStatus: SourceStatus = .idle
     @Published var steamStatus: SourceStatus = .idle
     @Published var twitchStatus: SourceStatus = .idle
+    @Published var showsTwitchArchiveConsent = false
     @Published var appStoreStatus: SourceStatus = .idle
     @Published var xboxStatus: SourceStatus = .idle
     @Published var safariStatus: SourceStatus = .idle
@@ -176,6 +177,7 @@ final class DistillViewModel: ObservableObject {
     private let spotifyOAuth = OAuthPKCEService(provider: .spotify)
     private let xOAuth = OAuthPKCEService(provider: .x)
     private var xImportTask: Task<Void, Never>?
+    private var twitchImportTask: Task<Void, Never>?
 
     init() {
         // The last snapshot, before anything draws. A connection is a durable
@@ -381,7 +383,12 @@ final class DistillViewModel: ObservableObject {
         case "outlook_calendar": distillOutlookCalendar()
         case "spotify": distillSpotify()
         case "steam": distillSteam()
-        case "twitch": distillTwitch()
+        case "twitch":
+            if AppConfig.twitchRawReplayEnabled {
+                showsTwitchArchiveConsent = true
+            } else {
+                distillTwitch()
+            }
         case "reddit": distillReddit()
         case "twitter":
             if AppConfig.xReplayEnabled { showsXArchiveConsent = true }
@@ -440,6 +447,7 @@ final class DistillViewModel: ObservableObject {
         outlookCalendarOAuth.disconnect()
         xboxOAuth.disconnect()
         xImportTask?.cancel()
+        twitchImportTask?.cancel()
         xOAuth.cancelInteractiveSignIn()
         xOAuth.disconnect()
         XReplayStore.clear(owner: AccountScope.current)
@@ -1251,20 +1259,28 @@ final class DistillViewModel: ObservableObject {
         }
     }
 
-    func distillTwitch() {
-        guard !twitchStatus.isRunning else { return }
+    func distillTwitch(archive: Bool = false) {
+        guard !twitchStatus.isRunning, !isDisconnectingAll else { return }
+        let owner = AccountScope.current
         twitchStatus = .running
-        Task {
+        twitchImportTask = Task {
+            defer { twitchImportTask = nil }
             do {
-                let newRecords = try await TwitchDistiller().distill()
+                let newRecords = try await TwitchDistiller().distill(owner: owner, archive: archive)
+                try Task.checkCancellation()
+                guard AccountScope.current == owner, !isDisconnectingAll else { return }
                 replaceRecords(from: "twitch", with: newRecords)
                 twitchStatus = .done(count: newRecords.count)
-            } catch TwitchDistiller.TwitchError.cancelled {
-                twitchStatus = .idle
             } catch {
-                twitchStatus = Self.status(after: error)
+                guard AccountScope.current == owner else { return }
+                if case TwitchDistiller.TwitchError.cancelled = error {
+                    twitchStatus = .idle
+                } else {
+                    twitchStatus = isDisconnectingAll || error is CancellationError ? .idle : Self.status(after: error)
+                }
             }
         }
+        if archive { keepGoingOffScreen("twitch") }
     }
 
     /// **Safari**: Safari's own Export screen, then the exported file — see
@@ -2896,6 +2912,7 @@ final class DistillViewModel: ObservableObject {
         guard !isDisconnectingAll else { return }
         isDisconnectingAll = true
         xImportTask?.cancel()
+        twitchImportTask?.cancel()
         xOAuth.cancelInteractiveSignIn()
         let owner = AccountScope.current
         Task {
@@ -2908,6 +2925,14 @@ final class DistillViewModel: ObservableObject {
                 return
             }
             outlookCalendarOAuth.disconnect()
+            var twitchArchiveFailure: String?
+            if AppConfig.twitchRawReplayEnabled {
+                do {
+                    try await TwitchDistiller.eraseArchives(owner: owner)
+                } catch {
+                    twitchArchiveFailure = Self.detail(of: error)
+                }
+            }
             let xArchiveFailure: String?
             if AppConfig.xReplayEnabled {
                 await xOAuth.revoke()
@@ -2990,7 +3015,7 @@ final class DistillViewModel: ObservableObject {
             // here clears local state; this reports a server that kept the
             // claims, and clearing it would say the page is empty when it is
             // not.
-            saveError = (xArchiveFailure ?? archiveFailure ?? vaultFailure).map {
+            saveError = (twitchArchiveFailure ?? xArchiveFailure ?? archiveFailure ?? vaultFailure).map {
                 "Disconnected, but some saved data couldn't be deleted — \($0)"
             }
                 ?? archiveFailure.map { "Disconnected, but the cloud archive could not be erased — \($0)" }

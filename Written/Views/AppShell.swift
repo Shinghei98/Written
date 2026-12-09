@@ -326,6 +326,12 @@ struct AppShell: View {
         }
         .onChange(of: notifications.pending) { _ in openTabForNotification() }
         .onChange(of: tab) { moved in askForNotificationsIfDue(arrivingAt: moved) }
+        .alert("Connect Twitch", isPresented: $viewModel.showsTwitchArchiveConsent) {
+            Button("Allow and connect") { viewModel.distillTwitch(archive: true) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Written saves your Twitch profile, followed channels, channel details, and live-stream results in a private cloud archive for later analysis. Disconnect All deletes your saved Twitch data.")
+        }
         .alert("Connect X", isPresented: $viewModel.showsXArchiveConsent) {
             Button("Allow and connect") { viewModel.connectXArchive() }
             if viewModel.knownConnections.contains("twitter") {

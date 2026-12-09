@@ -1,32 +1,8 @@
-// Twitch: the Games branch's second source (owner, 2026-11-28).
-//
-// **An official API and a real consent screen**, unlike Netflix: the user
-// approves on Twitch's own page and Written never sees a password. Twitch's
-// authorization-code flow needs a client secret, which may not ship in an app,
-// so this function holds it — the same arrangement as `steam`.
-//
-//   GET  ?mode=start    The app opens this in its sign-in sheet. Redirects to
-//                       Twitch's consent screen asking for `user:read:follows`
-//                       only, with a signed, expiring `state`.
-//   GET  ?code=…        Twitch returns here. The state is checked, the code
-//                       exchanged for an access token, and the browser sent
-//                       back to the app (`written-twitch://callback`) with the
-//                       token *encrypted* into a five-minute ticket — the raw
-//                       token never travels in a URL.
-//   POST                The app, with a real Written session, redeems the
-//                       ticket: profile, every followed channel, what each
-//                       streams (game, title, tags, language), which are live.
-//                       **The token is revoked the moment the reading is
-//                       done** — nothing is kept, here or at Twitch. A
-//                       connection is a snapshot; reconnecting refreshes it.
-//
-// Twitch exposes no watch history to apps; follows are what there is.
-//
-// Secrets: TWITCH_CLIENT_ID, TWITCH_CLIENT_SECRET (dev.twitch.tv). The OAuth
-// redirect URL registered there must be exactly this function's URL.
-// **Deploy with JWT verification OFF**: both GETs are browser redirects; the
-// POST checks the Written session itself.
+import { collectTwitch, type ArchivePage, TwitchReadError } from "./collect.ts";
 
+// Uses Twitch's authorization-code flow and revokes the token after the read.
+// Older app builds can still import a derived snapshot. The authenticated
+// prepare request also records the app's consent to a private raw archive.
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -36,6 +12,13 @@ const CLIENT_SECRET = Deno.env.get("TWITCH_CLIENT_SECRET") ?? "";
 const SELF = `${SUPABASE_URL}/functions/v1/twitch`;
 const APP_CALLBACK = "written-twitch://callback";
 const TTL_SECONDS = 300;
+const REPLAY_ENABLED = Deno.env.get("TWITCH_RAW_REPLAY_ENABLED") === "true";
+
+interface Consent {
+  userID: string;
+  runID: string;
+  at: string;
+}
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -94,11 +77,9 @@ async function open(ticket: string): Promise<any | null> {
 
 // ─── GET: start and return ───────────────────────────────────────────────────
 
-async function start(): Promise<Response> {
-  if (!CLIENT_ID || !CLIENT_SECRET) return backToApp({ error: "not_configured" });
-  const nonce = b64url(crypto.getRandomValues(new Uint8Array(16)));
-  const exp = String(Math.floor(Date.now() / 1000) + TTL_SECONDS);
-  const state = `${nonce}.${exp}.${await hmac(`${nonce}.${exp}`)}`;
+async function authorizationURL(consent?: Consent): Promise<string> {
+  const exp = Math.floor(Date.now() / 1000) + TTL_SECONDS;
+  const state = await seal({ kind: "state", exp, consent });
   const url = new URL("https://id.twitch.tv/oauth2/authorize");
   url.searchParams.set("client_id", CLIENT_ID);
   url.searchParams.set("redirect_uri", SELF);
@@ -106,14 +87,24 @@ async function start(): Promise<Response> {
   url.searchParams.set("scope", "user:read:follows");
   url.searchParams.set("state", state);
   url.searchParams.set("force_verify", "false");
-  return redirect(url.toString());
+  return url.toString();
+}
+
+async function start(): Promise<Response> {
+  if (!CLIENT_ID || !CLIENT_SECRET) return backToApp({ error: "not_configured" });
+  return redirect(await authorizationURL());
 }
 
 async function back(p: URLSearchParams): Promise<Response> {
   if (p.get("error")) return backToApp({ error: p.get("error") === "access_denied" ? "cancelled" : "denied" });
-  const [nonce, exp, sig] = (p.get("state") ?? "").split(".");
-  if (!nonce || !exp || !sig || sig !== (await hmac(`${nonce}.${exp}`)) || Number(exp) < Date.now() / 1000) {
-    return backToApp({ error: "bad_state" });
+  const encoded = p.get("state") ?? "";
+  const state = await open(encoded);
+  if (state?.kind !== "state" || state.exp < Date.now() / 1000) {
+    // An OAuth screen opened by the previous deployment can still return.
+    const [nonce, exp, sig] = encoded.split(".");
+    if (!nonce || !exp || !sig || sig !== await hmac(`${nonce}.${exp}`) || Number(exp) < Date.now() / 1000) {
+      return backToApp({ error: "bad_state" });
+    }
   }
   const code = p.get("code") ?? "";
   const r = await fetch("https://id.twitch.tv/oauth2/token", {
@@ -126,61 +117,112 @@ async function back(p: URLSearchParams): Promise<Response> {
   });
   if (!r.ok) return backToApp({ error: "token" });
   const token = (await r.json()).access_token as string;
-  return backToApp({ ticket: await seal({ token, exp: Math.floor(Date.now() / 1000) + TTL_SECONDS }) });
+  return backToApp({
+    ticket: await seal({ token, exp: Math.floor(Date.now() / 1000) + TTL_SECONDS, consent: state?.consent }),
+  });
 }
 
 // ─── POST: read, then revoke ─────────────────────────────────────────────────
 
-async function signedIn(req: Request): Promise<boolean> {
+async function signedInOwner(req: Request): Promise<string | null> {
   const auth = req.headers.get("Authorization") ?? "";
-  if (!auth.startsWith("Bearer ")) return false;
+  if (!auth.startsWith("Bearer ")) return null;
   const r = await fetch(`${SUPABASE_URL}/auth/v1/user`, { headers: { apikey: ANON_KEY, Authorization: auth } });
-  return r.ok;
+  if (!r.ok) return null;
+  const user = await r.json();
+  return typeof user.id === "string" ? user.id : null;
 }
 
-async function helix(token: string, path: string): Promise<any> {
-  const r = await fetch(`https://api.twitch.tv/helix/${path}`, {
-    headers: { "Client-Id": CLIENT_ID, Authorization: `Bearer ${token}` },
+async function archiveRequest(path: string, body: object, method = "POST", prefer = "return=minimal"): Promise<Response> {
+  return await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+    method,
+    headers: {
+      apikey: SERVICE_ROLE_KEY,
+      Authorization: `Bearer ${SERVICE_ROLE_KEY}`,
+      "Content-Type": "application/json",
+      Prefer: prefer,
+    },
+    body: JSON.stringify(body),
   });
-  return r.ok ? await r.json() : { _status: r.status };
+}
+
+async function savePage(consent: Consent, page: ArchivePage): Promise<void> {
+  const payload = {
+    user_id: consent.userID,
+    run_id: consent.runID,
+    endpoint: page.endpoint,
+    page_number: page.pageNumber,
+    raw_body: page.body,
+  };
+  // One retry for a transient cloud failure. The primary key makes a retry
+  // safe even when the first request committed and its response was lost.
+  const send = () => archiveRequest("twitch_replay_archive_pages", payload, "POST",
+    "resolution=ignore-duplicates,return=minimal");
+  let response = await send().catch(() => null);
+  if (!response || response.status >= 500) response = await send();
+  if (!response.ok) throw new Error("archive_write_failed");
+}
+
+async function finishArchive(consent: Consent, failure: string | null): Promise<void> {
+  const query = new URLSearchParams({ user_id: `eq.${consent.userID}`, run_id: `eq.${consent.runID}` });
+  const r = await archiveRequest(`twitch_replay_archives?${query}`, {
+    finished_at: new Date().toISOString(),
+    failure,
+  }, "PATCH", "return=representation");
+  if (!r.ok || (await r.json()).length !== 1) throw new Error("archive_finish_failed");
 }
 
 async function library(req: Request): Promise<Response> {
   if (!CLIENT_ID || !CLIENT_SECRET) return json({ error: "not_configured" }, 503);
-  if (!(await signedIn(req))) return json({ error: "not_signed_in" }, 401);
-  let ticket = "";
-  try { ticket = (await req.json()).ticket ?? ""; } catch { /* empty */ }
-  const sealed = await open(ticket);
-  if (!sealed?.token || sealed.exp < Date.now() / 1000) return json({ error: "ticket_expired" }, 403);
+  const owner = await signedInOwner(req);
+  if (!owner) return json({ error: "not_signed_in" }, 401);
+  const input = await req.json().catch(() => ({}));
+  if (input?.mode === "prepare_archive") {
+    if (!REPLAY_ENABLED) return json({ error: "archive_unavailable" }, 503);
+    const consent = { userID: owner, runID: crypto.randomUUID(), at: new Date().toISOString() };
+    return json({ authorization_url: await authorizationURL(consent) }, 200);
+  }
+  const sealed = await open(typeof input?.ticket === "string" ? input.ticket : "");
+  if (typeof sealed?.token !== "string" || sealed.exp < Date.now() / 1000) {
+    return json({ error: "ticket_expired" }, 403);
+  }
   const token = sealed.token as string;
+  const consent = sealed.consent as Consent | undefined;
+  if ((input?.archive === true && !consent) || (consent && consent.userID !== owner)) {
+    return json({ error: "archive_account_mismatch" }, 403);
+  }
 
+  let archiveStarted = false;
+  let revoke = true;
   try {
-    const user = (await helix(token, "users")).data?.[0] ?? null;
-    if (!user) return json({ error: "no_user" }, 502);
-
-    // Every followed channel, a hundred at a time.
-    const follows: any[] = [];
-    let cursor = "";
-    for (let page = 0; page < 50; page++) {
-      const j = await helix(token, `channels/followed?user_id=${user.id}&first=100${cursor ? `&after=${cursor}` : ""}`);
-      follows.push(...(j.data ?? []));
-      cursor = j.pagination?.cursor ?? "";
-      if (!cursor) break;
+    if (consent) {
+      if (!REPLAY_ENABLED) return json({ error: "archive_unavailable" }, 503);
+      const started = await archiveRequest("rpc/begin_twitch_replay_archive", {
+        p_user_id: owner, p_run_id: consent.runID, p_consent_at: consent.at,
+      });
+      if (!started.ok) {
+        // A retry that lost the response may overlap the original capture.
+        if (started.status === 409) revoke = false;
+        return json({ error: started.status === 409 ? "archive_conflict" : "archive_unavailable" },
+          started.status === 409 ? 409 : 503);
+      }
+      archiveStarted = true;
     }
-
-    // What each one streams: category, title, tags, language.
-    const channels: any[] = [];
-    const ids = follows.map((f) => f.broadcaster_id);
-    for (let i = 0; i < ids.length; i += 100) {
-      const q = ids.slice(i, i + 100).map((id) => `broadcaster_id=${id}`).join("&");
-      channels.push(...((await helix(token, `channels?${q}`)).data ?? []));
-    }
-
-    const live = (await helix(token, `streams/followed?user_id=${user.id}&first=100`)).data ?? [];
-    return json({ user, follows, channels, live }, 200);
+    const result = await collectTwitch(
+      (path) => fetch(`https://api.twitch.tv/helix/${path}`, {
+        headers: { "Client-Id": CLIENT_ID, Authorization: `Bearer ${token}` },
+      }),
+      (page) => consent ? savePage(consent, page) : Promise.resolve(),
+    );
+    if (consent) await finishArchive(consent, null);
+    return json(result, 200);
+  } catch (error) {
+    const failure = error instanceof TwitchReadError ? `${error.endpoint}:${error.status ?? "invalid_response"}`
+      : "capture_interrupted";
+    if (archiveStarted && consent) await finishArchive(consent, failure).catch(() => {});
+    return json({ error: archiveStarted ? "archive_partial" : "twitch_read_failed" }, 502);
   } finally {
-    // Nothing kept: the token dies the moment the reading is done.
-    await fetch("https://id.twitch.tv/oauth2/revoke", {
+    if (revoke) await fetch("https://id.twitch.tv/oauth2/revoke", {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ client_id: CLIENT_ID, token }).toString(),
