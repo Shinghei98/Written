@@ -179,23 +179,12 @@ final class DistillViewModel: ObservableObject {
         // connected bars have to be right on the first frame rather than
         // appearing a beat later or, as they used to, not at all.
         records = RecordStore.load()
-        // Health's figures come from their own file: its rows are discarded, so
-        // unlike every other source there is nothing in `records` to rebuild the
-        // branch from. Before `recomputeDerived`, which reads them.
+        // Keep the cached figures as a fallback for accounts without saved activity rows.
         if let cached = LifestyleStore.load() {
             chronotype = cached.chronotype
             hourlyActivity = cached.hourlyActivity
-            sports = cached.sports
+            sports = cached.sports.filter { !bans.contains(.sport, $0.name) }
             averageDailySteps = cached.averageDailySteps
-            // **And it counts as a connection.** This cache exists precisely so
-            // Health does not have to wait for a round trip — see its own note —
-            // but the figures were being restored without the *fact* that Health
-            // was ever connected, and `connectedSources` reads that fact rather
-            // than these values. Health leaves no rows in `records`, so unlike
-            // every other source it has nothing else to be inferred from: its
-            // mark was absent from the connected bar on every launch until
-            // `source_connections` came back over the network, which is the
-            // second or two somebody watches it appear in.
             knownConnections.insert("health")
         }
         // And every other source's connections, for the same reason Health
@@ -526,8 +515,8 @@ final class DistillViewModel: ObservableObject {
         // just written. Refusing to send it and refusing to forget it are one
         // decision, so `SyncService` owns both halves.
         let heldBack = records.filter(SyncService.isLocalOnly)
-        records = (snapshot.records + heldBack).map(applyingBans)
         bans = snapshot.bans
+        records = (snapshot.records + heldBack).map(applyingBans)
         bans.save()
         knownConnections.formUnion(snapshot.connectedSources)
         // Written down, not just held: this is the restore that reinstates a
@@ -547,24 +536,16 @@ final class DistillViewModel: ObservableObject {
             }
         }
 
-        // Before `recomputeDerived`, and that order is the whole point.
-        //
-        // The lifestyle branch is the one part of the tree not derived from the
-        // records — its rows are discarded, so `recomputeDerived` sizes it from
-        // these four figures instead. Assigning them *after* the recompute meant
-        // the tree was rebuilt from whatever they held a moment earlier, which on
-        // a cold launch is nothing: the branch came out nil, nothing recomputed
-        // it afterwards, and Apple Health read as disconnected on every relaunch
-        // even though the restore had just fetched its signals successfully.
-        if let lifestyle = snapshot.lifestyle {
-            chronotype = lifestyle.chronotype
-            hourlyActivity = lifestyle.hourlyActivity
-            sports = lifestyle.sports.filter { !bans.contains(.sport, $0.name) }
-            averageDailySteps = lifestyle.averageDailySteps
-            cacheLifestyle()
+        // Older accounts can restore a saved summary even if they have no activity rows.
+        let fallback = snapshot.lifestyle.map { lifestyle in
+            LifestyleHighlights.Summary(
+                chronotype: lifestyle.chronotype,
+                hourlyActivity: lifestyle.hourlyActivity,
+                sports: lifestyle.sports.filter { !bans.contains(.sport, $0.name) },
+                averageDailySteps: lifestyle.averageDailySteps
+            )
         }
-
-        recomputeDerived()
+        recomputeDerived(fallbackLifestyle: fallback)
 
         // Age and sex live on the user object; district still arrives as a
         // record, so only fill what `recomputeDerived` couldn't.
@@ -1000,12 +981,13 @@ final class DistillViewModel: ObservableObject {
     /// in Health, come back and tap. Blocking the retry breaks precisely the
     /// person who did what they were told.
     func distillHealth() {
-        guard !healthStatus.isRunning else { return }
+        guard !healthStatus.isRunning, !isDisconnectingAll else { return }
         healthStatus = .running
         // Stamped here, on the main actor, at the moment the tap is handled —
         // the distiller cannot see this and the gap between the two is the
         // thing under suspicion. See `HealthKitDistiller.requestAuthorization`.
         let requestedAt = Date()
+        let owner = AccountScope.current
         Task {
             do {
                 // Off the main actor deliberately. This class is `@MainActor`,
@@ -1018,6 +1000,11 @@ final class DistillViewModel: ObservableObject {
                 let newRecords = try await Task.detached(priority: .userInitiated) {
                     try await HealthKitDistiller().distill(requestedAt: requestedAt)
                 }.value
+                guard AccountScope.current == owner else { return }
+                guard !isDisconnectingAll else {
+                    healthStatus = .idle
+                    return
+                }
 
                 // HealthKit reports a declined read as no data rather than as an
                 // error, so a zero-record distill is the one case worth naming —
@@ -1027,30 +1014,19 @@ final class DistillViewModel: ObservableObject {
                 // shown the sheet, and so the only place that can say which of
                 // the two empty results this is. It arrives through `catch`.
 
-                // Everything the lifestyle card shows is worked out here, while
-                // the raw rows still exist — because after the next line they
-                // don't.
-                let applied = newRecords.map(applyingBans)
-                applyLifestyle(from: applied)
-
-                // **The raw rows are kept now**, where they used to be reduced to
-                // the figures above and dropped. The reason they were dropped was
-                // volume, and the volume was never there: the distiller
-                // aggregates before it makes a record — `activity_hour` is 24
-                // rows for the whole window rather than 8,760, and says so — so
-                // a year is about 400 to 700 rows against 2,540 from one real
-                // Apple Music library.
-                //
-                // What that bought was an export with nothing in it and figures
-                // nobody could check. `biological_sex` is the one row that still
-                // does not travel; see `SyncService.localOnlyTypes`.
-                let extracted = applied.filter { Self.healthKeptTypes.contains($0.dataType) }
+                // Keep the workouts and the daily and hourly summaries that HealthKit returned.
+                let extracted = newRecords.filter { Self.healthKeptTypes.contains($0.dataType) }
                 knownConnections.insert("health")
                 replaceRecords(from: "health", with: extracted)
                 pushDemographics(from: extracted)
 
                 healthStatus = .done(count: newRecords.count)
             } catch {
+                guard AccountScope.current == owner else { return }
+                guard !isDisconnectingAll else {
+                    healthStatus = .idle
+                    return
+                }
                 healthStatus = .failed(message: error.localizedDescription)
             }
         }
@@ -1073,31 +1049,14 @@ final class DistillViewModel: ObservableObject {
         "age", "biological_sex", "workout", "activity_day", "activity_hour"
     ]
 
-    /// Works the lifestyle card out of the raw rows, once.
-    ///
-    /// Called before those rows are discarded and never again, which is the
-    /// whole point: these four values cannot be recomputed afterwards, so they
-    /// are state rather than a derivation, and the restore sets them the same way.
-    private func applyLifestyle(from raw: [DistilledRecord]) {
-        chronotype = LifestyleHighlights.chronotype(in: raw)
-        hourlyActivity = LifestyleHighlights.hourlyActivity(in: raw)
-        sports = LifestyleHighlights.topSports(in: raw)
-        averageDailySteps = LifestyleHighlights.averageDailySteps(in: raw)
-        cacheLifestyle()
-    }
-
-    /// The four figures to disk, so the branch survives a relaunch without
-    /// waiting on the network — the only source that needs this, because it is
-    /// the only one whose rows are thrown away. See `LifestyleStore`.
-    private func cacheLifestyle() {
-        LifestyleStore.save(
-            LifestyleStore.Cached(
-                chronotype: chronotype,
-                hourlyActivity: hourlyActivity,
-                sports: sports,
-                averageDailySteps: averageDailySteps
-            )
-        )
+    private func applyLifestyle(_ summary: LifestyleHighlights.Summary) {
+        guard chronotype != summary.chronotype || hourlyActivity != summary.hourlyActivity
+                || sports != summary.sports || averageDailySteps != summary.averageDailySteps else { return }
+        chronotype = summary.chronotype
+        hourlyActivity = summary.hourlyActivity
+        sports = summary.sports
+        averageDailySteps = summary.averageDailySteps
+        LifestyleStore.save(summary)
     }
 
     /// The birth year up to the user object, where it is the only copy.
@@ -1512,7 +1471,7 @@ final class DistillViewModel: ObservableObject {
         // quietly resurrects everything they removed.
         let applied = newRecords.map(applyingBans)
         records += applied
-        recomputeDerived()
+        recomputeDerived(fallbackLifestyle: source == "health" ? .empty : nil)
         // The single point every source's records pass through, so one call here
         // keeps the device copy and the server copy honest about all of them.
         RecordStore.save(records)
@@ -2631,14 +2590,13 @@ final class DistillViewModel: ObservableObject {
         bans.add(.sport, name)
         bans.save()
         syncBans()
-        // Struck off the list directly, because there is no longer a workout row
-        // to annotate: `topSports` skipped records marked removed, and the raw
-        // workouts are discarded as soon as they have been read. The ban itself
-        // is what persists, and it is re-applied to the next distillation by
-        // `applyLifestyle`.
-        sports.removeAll { bans.contains(.sport, $0.name) }
         records = records.map(applyingBans)
-        recomputeDerived()
+        recomputeDerived(fallbackLifestyle: .init(
+            chronotype: chronotype,
+            hourlyActivity: hourlyActivity,
+            sports: sports.filter { !bans.contains(.sport, $0.name) },
+            averageDailySteps: averageDailySteps
+        ))
         RecordStore.save(records)
         // The lifestyle figures are no longer part of the record snapshot, so
         // the server needs telling separately that this sport is gone.
@@ -2985,17 +2943,18 @@ final class DistillViewModel: ObservableObject {
     ///
     /// Re-distilling the same source with the same library produces an equal
     /// `TreeState`, so the tree won't re-animate for no reason.
-    private func recomputeDerived() {
+    private func recomputeDerived(fallbackLifestyle: LifestyleHighlights.Summary? = nil) {
         // Before the branches, because the loop below asks `connectedSources`
         // what is connected and this is half of its answer. It sat at the foot
         // of this method while nothing here read it.
         returnedSources = Set(records.map(\.source))
 
+        // Replay the saved fitness records before building views that consume them.
+        if let summary = LifestyleHighlights.replay(in: records) ?? fallbackLifestyle {
+            applyLifestyle(summary)
+        }
+
         var state = TreeMetrics.state(from: records)
-        // Lifestyle is measured from the figures rather than the rows, because
-        // its rows no longer exist — see `TreeMetrics.lifestyleMetrics`. Applied
-        // after `state`, which would otherwise have found the two demographic
-        // records and sized the branch on those.
         state.branches[.lifestyle] = TreeMetrics.lifestyleMetrics(
             sports: sports,
             chronotypeDays: chronotype?.days,
@@ -3039,11 +2998,7 @@ final class DistillViewModel: ObservableObject {
         mediaChannels = MediaHighlights.topChannels(in: records, limit: Self.rankedEntries)
         podcastShows = ListeningHighlights.shows(in: records)
         events = ListeningHighlights.events(in: records)
-        // **After the five above, because it is built out of them.** The domain
-        // cards on Memories are a reading of the same rankings rather than a
-        // second pass over the records, so a term cannot disagree with the entry
-        // it came from. `sports` is the exception and is passed as it stands —
-        // it is set at distill time rather than here, for the reason below.
+        // Use the same rankings that the dashboard renders.
         domainTerms = Ontology.terms(
             records: records,
             musicArtists: musicArtists,
@@ -3051,23 +3006,6 @@ final class DistillViewModel: ObservableObject {
             events: events,
             sports: sports
         )
-        // **The lifestyle figures are derived again, and the guard is the whole
-        // of the old bug.** They used to be recomputed here like everything
-        // else, which stopped working the moment the raw HealthKit rows were
-        // discarded rather than stored: this method runs after *any* change —
-        // banning an artist, editing a birthday — so it found no health records
-        // and silently blanked the card in response to something unrelated.
-        //
-        // The rows persist now, and once synced they come back with
-        // `RestoreService.hydrate()`. Without this a reinstall would restore
-        // every workout and still draw an empty chronotype dial, which would be
-        // a gap this change created rather than one it inherited.
-        //
-        // Absent rows leave the existing figures alone rather than overwriting
-        // them with nothing — which is exactly what the old version failed to
-        // do, and the only reason it had to be removed.
-        let health = records.filter { $0.source == "health" && !$0.isRemovedByUser }
-        if !health.isEmpty { applyLifestyle(from: health) }
         identity = IdentitySummary.summary(in: records)
         // After `identity`, which it reads for the age offset and the district.
         let previousSong = exampleProfile.song
@@ -3198,13 +3136,7 @@ final class DistillViewModel: ObservableObject {
         }
 
         records = seeded
-        recomputeDerived()
-        // Explicitly, because `recomputeDerived` no longer derives the lifestyle
-        // figures — the real ones are worked out at distill time and the raw
-        // rows discarded. The fixture health rows are the one place records and
-        // lifestyle still coincide, so without this the preview grows a
-        // lifestyle branch above an empty lifestyle card.
-        applyLifestyle(from: seeded)
+        recomputeDerived(fallbackLifestyle: .empty)
         knownConnections.formUnion(seeded.map(\.source))
         // The fixture's own branch metrics, not the ones the records imply:
         // the point of the stepper is to reach a stage, not to measure one.

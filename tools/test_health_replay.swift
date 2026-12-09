@@ -1,0 +1,52 @@
+import Foundation
+
+// The replay test never uses account storage. This supplies the namespace that
+// BanList's persistence methods need when compiled outside the iOS target.
+enum AccountScope {
+    static func key(_ value: String) -> String { value }
+}
+
+@main
+struct HealthReplayChecks {
+    static func main() throws {
+        let dayRows = (1...7).map { day in
+            record("activity_day", id: String(day), extra: "steps=\(5000 + day * 1000);first_move=07:00")
+        }
+        let hourlyRows = [
+            record("activity_hour", id: "07", extra: "hour=7;share=0.4"),
+            record("activity_hour", id: "12", extra: "hour=12;share=0.2")
+        ]
+        let running = record("workout", id: "run", name: "Running", extra: "duration_min=35")
+        let yoga = record("workout", id: "yoga", name: "Yoga", extra: "duration_min=45")
+            .markedRemoved(reason: "banned_sport")
+        let saved = dayRows + hourlyRows + [running, yoga]
+        let data = try JSONEncoder().encode(saved)
+        let restored = try JSONDecoder().decode([DistilledRecord].self, from: data)
+        let replayed = LifestyleHighlights.replay(in: restored)
+
+        precondition(replayed == LifestyleHighlights.replay(in: saved))
+        precondition(replayed?.averageDailySteps == 9000)
+        precondition(replayed?.chronotype?.medianWakeMinutes == 420)
+        precondition(replayed?.hourlyActivity[7] == 1 && replayed?.hourlyActivity[12] == 0.5)
+        precondition(replayed?.sports == [.init(name: "Running", sessions: 1, minutes: 35)])
+        precondition(LifestyleHighlights.replay(in: [yoga]) == .empty)
+        precondition(LifestyleHighlights.replay(in: [record("age", id: "age")]) == nil)
+        precondition(LifestyleHighlights.replay(in: [
+            record("step_sample", id: "unsupported", extra: "steps=100")
+        ]) == nil)
+
+        let legacy = Data(#"{"hourlyActivity":[],"sports":[],"averageDailySteps":8400}"#.utf8)
+        let cached = try JSONDecoder().decode(LifestyleHighlights.Summary.self, from: legacy)
+        precondition(cached.averageDailySteps == 8400 && cached.chronotype == nil)
+        print("Apple Health replay checks passed")
+    }
+
+    private static func record(
+        _ type: String, id: String, name: String = "", extra: String = ""
+    ) -> DistilledRecord {
+        DistilledRecord(
+            source: "health", dataType: type, itemID: id, name: name,
+            creator: "", detail: "", extra: extra, collectedAt: Date(timeIntervalSince1970: 0)
+        )
+    }
+}

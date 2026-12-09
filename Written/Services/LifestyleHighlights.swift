@@ -6,10 +6,7 @@ enum LifestyleHighlights {
 
     /// When this person's day starts, and how reliably.
     ///
-    /// `Codable` for `LifestyleStore` only. These four numbers are all that is
-    /// kept of a year of Health data — the workouts and samples they were
-    /// computed from are discarded, never written down.
-    struct Chronotype: Codable {
+    struct Chronotype: Codable, Equatable {
         /// Minutes past midnight, median across the days we have.
         let medianWakeMinutes: Int
         /// Median absolute deviation, in minutes. A consistent 07:00 riser and
@@ -63,6 +60,15 @@ enum LifestyleHighlights {
         let minutes: Int
     }
 
+    struct Summary: Codable, Equatable {
+        let chronotype: Chronotype?
+        let hourlyActivity: [Double]
+        let sports: [Sport]
+        let averageDailySteps: Int?
+
+        static let empty = Summary(chronotype: nil, hourlyActivity: [], sports: [], averageDailySteps: nil)
+    }
+
     // MARK: - The labels, which are a draft
 
     /// **Draft thresholds — the thing to argue about**, in minutes past midnight.
@@ -87,6 +93,23 @@ enum LifestyleHighlights {
     }
 
     // MARK: - Reading the records
+
+    /// Replays saved workouts and activity summaries using the current analysis.
+    /// Legacy accounts with only demographic rows can still use their cached summary.
+    static func replay(in records: [DistilledRecord]) -> Summary? {
+        let activity = records.filter { record in
+            record.source == "health"
+                && ["workout", "activity_day", "activity_hour"].contains(record.dataType)
+        }
+        guard !activity.isEmpty else { return nil }
+        let visible = activity.filter { !$0.isRemovedByUser }
+        return Summary(
+            chronotype: chronotype(in: visible),
+            hourlyActivity: hourlyActivity(in: visible),
+            sports: topSports(in: visible),
+            averageDailySteps: averageDailySteps(in: visible)
+        )
+    }
 
     /// `nil` when there aren't enough dated days to say anything.
     static func chronotype(in records: [DistilledRecord]) -> Chronotype? {
