@@ -48,6 +48,7 @@ struct GrowProfileView: View {
 
     /// Back to sign-in. Only the debug button in the header calls it today.
 
+    @State private var dismissedAmazonArchive: String?
     @State private var growth: Double = 0
     @State private var isWatering = false
     @State private var hasDrawnOnce = false
@@ -582,6 +583,11 @@ struct GrowProfileView: View {
                 // so in regular use this does nothing at all.
                 .simultaneousGesture(revealDrag)
             }
+        .overlay(alignment: .top) {
+            amazonImportCard
+                .padding(.horizontal, 24)
+                .padding(.top, Self.headerBudget + 8)
+        }
         // **The coach marks, over everything this page draws.** Hosted here
         // rather than inside `prompts` so the dim covers the plant and the
         // header too — the point of the step is that one thing is lit and the
@@ -833,6 +839,88 @@ struct GrowProfileView: View {
         }
         .padding(.horizontal, 24)
         .padding(.top, 8)
+    }
+
+    @ViewBuilder
+    private var amazonImportCard: some View {
+        if let progress = viewModel.amazonImportProgress {
+            VStack(alignment: .leading, spacing: 6) {
+                switch progress.phase {
+                case .reading:
+                    amazonImportHeading("Importing Amazon orders", pending: true)
+                case .preparing:
+                    amazonImportHeading("Preparing your Amazon CSV", pending: true)
+                case .interrupted(let message):
+                    amazonImportHeading("Amazon import paused", pending: false)
+                    Text(message).font(.footnote)
+                }
+                Text("\(progress.count) items found")
+                    .font(.subheadline)
+                    .monospacedDigit()
+                ForEach(progress.recentPurchases.reversed()) { purchase in
+                    Text(verbatim: purchase.title)
+                        .font(.footnote)
+                        .lineLimit(1)
+                }
+            }
+            .modifier(AmazonImportCardStyle())
+        } else if let archive = viewModel.amazonArchive, dismissedAmazonArchive != archive.manifest {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    if archive.saved {
+                        Label("Amazon CSV saved to Supabase", systemImage: "checkmark.circle.fill")
+                            .font(.subheadline.weight(.semibold))
+                        Spacer(minLength: 8)
+                        Button {
+                            dismissedAmazonArchive = archive.manifest
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.footnote.weight(.semibold))
+                                .padding(.vertical, 6)
+                        }
+                        .accessibilityLabel("Dismiss Amazon upload confirmation")
+                    } else {
+                        amazonImportHeading("Amazon CSV upload pending", pending: false)
+                    }
+                }
+                Text("\(archive.count) items")
+                    .font(.subheadline)
+                if archive.coverage == .visibleRange {
+                    Text("Amazon only showed orders from the current range.")
+                        .font(.footnote)
+                } else if archive.coverage == .interrupted {
+                    Text("The scan stopped early. The CSV contains the orders already captured.")
+                        .font(.footnote)
+                }
+            }
+            .modifier(AmazonImportCardStyle())
+        }
+    }
+
+    private func amazonImportHeading(_ title: String, pending: Bool) -> some View {
+        HStack {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+            if pending {
+                Spacer()
+                ProgressView().controlSize(.small)
+            }
+        }
+    }
+
+    private struct AmazonImportCardStyle: ViewModifier {
+        func body(content: Content) -> some View {
+            content
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14)
+                .foregroundStyle(GardenPalette.ink)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 16)
+                        .strokeBorder(GardenPalette.ink.opacity(0.14))
+                        .allowsHitTesting(false)
+                }
+        }
     }
 
     private var titleBlock: some View {

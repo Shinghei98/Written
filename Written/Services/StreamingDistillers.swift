@@ -237,7 +237,8 @@ struct StreamingDistiller {
         }
         function read(doc, year) {
           let added = 0, links = 0, orders = 0;
-          if (!doc || !doc.body) return { added, links, orders, orderIDs: [], title: 'no document' };
+          const purchases = [];
+          if (!doc || !doc.body) return { added, links, orders, purchases, orderIDs: [], title: 'no document' };
           for (const a of doc.querySelectorAll('a[href]')) {
             try {
               const path = new URL(a.getAttribute('href'), location.origin).pathname.split('/').slice(0, 3).join('/');
@@ -301,11 +302,13 @@ struct StreamingDistiller {
               if (archive && !asin && linkedTitles.has(title.toLowerCase())) continue;
               const key = archive && asin ? id + '|' + asin + '|' + title.toLowerCase() : id + '|' + title.toLowerCase();
               if (byKey.has(key)) continue;
-              byKey.set(key, { title, asin, date, order: id });
+              const purchase = { title, asin, date, order: id };
+              byKey.set(key, purchase);
+              purchases.push(purchase);
               added++;
             }
           }
-          return { added, links, orders, orderIDs: [...new Set([...cards.values()].map(card => card.id))], title: (doc.title || '').slice(0, 50) };
+          return { added, links, orders, purchases, orderIDs: [...new Set([...cards.values()].map(card => card.id))], title: (doc.title || '').slice(0, 50) };
         }
         // **Rendered, not fetched.** Amazon's phone pages build the order list
         // in JavaScript, so a fetched page is an empty shell. A hidden,
@@ -440,10 +443,47 @@ struct StreamingDistiller {
             frame.remove();
           }
         }
+        const signInOrChallenge = doc => doc.querySelector(
+          'form[action*="/ap/signin"], input[type="password"], form[action*="validateCaptcha"], #captchacharacters, input[name="cvf_captcha_input"]'
+        );
+        const emptyOrders = doc => /no orders found|no orders placed|no orders for|\\b0 orders\\b|you (?:have not|haven.t|didn.t|did not) (?:placed|place) any orders/i
+          .test(doc.body.textContent || '');
+
+        async function loadOrderPage(page, year) {
+          for (let attempt = 0; attempt < 2; attempt++) {
+            const { doc, frame } = await render(page.href);
+            const loaded = doc ? orderPageURL(doc.URL) : null;
+            if (doc && signInOrChallenge(doc)) {
+              frame.remove();
+              throw new Error('Amazon asked for sign-in or verification before showing the rest of the orders.');
+            }
+            if (doc?.body && loaded && (!year || filterYear(timeFilter(loaded)) === year)) {
+              const seen = read(doc, year);
+              if (seen.orders || emptyOrders(doc)) return { doc, frame, loaded, seen };
+            }
+            frame.remove();
+          }
+          throw new Error('Amazon did not load one of the order pages.');
+        }
+
         async function collectSnapshot() {
-          const years = await discoverYearViews();
           const current = orderPageURL(document.URL);
-          if (!current) throw new Error('Amazon did not open Your Orders.');
+          if (!current || !document.body || signInOrChallenge(document)) {
+            throw new Error('Amazon did not open Your Orders.');
+          }
+          const first = read(document, filterYear(timeFilter(current)));
+          if (!first.orders && !emptyOrders(document) && !yearViews(document).size &&
+              !document.querySelector('#ordersContainer, #yourOrdersContent, select[name="timeFilter"], select[name="orderFilter"]')) {
+            throw new Error('Amazon returned an unrecognized order page.');
+          }
+
+          const progress = window.webkit.messageHandlers.writtenOrderProgress;
+          await progress.postMessage({ kind: 'authenticated' });
+          const publish = async seen => {
+            if (seen.purchases.length) await progress.postMessage({ kind: 'orders', orders: seen.purchases });
+          };
+          await publish(first);
+          const years = await discoverYearViews();
           const complete = years.size > 0;
           const windows = complete ? [...years].sort(([a], [b]) => b - a) : [[null, current]];
           const visitedOrders = new Set();
@@ -455,24 +495,18 @@ struct StreamingDistiller {
               if (visitedURLs.has(page.href)) throw new Error('Amazon repeated an order-history page.');
               visitedURLs.add(page.href);
               const landing = !complete && page.href === current.href;
-              const { doc, frame } = landing ? { doc: document, frame: null } : await render(page.href);
+              const { doc, frame, loaded, seen } = landing
+                ? { doc: document, frame: null, loaded: current, seen: read(document, year) }
+                : await loadOrderPage(page, year);
               try {
-                const loaded = doc ? orderPageURL(doc.URL) : null;
-                const actualYear = loaded && filterYear(timeFilter(loaded));
-                if (!doc?.body || !loaded || (year && actualYear && actualYear !== year) ||
-                    doc.querySelector('form[action*="validateCaptcha"], #captchacharacters, input[name="cvf_captcha_input"]')) {
-                  throw new Error('Amazon did not load one of the order pages. Try again.');
-                }
-                const seen = read(doc, year);
-                const empty = /no orders found|no orders placed|no orders for|\\b0 orders\\b|you (?:have not|haven.t|didn.t|did not) (?:placed|place) any orders/i
-                  .test(doc.body.textContent || '');
-                if (!seen.orders && !empty) throw new Error('Amazon returned an unrecognized order page.');
+                if (!seen.orders && !emptyOrders(doc)) throw new Error('Amazon returned an unrecognized order page.');
                 if (seen.orders) {
                   const fingerprint = seen.orderIDs.sort().join('|');
                   if (visitedOrders.has(fingerprint)) throw new Error('Amazon repeated an order-history page.');
                   visitedOrders.add(fingerprint);
                 }
-                count += seen.added;
+                await publish(seen);
+                count += seen.added + (landing ? first.added : 0);
                 page = nextPage(doc, loaded);
               } finally {
                 frame?.remove();
@@ -502,19 +536,20 @@ struct StreamingDistiller {
 
     @MainActor
     static func collectAmazonOrders(
-        owner: String, in container: UIView
-    ) async throws -> (records: [DistilledRecord], receipt: RawArchive.ActivityReceipt, coverage: AmazonOrderSnapshot.Coverage) {
+        in container: UIView,
+        onProgress: @escaping (AmazonOrderSnapshot.Event) async throws -> Void
+    ) async throws -> (records: [DistilledRecord], snapshot: AmazonOrderSnapshot) {
         var config = amazon
         config.oneTimeImport = true
         config.allowsMainFrameURL = isAmazonUS
         config.contentMode = .desktop
         config.scriptArguments = ["fullAmazonOrderSnapshot": true]
+        config.amazonProgress = onProgress
         let text = try await WebHistoryImporter.run(config, in: container)
         try Task.checkCancellation()
         let snapshot = try JSONDecoder().decode(AmazonOrderSnapshot.self, from: Data(text.utf8))
         let records = try StreamingDistiller(service: "amazon").parse(text, collectedAt: Date())
-        let receipt = try await RawArchive.shared.stageAmazonOrders(snapshot, owner: owner)
-        return (records, receipt, snapshot.coverage)
+        return (records, snapshot)
     }
 
     static func amazonRows(_ body: [String: Any], collectedAt: Date) throws -> [DistilledRecord] {

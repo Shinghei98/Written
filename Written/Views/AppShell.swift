@@ -228,7 +228,13 @@ struct AppShell: View {
         // otherwise: onboarding's freshly-picked array would be overwritten by
         // the server's copy of the same photographs, and one removed while its
         // download was in flight would come back.
-        .task { await RawArchive.shared.flushReplayArchives() }
+        .task {
+            await viewModel.refreshAmazonArchiveStatus()
+            await RawArchive.shared.flushReplayArchives()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: RawArchive.amazonArchiveChanged)) { _ in
+            Task { @MainActor in await viewModel.refreshAmazonArchiveStatus() }
+        }
         .onChange(of: reachability.isOnline) { online in
             if online {
                 Task(priority: .utility) {

@@ -463,14 +463,18 @@ a gameplay-only CSV when the user has one. Microsoft does not document a
 complete self-service Xbox play-history export.
 
 Lifestyle → Amazon in Debug builds opens Amazon.com in a temporary browser.
-After sign-in, Written reads the year filters and pagination in Your Orders
-and generates a CSV of order ID, ASIN, product title, and displayed order date
-when available. The CSV is generated from the order listings. It excludes
-payment, shipping, and pharmacy details. The manifest records the provenance
-as `written_csv_from_amazon_order_pages` and distinguishes `advertised_years`
-from `visible_range` when the year menu is unavailable. A visible-range run
-keeps existing older purchases in the profile. Amazon's original privacy
-export is a separate email-confirmed request.
+Once Written verifies that Your Orders opened, it dismisses the sign-in sheet.
+It shows recent purchases and a running item count while reading Amazon's
+year filters and pagination. Each batch is saved on the device first. The CSV
+contains order ID, ASIN, product title, and displayed order date when available.
+Payment, shipping, and pharmacy details are outside the archive. The manifest
+records provenance as `written_csv_from_amazon_order_pages` and coverage as
+`advertised_years`, `visible_range`, or `interrupted`. A visible-range run
+keeps existing older purchases in the profile. On relaunch, Written can
+archive purchases already captured in an interrupted scan and retry a pending
+upload. The CSV is marked saved once Supabase accepts all parts and the
+manifest. Amazon's original privacy export is a separate email-confirmed
+request.
 
 Shelf documents Amazon Data Portability for EU users. An official Written
 connector would use Login with Amazon and the allowlisted physical-orders
