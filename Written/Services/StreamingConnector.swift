@@ -65,7 +65,7 @@ enum StreamingCredentials {
         UserDefaults.standard.removeObject(forKey: refreshedKey(service))
     }
 
-    static let services = ["netflix", "crunchyroll", "chewy", "petsmart", "amazon", "petco", "disney_plus", "hulu", "prime_video", "hbo_max"]
+    static let services = ["crunchyroll", "chewy", "petsmart", "amazon", "petco", "disney_plus", "hulu", "prime_video", "hbo_max"]
 
     /// Sign-out and Disconnect all.
     static func deleteAll() {
@@ -75,6 +75,7 @@ enum StreamingCredentials {
         delete("quora")
         delete("reddit")
         delete("playstation")
+        delete("netflix")
     }
 
     // MARK: - Refreshing

@@ -168,11 +168,10 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         // after Apple Calendar — a podcast is hours of attention given to one
         // show over weeks, which is a stronger claim about a person than a
         // follow costs.
-        // Netflix and Crunchyroll (owner, 2026-11-28): signed in on their own
-        // pages with a login kept on the phone — see `StreamingConnector`.
+        // ARCHIVED-NETFLIX: paused pending a documented viewing history API.
         // Apple TV is deliberately absent: no API reaches its history, and the
         // only route is an Apple ID password in a web view (owner, 2026-11-28).
-        case .media: return ["apple_music" /* , "spotify" */, "apple_podcasts", "youtube", "netflix", "crunchyroll", "disney_plus", "hulu", "prime_video", "hbo_max"]
+        case .media: return ["apple_music" /* , "spotify" */, "apple_podcasts", "youtube", "crunchyroll", "disney_plus", "hulu", "prime_video", "hbo_max"]
         // Not in `written_api.xlsx` — the first source that isn't. A calendar
         // is where a bought ticket lands by itself: Eventbrite, Ticketmaster
         // and Dice all write the booking straight in, so an event someone paid

@@ -32,7 +32,6 @@ final class DistillViewModel: ObservableObject {
     @Published private(set) var xArchiveAccount: String?
     @Published var duolingoStatus: SourceStatus = .idle
     @Published var photosStatus: SourceStatus = .idle
-    @Published var netflixStatus: SourceStatus = .idle
     @Published var crunchyrollStatus: SourceStatus = .idle
     @Published var chewyStatus: SourceStatus = .idle
     @Published var petsmartStatus: SourceStatus = .idle
@@ -243,7 +242,7 @@ final class DistillViewModel: ObservableObject {
         var running: Set<String> = []
         for source in ["youtube", "apple_music", "health", "apple_podcasts",
                        "apple_calendar", "google_calendar", "outlook_calendar",
-                       "spotify", "steam", "photos", "netflix", "crunchyroll", "chewy", "petsmart", "twitch", "app_store", "safari", "amazon", "petco", "disney_plus", "hulu", "prime_video", "hbo_max", "twitter", "duolingo"]
+                       "spotify", "steam", "photos", "crunchyroll", "chewy", "petsmart", "twitch", "app_store", "safari", "amazon", "petco", "disney_plus", "hulu", "prime_video", "hbo_max", "twitter", "duolingo"]
             where status(for: source).isRunning {
             running.insert(source)
         }
@@ -275,7 +274,6 @@ final class DistillViewModel: ObservableObject {
         case "hbo_max": return hboMaxStatus
         case "twitter": return twitterStatus
         case "duolingo": return duolingoStatus
-        case "netflix": return netflixStatus
         case "crunchyroll": return crunchyrollStatus
         case "chewy": return chewyStatus
         case "petsmart": return petsmartStatus
@@ -340,7 +338,7 @@ final class DistillViewModel: ObservableObject {
     /// a system progress indicator would promise what cannot happen, so they
     /// get the grace time only.
     private func readsInWebPage(_ source: String) -> Bool {
-        return ["netflix", "crunchyroll", "disney_plus", "hulu", "prime_video", "hbo_max",
+        return ["crunchyroll", "disney_plus", "hulu", "prime_video", "hbo_max",
                 "amazon", "chewy", "petsmart", "petco"].contains(source)
     }
 
@@ -400,7 +398,7 @@ final class DistillViewModel: ObservableObject {
         case "hulu": distillStreaming("hulu")
         case "prime_video": distillStreaming("prime_video")
         case "hbo_max": distillStreaming("hbo_max")
-        case "netflix", "crunchyroll", "chewy", "petsmart": distillStreaming(source)
+        case "crunchyroll", "chewy", "petsmart": distillStreaming(source)
         default: break
         }
     }
@@ -1349,7 +1347,7 @@ final class DistillViewModel: ObservableObject {
         }
     }
 
-    /// **Netflix and Crunchyroll.** Signed in on the service's own page with
+    /// Signs in on the service's own page with
     /// the login kept on this phone; reconnecting asks for it again, so a
     /// changed password can be put right. See `StreamingConnector`.
     func distillStreaming(_ source: String) {
@@ -1372,7 +1370,6 @@ final class DistillViewModel: ObservableObject {
 
     private func setStreamingStatus(_ source: String, _ status: SourceStatus) {
         switch source {
-        case "netflix": netflixStatus = status
         case "crunchyroll": crunchyrollStatus = status
         case "chewy": chewyStatus = status
         case "amazon": amazonStatus = status
@@ -2921,8 +2918,7 @@ final class DistillViewModel: ObservableObject {
             xArchiveAccount = nil
             spotifyOAuth.disconnect()
             xboxOAuth.disconnect()
-            // The kept Netflix and Crunchyroll logins: disconnecting is the
-            // promise that deletes them.
+            // Clear saved logins for web-based connectors.
             StreamingCredentials.deleteAll()
             DuolingoDistiller.forget()
             PhotoPlaces.forget()

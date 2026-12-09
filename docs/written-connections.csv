@@ -9,7 +9,7 @@ Media,Apple Music,"iOS system permission (MusicKit), one tap, no login","Library
 Media,Apple Podcasts,"iOS system permission (media library), one tap, no login","Downloaded episodes and their shows, bookmark position",Connected (live in 1.0.1),
 Media,YouTube,"Google OAuth (youtube.readonly, verified consent screen)","Subscriptions, liked videos, playlists and contents, channel topics and subscriber counts",Connected (live in 1.0.1),
 Media,Spotify,OAuth (Spotify Web API),"Top tracks and artists, followed artists, saved tracks and albums, playlists, recently played",Not yet connected,"Requires >25,000 MAU"
-Media,Netflix,"In-app sign-in on Netflix's page (login kept on the phone, weekly refresh)","Viewing history for the chosen profile, ratings (thumbs), My List",Connected (live in 1.0.1),
+Media,Netflix,Internal viewing activity endpoints and profile CSV fallback,"Viewing history, ratings, My List",Hidden,"Paused pending a documented watch history API. Netflix offers a per-profile CSV download."
 Media,Crunchyroll,"In-app sign-in (login kept on the phone, weekly refresh)","Watch history, watchlist, Crunchylists",Connected (live in 1.0.1),Need validation
 Media,Disney+,In-app sign-in (login kept on the phone),"Continue Watching (with progress), watchlist",Connected (live in 1.0.1),Need validation
 Media,Hulu,In-app sign-in (login kept on the phone),"Watch history, Continue Watching, My Stuff",Connected (live in 1.0.1),Need validation
