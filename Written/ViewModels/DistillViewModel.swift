@@ -28,6 +28,8 @@ final class DistillViewModel: ObservableObject {
     @Published var hboMaxStatus: SourceStatus = .idle
     @Published var redditStatus: SourceStatus = .idle
     @Published var twitterStatus: SourceStatus = .idle
+    @Published var showsXArchiveConsent = false
+    @Published private(set) var xArchiveAccount: String?
     @Published var quoraStatus: SourceStatus = .idle
     @Published var duolingoStatus: SourceStatus = .idle
     @Published var playstationStatus: SourceStatus = .idle
@@ -172,6 +174,8 @@ final class DistillViewModel: ObservableObject {
     private let outlookCalendarOAuth = OAuthPKCEService(provider: .outlookCalendar)
     private let xboxOAuth = OAuthPKCEService(provider: .xbox)
     private let spotifyOAuth = OAuthPKCEService(provider: .spotify)
+    private let xOAuth = OAuthPKCEService(provider: .x)
+    private var xImportTask: Task<Void, Never>?
 
     init() {
         // The last snapshot, before anything draws. A connection is a durable
@@ -341,7 +345,7 @@ final class DistillViewModel: ObservableObject {
     private func readsInWebPage(_ source: String) -> Bool {
         if source == "reddit" { return !AppConfig.redditConfigured }
         return ["netflix", "crunchyroll", "disney_plus", "hulu", "prime_video", "hbo_max",
-                "amazon", "playstation", "chewy", "petsmart", "petco", "quora", "twitter"].contains(source)
+                "amazon", "playstation", "chewy", "petsmart", "petco", "quora"].contains(source)
     }
 
     private func keepGoingOffScreen(_ source: String) {
@@ -379,7 +383,8 @@ final class DistillViewModel: ObservableObject {
         case "steam": distillSteam()
         case "twitch": distillTwitch()
         case "reddit": distillReddit()
-        case "twitter": distillStreaming("twitter")
+        case "twitter":
+            if AppConfig.xReplayEnabled { showsXArchiveConsent = true }
         case "quora": distillStreaming("quora")
         case "duolingo": distillDuolingo()
         case "xbox": distillXbox()
@@ -434,6 +439,11 @@ final class DistillViewModel: ObservableObject {
         googleCalendarOAuth.disconnect()
         outlookCalendarOAuth.disconnect()
         xboxOAuth.disconnect()
+        xImportTask?.cancel()
+        xOAuth.cancelInteractiveSignIn()
+        xOAuth.disconnect()
+        XReplayStore.clear(owner: AccountScope.current)
+        xArchiveAccount = nil
         // Kept streaming logins go with the account that kept them.
         StreamingCredentials.deleteAll()
         DuolingoDistiller.forget()
@@ -774,6 +784,10 @@ final class DistillViewModel: ObservableObject {
         case "subscription": return "your subscriptions"
         case "channel_details": return "channel details"
         case "liked_video": return "your liked videos"
+        case "x_following": return "accounts you follow"
+        case "x_likes": return "liked posts"
+        case "x_bookmarks": return "bookmarks"
+        case "x_authored": return "posts and replies"
         case "raw_archive": return "the raw capture"
         case "library_music_video": return "your music videos"
         case "recently_added": return "recently added"
@@ -1410,13 +1424,83 @@ final class DistillViewModel: ObservableObject {
                 }
             }
         }
-        for source in StreamingCredentials.services where StreamingCredentials.isDue(source) {
+        for source in StreamingCredentials.services where source != "twitter" && StreamingCredentials.isDue(source) {
             Task {
                 if let records = await StreamingDistiller(service: source).refresh() {
                     replaceRecords(from: source, with: records)
                 }
             }
         }
+    }
+
+    func connectXArchive() {
+        guard AppConfig.xReplayEnabled, !twitterStatus.isRunning, !isDisconnectingAll,
+              let owner = SupabaseAuth.storedUserID else { return }
+        twitterStatus = .running
+        StreamingCredentials.delete("twitter")
+        xImportTask = Task {
+            defer { xImportTask = nil }
+            do {
+                let snapshot = try await XDistiller(oauth: xOAuth).collect(owner: owner)
+                guard AccountScope.current == owner else { return }
+                guard !isDisconnectingAll else {
+                    twitterStatus = .idle
+                    return
+                }
+                try await XReplayStore.shared.stage(snapshot, owner: owner)
+                let uploaded = await XReplayStore.shared.flush(owner: owner)
+                try Task.checkCancellation()
+                guard AccountScope.current == owner, !isDisconnectingAll else { return }
+                applyXArchiveStatus(snapshot, uploaded: uploaded)
+            } catch {
+                guard AccountScope.current == owner else { return }
+                twitterStatus = isDisconnectingAll || error is CancellationError ? .idle : Self.status(after: error)
+            }
+        }
+        keepGoingOffScreen("twitter")
+    }
+
+    func disconnectXArchive() {
+        guard AppConfig.xReplayEnabled, !twitterStatus.isRunning, !isDisconnectingAll,
+              let owner = SupabaseAuth.storedUserID else { return }
+        twitterStatus = .running
+        Task {
+            await xOAuth.revoke()
+            do {
+                try await XReplayStore.shared.erase(owner: owner)
+                guard AccountScope.current == owner else { return }
+                xArchiveAccount = nil
+                knownConnections.remove("twitter")
+                ConnectionStore.save(knownConnections)
+                recomputeDerived()
+                twitterStatus = .idle
+            } catch {
+                guard AccountScope.current == owner else { return }
+                twitterStatus = .failed(message: Self.detail(of: error))
+            }
+        }
+    }
+
+    func retryXArchive() async {
+        guard AppConfig.xReplayEnabled, !isDisconnectingAll, !twitterStatus.isRunning,
+              let owner = SupabaseAuth.storedUserID,
+              let snapshot = await XReplayStore.shared.pending(owner: owner) else { return }
+        let saved = await XReplayStore.shared.flush(owner: owner)
+        guard saved, AccountScope.current == owner, !isDisconnectingAll, !twitterStatus.isRunning else { return }
+        applyXArchiveStatus(snapshot, uploaded: true)
+    }
+
+    private func applyXArchiveStatus(_ snapshot: XReplaySnapshot, uploaded: Bool) {
+        let count = snapshot.pages.reduce(0) { $0 + $1.count }
+        xArchiveAccount = snapshot.username
+        if uploaded {
+            knownConnections.insert("twitter")
+            ConnectionStore.save(knownConnections)
+            recomputeDerived()
+        }
+        let missing = snapshot.shortfalls.map { "x_\($0.endpoint.rawValue)" }
+            + (uploaded ? [] : ["raw_archive"])
+        twitterStatus = missing.isEmpty ? .done(count: count) : .partial(count: count, missing: missing)
     }
 
     func distillOutlookCalendar() {
@@ -2811,12 +2895,36 @@ final class DistillViewModel: ObservableObject {
     func disconnectAll() {
         guard !isDisconnectingAll else { return }
         isDisconnectingAll = true
+        xImportTask?.cancel()
+        xOAuth.cancelInteractiveSignIn()
+        let owner = AccountScope.current
         Task {
             // Revocation first and unconditionally: a token thrown away cannot
             // be used for a retry that is not going to be offered anyway.
             await googleOAuth.revoke()
             await googleCalendarOAuth.revoke()
+            guard AccountScope.current == owner else {
+                isDisconnectingAll = false
+                return
+            }
             outlookCalendarOAuth.disconnect()
+            let xArchiveFailure: String?
+            if AppConfig.xReplayEnabled {
+                await xOAuth.revoke()
+                do {
+                    try await XReplayStore.shared.erase(owner: owner)
+                    xArchiveFailure = nil
+                } catch {
+                    xArchiveFailure = Self.detail(of: error)
+                }
+            } else {
+                xArchiveFailure = nil
+            }
+            guard AccountScope.current == owner else {
+                isDisconnectingAll = false
+                return
+            }
+            xArchiveAccount = nil
             spotifyOAuth.disconnect()
             xboxOAuth.disconnect()
             // The kept Netflix and Crunchyroll logins: disconnecting is the
@@ -2882,7 +2990,9 @@ final class DistillViewModel: ObservableObject {
             // here clears local state; this reports a server that kept the
             // claims, and clearing it would say the page is empty when it is
             // not.
-            saveError = vaultFailure.map { "Disconnected, but your terms are still there — \($0)" }
+            saveError = (xArchiveFailure ?? archiveFailure ?? vaultFailure).map {
+                "Disconnected, but some saved data couldn't be deleted — \($0)"
+            }
                 ?? archiveFailure.map { "Disconnected, but the cloud archive could not be erased — \($0)" }
             // The page holds its own copy, so it has to be told rather than
             // left to notice. `distillationCleared` is what Memories watches.

@@ -58,8 +58,9 @@ struct OAuthProvider {
     /// revokes **through the client**, which presupposes that revoking through
     /// the client revokes something.
     var revocationURL: String? = nil
+    var sendsClientIDOnRevocation: Bool = false
 
-    var isConfigured: Bool { !clientID.hasPrefix("YOUR_") }
+    var isConfigured: Bool { !clientID.isEmpty && !clientID.hasPrefix("YOUR_") }
 
     static var google: OAuthProvider {
         OAuthProvider(
@@ -212,6 +213,22 @@ struct OAuthProvider {
         )
     }
 
+    static var x: OAuthProvider {
+        OAuthProvider(
+            name: "X",
+            authorizationURL: "https://x.com/i/oauth2/authorize",
+            tokenURL: "https://api.x.com/2/oauth2/token",
+            clientID: AppConfig.xNativeClientID,
+            redirectScheme: AppConfig.xRedirectScheme,
+            redirectURI: AppConfig.xRedirectURI,
+            scope: AppConfig.xScope,
+            extraAuthParameters: [:],
+            configHint: "WRITTEN_X_NATIVE_CLIENT_ID",
+            revocationURL: "https://api.x.com/2/oauth2/revoke",
+            sendsClientIDOnRevocation: true
+        )
+    }
+
     /// Restored for the data-collection beta; see `AppConfig.spotifyClientID`.
     static var spotify: OAuthProvider {
         OAuthProvider(
@@ -324,6 +341,11 @@ final class OAuthPKCEService: NSObject {
         accessTokenExpiry = .distantPast
     }
 
+    @MainActor
+    func cancelInteractiveSignIn() {
+        webAuthSession?.cancel()
+    }
+
     /// Tells the provider the grant is over, then forgets it locally.
     ///
     /// **`disconnect()` alone is not revocation.** It deletes our copy of the
@@ -350,8 +372,12 @@ final class OAuthPKCEService: NSObject {
         // Prefer the refresh token: Google revokes the whole grant it belongs
         // to, where an access token revokes only itself and leaves the refresh
         // token able to mint another.
-        let token = KeychainStore.read(refreshTokenKey) ?? accessToken
-        defer { disconnect() }
+        let key = refreshTokenKey
+        let token = KeychainStore.read(key) ?? accessToken
+        defer {
+            if refreshTokenKey == key { disconnect() }
+            else { KeychainStore.delete(key) }
+        }
 
         guard let urlString = provider.revocationURL,
               let url = URL(string: urlString),
@@ -360,20 +386,23 @@ final class OAuthPKCEService: NSObject {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        request.httpBody = "token=\(token)".data(using: .utf8)
+        var fields = ["token": token]
+        if provider.sendsClientIDOnRevocation { fields["client_id"] = provider.clientID }
+        request.httpBody = Self.formBody(fields)
 
         guard let (_, response) = try? await URLSession.shared.data(for: request),
               let http = response as? HTTPURLResponse else { return false }
         // 200 is success. 400 means Google has never heard of the token, or has
         // already forgotten it — which is the state we were asking for, so it
         // counts.
-        return http.statusCode == 200 || http.statusCode == 400
+        return (200..<300).contains(http.statusCode) || (!provider.sendsClientIDOnRevocation && http.statusCode == 400)
     }
 
     /// Returns a valid access token, reusing/refreshing silently when possible
     /// and falling back to the interactive consent sheet only when required.
     @MainActor
     func validAccessToken() async throws -> String {
+        let owner = AccountScope.current
         guard provider.isConfigured else {
             throw OAuthError.notConfigured(provider: provider.name, hint: provider.configHint)
         }
@@ -385,6 +414,7 @@ final class OAuthPKCEService: NSObject {
            let token = try? await refreshAccessToken(refreshToken: refreshToken) {
             return token
         }
+        guard AccountScope.current == owner else { throw OAuthError.cancelled }
         return try await interactiveSignIn()
     }
 
@@ -419,6 +449,8 @@ final class OAuthPKCEService: NSObject {
 
     @MainActor
     private func interactiveSignIn() async throws -> String {
+        try Task.checkCancellation()
+        let owner = AccountScope.current
         let verifier = Self.randomURLSafeString(bytes: 48)
         let challenge = Self.codeChallenge(for: verifier)
 
@@ -472,7 +504,7 @@ final class OAuthPKCEService: NSObject {
             // Backing out of a consent screen is a decision, not a fault, and
             // belongs at `.idle` like dismissing the sheet — which is what
             // `DistillViewModel.status(after:)` does with `.cancelled`.
-            case "access_denied" where item("error_subcode") == "cancel":
+            case "access_denied" where item("error_subcode") == "cancel" || provider.sendsClientIDOnRevocation:
                 throw OAuthError.cancelled
             case "admin_consent_required", "consent_required", "access_denied":
                 throw OAuthError.needsAdminConsent(provider: provider.name)
@@ -489,6 +521,8 @@ final class OAuthPKCEService: NSObject {
             throw OAuthError.badResponse("authorization code missing from callback")
         }
 
+        try Task.checkCancellation()
+        guard AccountScope.current == owner else { throw OAuthError.cancelled }
         return try await exchangeCode(code, verifier: verifier)
     }
 
@@ -516,16 +550,25 @@ final class OAuthPKCEService: NSObject {
         return try await requestToken(parameters: parameters)
     }
 
+    private static func formBody(_ parameters: [String: String]) -> Data {
+        let values = parameters.map { key, value in
+            "\(key)=\(value.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? value)"
+        }
+        return Data(values.joined(separator: "&").utf8)
+    }
+
     private func requestToken(parameters: [String: String]) async throws -> String {
+        try Task.checkCancellation()
+        let owner = AccountScope.current
+        let key = refreshTokenKey
         var request = URLRequest(url: URL(string: provider.tokenURL)!)
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        request.httpBody = parameters
-            .map { "\($0.key)=\($0.value.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? $0.value)" }
-            .joined(separator: "&")
-            .data(using: .utf8)
+        request.httpBody = Self.formBody(parameters)
 
         let (data, response) = try await URLSession.shared.data(for: request)
+        try Task.checkCancellation()
+        guard AccountScope.current == owner else { throw OAuthError.cancelled }
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             let body = String(data: data, encoding: .utf8) ?? ""
             throw OAuthError.badResponse("token endpoint returned \(body.prefix(200))")
@@ -536,7 +579,7 @@ final class OAuthPKCEService: NSObject {
         accessTokenExpiry = Date().addingTimeInterval(token.expiresIn)
         lastIdentityToken = token.idToken
         if let refresh = token.refreshToken, provider.persistsRefreshToken {
-            KeychainStore.save(refresh, for: refreshTokenKey)
+            KeychainStore.save(refresh, for: key)
         }
         return token.accessToken
     }

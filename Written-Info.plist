@@ -48,5 +48,16 @@
 	<string>$(WRITTEN_REVIEWER_PHONE)</string>
 	<key>WrittenReviewerCode</key>
 	<string>$(WRITTEN_REVIEWER_CODE)</string>
+	<key>WrittenXNativeClientID</key>
+	<string>$(WRITTEN_X_NATIVE_CLIENT_ID)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>Written X OAuth</string>
+			<key>CFBundleURLSchemes</key>
+			<array><string>com.written.datingapp.x</string></array>
+		</dict>
+	</array>
 </dict>
 </plist>

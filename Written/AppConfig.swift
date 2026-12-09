@@ -67,6 +67,25 @@ enum AppConfig {
     /// was pasted into a working session.
     static let supabaseAnonKey = "sb_publishable_rKIU-q6beAiLawLkjEiMYA_vZNmC2aT"
 
+    // MARK: X internal OAuth pilot
+
+    static var xNativeClientID: String {
+        (Bundle.main.object(forInfoDictionaryKey: "WrittenXNativeClientID") as? String ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static var xReplayEnabled: Bool {
+        #if DEBUG
+        return !xNativeClientID.isEmpty && !xNativeClientID.hasPrefix("$(")
+        #else
+        return false
+        #endif
+    }
+
+    static let xRedirectScheme = "com.written.datingapp.x"
+    static let xRedirectURI = "\(xRedirectScheme)://oauth/callback"
+    static let xScope = "tweet.read users.read follows.read like.read bookmark.read offline.access"
+
     // MARK: Google / YouTube OAuth
 
     /// iOS OAuth client ID from Google Cloud Console

@@ -151,12 +151,9 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         // `.plans` keeps its for "Events": renaming it would touch every switch
         // and stored raw value for a word nobody sees. Apple Music and its
         // device library moved to Media; Spotify, archived, would go with them.
-        // ARCHIVED-X (owner, 2026-11-29: "hide X"): X actively pushes in-app
-        // browsers out (x-safari redirect, frame-busting, renamed operations),
-        // and after the debug-trace work only bookmarks read reliably. The
-        // connector, the sign-in fixes and the diagnostic snapshot stay; `"twitter"`
-        // comes back here with its policy entry.
-        case .music: return ["reddit", "quora", "duolingo"]
+        // The read-only X API pilot is visible only when its native client is configured.
+        case .music:
+            return ["reddit", "quora", "duolingo"] + (AppConfig.xReplayEnabled ? ["twitter"] : [])
         // **YouTube is back in every build (2026-11-26)**: Google verified the
         // OAuth consent screen for `youtube.readonly` and
         // `calendar.events.owned.readonly`, so the 100-account Testing

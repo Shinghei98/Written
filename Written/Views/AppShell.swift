@@ -203,6 +203,7 @@ struct AppShell: View {
             // The gender and interest answers, for the same reason and by the
             // same route — collected two screens before a view model exists.
             viewModel.adoptStoredIdentity()
+            await viewModel.retryXArchive()
         }
         // ARCHIVED-SPOTIFY — **suspended, because Spotify is offered again for
         // the data-collection prototype.** This is the edit that decides
@@ -229,7 +230,12 @@ struct AppShell: View {
         // download was in flight would come back.
         .task { await RawArchive.shared.flushReplayArchives() }
         .onChange(of: reachability.isOnline) { online in
-            if online { Task(priority: .utility) { await RawArchive.shared.flushReplayArchives() } }
+            if online {
+                Task(priority: .utility) {
+                    await RawArchive.shared.flushReplayArchives()
+                    await viewModel.retryXArchive()
+                }
+            }
         }
         .task {
             // **Unsent work first.** A photograph staged and then lost to a
@@ -320,6 +326,19 @@ struct AppShell: View {
         }
         .onChange(of: notifications.pending) { _ in openTabForNotification() }
         .onChange(of: tab) { moved in askForNotificationsIfDue(arrivingAt: moved) }
+        .alert("Connect X", isPresented: $viewModel.showsXArchiveConsent) {
+            Button("Allow and connect") { viewModel.connectXArchive() }
+            if viewModel.knownConnections.contains("twitter") {
+                Button("Disconnect and delete snapshot", role: .destructive) { viewModel.disconnectXArchive() }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            if let handle = viewModel.xArchiveAccount {
+                Text("Connected as @\(handle). Allow Written to refresh your private snapshot of follows, likes, bookmarks, and your own posts and replies. Each copy expires after 23 hours.")
+            } else {
+                Text("Allow Written to store a private snapshot of up to 15 items per group: followed accounts, liked posts, bookmarks, and your own posts and replies. Each copy is available for your own analysis for up to 23 hours.")
+            }
+        }
         .statusBanner(
             reachability.isOnline ? viewModel.saveError : "You're offline. Changes won't save.",
             isWarning: true
@@ -337,7 +356,10 @@ struct AppShell: View {
             if phase == .active {
                 viewModel.refreshStreamingIfDue()
                 viewModel.importSafariIfDelivered()
-                Task(priority: .utility) { await RawArchive.shared.flushReplayArchives() }
+                Task(priority: .utility) {
+                    await RawArchive.shared.flushReplayArchives()
+                    await viewModel.retryXArchive()
+                }
             }
             // **`.inactive` as well as `.background`, and `.inactive` is the one
             // that matters.** Raising the app switcher makes the app inactive

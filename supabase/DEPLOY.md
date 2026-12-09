@@ -377,3 +377,27 @@ should report zero submissions. Watch the hourly job and Edge invocation
 statuses for configuration or Storage failures. Existing blobs orphaned by the
 older SQL delete are outside the Storage database index and must be handled
 through the storage provider.
+
+## Internal X replay pilot (0490)
+
+Use an X **Native App** registration with the exact callback
+`com.written.datingapp.x://oauth/callback`. Pass its public OAuth 2.0 Client
+ID as `WRITTEN_X_NATIVE_CLIENT_ID` to a Debug build. The previous loopback
+test's confidential registration and tokens stay separate from the native app.
+Confirm that the X-approved use case covers storing the consented snapshots
+for private, non-sensitive, user-specific analysis before running the pilot
+with real data.
+
+Migration `0490` creates one private snapshot per Written account in
+`public.x_replay_archives`. The app checks that the pilot is enabled before opening X.
+Each capture requests up to 15 items from each of four endpoints. An uploaded
+snapshot expires after 23 hours. The database job runs every 15 minutes and
+erases expired rows. Explicit disconnection revokes the grant and deletes the
+owner's saved X data.
+
+Feed X deletion, edit, and visibility notices into the service-role-only
+`public.purge_x_replay_matches` RPC with the affected Post and X user IDs.
+The RPC deletes affected snapshots and rejects retries of older captures.
+The pilot needs a running compliance process for real X data. Use the X
+approved process for that project and verify delivery before setting
+`private.x_replay_config.enabled` to true.
