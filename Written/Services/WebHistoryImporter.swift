@@ -92,6 +92,7 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
     private weak var host: UIViewController?
     private var webView: WKWebView?
     private var running = false
+    private var readTask: Task<Void, Never>?
     private var finished = false
     private var embedded = false
     private var fills = 0
@@ -377,9 +378,7 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
         if webView.superview is WKWebView { return }
         guard !finished, !running, let url = webView.url else { return }
         if config.isReady(url) {
-            running = true
-            handOffToBackground(webView)
-            Task { await read(in: webView) }
+            startReading(webView)
         } else if config.isLoginPage(url) {
             // **A sign-in page is where the flow waits** — for the stored login
             // to be typed, or for the person to type it. Never redirected:
@@ -424,9 +423,7 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
             try? await Task.sleep(nanoseconds: 1_500_000_000)
             guard let self, !self.finished, !self.running,
                   let now = webView.url, self.config.isReady(now) else { return }
-            self.running = true
-            self.handOffToBackground(webView)
-            await self.read(in: webView)
+            self.startReading(webView)
         }
     }
 
@@ -442,6 +439,12 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
         }
     }
 
+    private func startReading(_ webView: WKWebView) {
+        running = true
+        handOffToBackground(webView)
+        readTask = Task { await read(in: webView) }
+    }
+
     /// **Read once the page has settled, and again if it reloads under us.**
     /// Measured on X (2026-11-29): its home page arrives as `/home?ct=rw-null`
     /// and reloads itself to settle, and a script running across that reload
@@ -451,6 +454,7 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
     /// than the connection failing.
     private func read(in webView: WKWebView) async {
         var lastDetail = ""
+        var triedNativeOrders = false
         for attempt in 1...3 {
             await settle(webView)
             guard !finished else { return }
@@ -463,6 +467,14 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
                 return
             }
             do {
+                if #available(iOS 26, *), config.amazonProgress != nil, !triedNativeOrders {
+                    triedNativeOrders = true
+                    if let text = try await readAmazonNatively(in: webView) {
+                        finish(.success(text))
+                        return
+                    }
+                }
+                try Task.checkCancellation()
                 let result = try await webView.callAsyncJavaScript(
                     config.script, arguments: config.scriptArguments, in: nil,
                     contentWorld: config.amazonProgress == nil ? .page : Self.orderProgressWorld
@@ -471,6 +483,9 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
                     throw ImportError.failed("Nothing came back from that page. Please try again.")
                 }
                 finish(.success(text))
+                return
+            } catch is CancellationError {
+                finish(.failure(CancellationError()))
                 return
             } catch let error as ImportError {
                 finish(.failure(error))
@@ -498,11 +513,52 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
         finish(.failure(ImportError.failed("Couldn't read your history (\(lastDetail)).")))
     }
 
+    private func readAmazonNatively(in webView: WKWebView) async throws -> String? {
+        guard let origin = webView.url, AmazonOrderPageURL.isAllowed(origin, host: origin.host) else { return nil }
+        var arguments = config.scriptArguments
+        arguments["backgroundAmazonPlan"] = true
+        guard let text = try? await webView.callAsyncJavaScript(
+            config.script, arguments: arguments, in: nil, contentWorld: Self.orderProgressWorld
+        ) as? String,
+              let plan = try? JSONDecoder().decode(AmazonOrderSnapshot.ScanPlan.self, from: Data(text.utf8)),
+              let userAgent = try? await webView.evaluateJavaScript("navigator.userAgent") as? String,
+              webView.url == origin else { return nil }
+        let cookies = await webView.configuration.websiteDataStore.httpCookieStore.allCookies()
+        try Task.checkCancellation()
+        guard !cookies.isEmpty, webView.url == origin else { return nil }
+        try await deliverOrderProgress(.init(kind: .authenticated, orders: nil), in: webView)
+        try await deliverOrderProgress(.init(kind: .orders, orders: plan.orders), in: webView)
+        do {
+            let snapshot = try await AmazonOrderBackgroundReader.collect(
+                plan, origin: origin, cookies: cookies, userAgent: userAgent
+            ) { orders in
+                try Task.checkCancellation()
+                try await self.deliverOrderProgress(.init(kind: .orders, orders: orders), in: webView)
+            }
+            return String(decoding: try JSONEncoder().encode(snapshot), as: UTF8.self)
+        } catch {
+            try Task.checkCancellation()
+            // An order page may need Amazon's JavaScript or verification. Keep
+            // the same browser available until it can render in the foreground.
+            if UIApplication.shared.applicationState != .active {
+                try await deliverOrderProgress(.init(kind: .needsForeground, orders: nil), in: webView)
+                if UIApplication.shared.applicationState != .active {
+                    for await _ in NotificationCenter.default.notifications(named: UIApplication.didBecomeActiveNotification) {
+                        break
+                    }
+                }
+                try Task.checkCancellation()
+            }
+            return nil
+        }
+    }
+
     /// Nothing loading and the same address for two seconds running (bounded).
     private func settle(_ webView: WKWebView) async {
         var stable = 0, last = webView.url
         for _ in 0..<40 {
             try? await Task.sleep(nanoseconds: 500_000_000)
+            guard !Task.isCancelled else { return }
             if !webView.isLoading && webView.url == last { stable += 1 } else { stable = 0 }
             last = webView.url
             if stable >= 4 { return }
@@ -561,14 +617,18 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
     }
 
     fileprivate func receiveOrderProgress(_ message: WKScriptMessage) async throws {
-        guard !finished, running, let progress = config.amazonProgress,
-              let webView, message.webView === webView, message.frameInfo.isMainFrame,
+        guard !finished, running, let webView, message.webView === webView, message.frameInfo.isMainFrame,
               let url = message.frameInfo.request.url ?? webView.url, config.isReady(url),
               JSONSerialization.isValidJSONObject(message.body) else {
             throw ImportError.failed("The Amazon order page stopped responding.")
         }
         let data = try JSONSerialization.data(withJSONObject: message.body)
         let event = try JSONDecoder().decode(AmazonOrderSnapshot.Event.self, from: data)
+        try await deliverOrderProgress(event, in: webView)
+    }
+
+    private func deliverOrderProgress(_ event: AmazonOrderSnapshot.Event, in webView: WKWebView) async throws {
+        guard !finished, let progress = config.amazonProgress else { throw CancellationError() }
         if event.kind == .authenticated, !readingHidden {
             guard let window = browserWindow(for: webView) else {
                 throw ImportError.failed("Written could not keep the Amazon order page open.")
@@ -582,6 +642,8 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
     private func finish(_ result: Result<String, Error>) {
         guard !finished else { return }
         finished = true
+        readTask?.cancel()
+        readTask = nil
         let continuation = self.continuation
         self.continuation = nil
         webView?.navigationDelegate = nil

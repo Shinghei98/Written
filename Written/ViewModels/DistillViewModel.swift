@@ -1410,17 +1410,27 @@ final class DistillViewModel: ObservableObject {
         amazonProgressRun = nil
         StreamingCredentials.delete("amazon")
         amazonImportTask = Task {
-            defer { amazonImportTask = nil }
+            var background: ContinuedWork?
+            var cancelCollection: (() -> Void)?
+            var pagesRead = 0
+            var uploadConfirmed = false
+            let signInTime = BackgroundTime.begin("connect-amazon-sign-in")
+            defer {
+                background?.end(success: uploadConfirmed)
+                cancelCollection = nil
+                signInTime.end()
+                amazonImportTask = nil
+            }
             var run: UUID?
-            do {
-                let result = try await StreamingDistiller.collectAmazonOrders(in: container) { event in
+            let collection = Task {
+                try await StreamingDistiller.collectAmazonOrders(in: container) { event in
                     guard self.isAmazonImportActive(owner: owner) else { throw CancellationError() }
                     switch event.kind {
                     case .authenticated:
                         guard run == nil else { return }
                         guard self.showsAmazonImport else { throw CancellationError() }
                         let capture = try await RawArchive.shared.beginAmazonOrders(owner: owner)
-                        guard self.isAmazonImportActive(owner: owner), self.showsAmazonImport else {
+                        guard !Task.isCancelled, self.isAmazonImportActive(owner: owner), self.showsAmazonImport else {
                             try? await RawArchive.shared.interruptAmazonOrders(run: capture, owner: owner)
                             throw CancellationError()
                         }
@@ -1428,7 +1438,14 @@ final class DistillViewModel: ObservableObject {
                         self.amazonProgressRun = capture
                         self.amazonAuthenticated = true
                         self.amazonImportProgress = AmazonImportProgress()
+                        background = ContinuedWork.begin(
+                            "amazon", title: "Importing Amazon orders", subtitle: "Reading Your Orders",
+                            reportsProgress: true, continues: UIApplication.shared.applicationState == .active
+                        ) { cancelCollection?() }
+                        signInTime.end()
                         self.showsAmazonImport = false
+                    case .needsForeground:
+                        background?.report(0, subtitle: "Open Written to continue")
                     case .orders:
                         guard let run, let purchases = event.orders else {
                             throw WebHistoryImporter.ImportError.failed("Written received an incomplete Amazon order batch.")
@@ -1437,13 +1454,27 @@ final class DistillViewModel: ObservableObject {
                         guard self.isAmazonImportActive(owner: owner), var progress = self.amazonImportProgress else {
                             throw CancellationError()
                         }
-                        progress.count += added.count
-                        progress.recentPurchases = Array((progress.recentPurchases + added).suffix(3))
-                        self.amazonImportProgress = progress
+                        pagesRead += 1
+                        let madeProgress = 1 - 1 / (1 + Double(pagesRead) / 6)
+                        background?.report(0.85 * madeProgress, subtitle: "\(progress.count + added.count) items captured")
+                        if !added.isEmpty {
+                            progress.count += added.count
+                            progress.recentPurchases = Array((progress.recentPurchases + added).suffix(3))
+                            self.amazonImportProgress = progress
+                        }
                     }
+                }
+            }
+            cancelCollection = { collection.cancel() }
+            do {
+                let result = try await withTaskCancellationHandler {
+                    try await collection.value
+                } onCancel: {
+                    collection.cancel()
                 }
                 guard let run, isAmazonImportActive(owner: owner) else { throw CancellationError() }
                 amazonImportProgress?.phase = .preparing
+                background?.report(0.9, subtitle: "Preparing the CSV")
                 try await RawArchive.shared.finishAmazonOrders(
                     run: run, owner: owner, coverage: result.snapshot.coverage, expectedCount: result.snapshot.orders.count
                 )
@@ -1460,7 +1491,9 @@ final class DistillViewModel: ObservableObject {
                 }
                 replaceRecords(from: "amazon", with: orders, missing: missing)
                 amazonStatus = .partial(count: result.snapshot.orders.count, missing: missing + ["cloud archive upload"])
+                background?.report(0.95, subtitle: "Saving the CSV")
                 await saveAmazonArchive(run: run, owner: owner)
+                uploadConfirmed = amazonArchive?.isForRun(run) == true && amazonArchive?.saved == true
             } catch {
                 guard AccountScope.current == owner, !isDisconnectingAll else { return }
                 if let run, isAmazonImportActive(owner: owner) {
@@ -1479,7 +1512,6 @@ final class DistillViewModel: ObservableObject {
                 }
             }
         }
-        keepGoingOffScreen("amazon")
     }
 
     private func isAmazonImportActive(owner: String) -> Bool {

@@ -465,7 +465,11 @@ complete self-service Xbox play-history export.
 Lifestyle → Amazon in Debug builds opens Amazon.com in a temporary browser.
 Once Written verifies that Your Orders opened, it dismisses the sign-in sheet.
 It shows recent purchases and a running item count while reading Amazon's
-year filters and pagination. Each batch is saved on the device first. The CSV
+year filters and pagination. On iOS 26 and later, Written hands the temporary
+Amazon session to an on-device HTML reader and requests continued execution
+from iOS. This allows the scan to progress when Written is backgrounded or
+the device is locked. Pages that need WebKit render when Written is active.
+Each batch is saved on the device first. The CSV
 contains order ID, ASIN, product title, and displayed order date when available.
 Payment, shipping, and pharmacy details are outside the archive. The manifest
 records provenance as `written_csv_from_amazon_order_pages` and coverage as

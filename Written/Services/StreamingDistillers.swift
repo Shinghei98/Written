@@ -214,6 +214,7 @@ struct StreamingDistiller {
         },
         script: """
         const archive = typeof fullAmazonOrderSnapshot !== "undefined" && fullAmazonOrderSnapshot;
+        const planOnly = typeof backgroundAmazonPlan !== "undefined" && backgroundAmazonPlan;
         const sleep = (ms) => new Promise(r => setTimeout(r, ms));
         await sleep(1200);
         const PHARMACY = /pharmacy|prescription|\\brx\\b|amazon pharmacy/i;
@@ -478,14 +479,18 @@ struct StreamingDistiller {
           }
 
           const progress = window.webkit.messageHandlers.writtenOrderProgress;
-          await progress.postMessage({ kind: 'authenticated' });
-          const publish = async seen => {
-            if (seen.purchases.length) await progress.postMessage({ kind: 'orders', orders: seen.purchases });
-          };
-          await publish(first);
+          const publish = seen => progress.postMessage({ kind: 'orders', orders: seen.purchases });
+          if (!planOnly) {
+            await progress.postMessage({ kind: 'authenticated' });
+            await publish(first);
+          }
           const years = await discoverYearViews();
+          const coverage = years.size ? 'advertised_years' : 'visible_range';
           const complete = years.size > 0;
           const windows = complete ? [...years].sort(([a], [b]) => b - a) : [[null, current]];
+          if (planOnly) {
+            return { coverage, windows: windows.map(([year, url]) => ({ year, url: url.href })) };
+          }
           const visitedOrders = new Set();
           for (const [year, firstPage] of windows) {
             let page = firstPage;
@@ -514,11 +519,11 @@ struct StreamingDistiller {
             }
             pages[year ?? 'visible'] = count + ' items';
           }
-          return complete ? 'advertised_years' : 'visible_range';
+          return { coverage };
         }
         if (archive) {
-          const coverage = await collectSnapshot();
-          return JSON.stringify({ kind: 'amazon', orders: [...byKey.values()], pages, coverage });
+          const summary = await collectSnapshot();
+          return JSON.stringify({ kind: 'amazon', orders: [...byKey.values()], pages, ...summary });
         }
         // Four years at a time.
         for (let year = thisYear; year >= thisYear - 15 && loads < 160; year -= 4) {
@@ -544,15 +549,36 @@ struct StreamingDistiller {
         config.allowsMainFrameURL = isAmazonUS
         config.contentMode = .desktop
         config.scriptArguments = ["fullAmazonOrderSnapshot": true]
-        config.amazonProgress = onProgress
+        var captured: [AmazonOrderSnapshot.Purchase] = []
+        var capturedIDs: Set<[String]> = []
+        config.amazonProgress = { event in
+            try await onProgress(event)
+            if let orders = event.orders {
+                captured.append(contentsOf: orders.filter { capturedIDs.insert($0.id).inserted })
+            }
+        }
         let text = try await WebHistoryImporter.run(config, in: container)
         try Task.checkCancellation()
-        let snapshot = try JSONDecoder().decode(AmazonOrderSnapshot.self, from: Data(text.utf8))
-        let records = try StreamingDistiller(service: "amazon").parse(text, collectedAt: Date())
+        let read = try JSONDecoder().decode(AmazonOrderSnapshot.self, from: Data(text.utf8))
+        guard read.orders.allSatisfy({ capturedIDs.contains($0.id) }) else {
+            throw WebHistoryImporter.ImportError.failed("Written could not verify every Amazon order batch.")
+        }
+        let snapshot = AmazonOrderSnapshot(orders: captured, coverage: read.coverage, pages: read.pages)
+        let records = amazonRows(snapshot.orders, pages: snapshot.pages, collectedAt: Date())
         return (records, snapshot)
     }
 
     static func amazonRows(_ body: [String: Any], collectedAt: Date) throws -> [DistilledRecord] {
+        let purchases = (body["orders"] as? [[String: Any]] ?? []).map {
+            AmazonOrderSnapshot.Purchase(order: $0["order"] as? String ?? "", asin: $0["asin"] as? String ?? "",
+                                         title: $0["title"] as? String ?? "", date: $0["date"] as? String ?? "")
+        }
+        return amazonRows(purchases, pages: body["pages"] as? [String: Any], collectedAt: collectedAt)
+    }
+
+    private static func amazonRows(
+        _ purchases: [AmazonOrderSnapshot.Purchase], pages: [String: Any]?, collectedAt: Date
+    ) -> [DistilledRecord] {
         let pharmacy = try! NSRegularExpression(pattern: #"pharmacy|prescription|\brx\b"#, options: .caseInsensitive)
         let parse = DateFormatter()
         parse.locale = Locale(identifier: "en_US_POSIX")
@@ -562,12 +588,13 @@ struct StreamingDistiller {
         month.dateFormat = "MMM yyyy"
         let iso = ISO8601DateFormatter()
         var records: [DistilledRecord] = []
-        for order in body["orders"] as? [[String: Any]] ?? [] {
-            guard let title = order["title"] as? String, !title.isEmpty,
+        for order in purchases {
+            let title = order.title
+            guard !title.isEmpty,
                   pharmacy.firstMatch(in: title, range: NSRange(title.startIndex..., in: title)) == nil else { continue }
-            let asin = order["asin"] as? String ?? ""
-            let orderID = order["order"] as? String ?? ""
-            let raw = (order["date"] as? String ?? "").replacingOccurrences(of: ".", with: "")
+            let asin = order.asin
+            let orderID = order.order
+            let raw = order.date.replacingOccurrences(of: ".", with: "")
             let date = parse.date(from: raw) ?? {
                 let short = DateFormatter()
                 short.locale = Locale(identifier: "en_US_POSIX")
@@ -580,7 +607,7 @@ struct StreamingDistiller {
             records.append(DistilledRecord(
                 source: "amazon", dataType: "purchased_product",
                 itemID: orderID.isEmpty
-                    ? (asin.isEmpty ? "\(title)|\(order["date"] ?? "")" : "\(asin)|\(order["date"] ?? "")")
+                    ? (asin.isEmpty ? "\(title)|\(order.date)" : "\(asin)|\(order.date)")
                     : "\(orderID)|\(asin.isEmpty ? title : asin)",
                 name: title, creator: "",
                 detail: date.map { "Ordered \(month.string(from: $0))" } ?? "Ordered",
@@ -590,7 +617,7 @@ struct StreamingDistiller {
         // page showed is the only way to see why nothing was found.
         // What each year's page showed — counts and page titles only, never a
         // product — so a short history can be diagnosed from the server.
-        if let pages = body["pages"] as? [String: Any] {
+        if let pages {
             records.append(DistilledRecord(
                 source: "amazon", dataType: "order_scan", itemID: "scan", name: "Order history scan",
                 creator: "", detail: "\(records.count) products",

@@ -20,9 +20,8 @@ import UIKit
 //    photos). Anything it could not send stays on disk and is re-queued on the
 //    next open, so an interruption costs time, never data.
 //
-// Not covered, and not coverable: the kept-login sources read inside a hidden
-// web page, which iOS freezes off screen; and any sign-in step, which needs
-// the person. Those keep the app on screen.
+// Sign-in and any provider pages that must render in WebKit need the foreground.
+// Amazon hands its authorized order pages to a native reader after sign-in.
 
 /// One `beginBackgroundTask`, ended exactly once — by the work or by expiry.
 /// **The expiration handler is not optional**: time running out with none
@@ -76,11 +75,13 @@ final class ContinuedWork {
     ///   - continues: false takes the grace time only — for work the person
     ///     did not just start, or when the app is not on screen (iOS accepts
     ///     the request from a foreground app only, and fails it otherwise).
-    static func begin(_ key: String, title: String, subtitle: String, reportsProgress: Bool = false,
-                      continues: Bool = true) -> ContinuedWork {
+    static func begin(
+        _ key: String, title: String, subtitle: String, reportsProgress: Bool = false,
+        continues: Bool = true, onExpiration: (@MainActor () -> Void)? = nil
+    ) -> ContinuedWork {
         let work = ContinuedWork(name: key)
         if #available(iOS 26.0, *), continues {
-            work.submit(key: key, title: title, subtitle: subtitle)
+            work.submit(key: key, title: title, subtitle: subtitle, onExpiration: onExpiration)
         }
         if !reportsProgress {
             work.heartbeat = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak work] _ in
@@ -94,7 +95,9 @@ final class ContinuedWork {
     }
 
     @available(iOS 26.0, *)
-    private func submit(key: String, title: String, subtitle: String) {
+    private func submit(
+        key: String, title: String, subtitle: String, onExpiration: (@MainActor () -> Void)?
+    ) {
         let id = Self.identifierPrefix + key + "." + UUID().uuidString.prefix(8)
         // Continued-processing handlers may be registered at any time (the
         // only exemption from "before launch finishes").
@@ -114,13 +117,14 @@ final class ContinuedWork {
                 self.task = task
                 task.progress.totalUnitCount = 1000
                 task.progress.completedUnitCount = Int64(self.fraction * 1000)
-                task.expirationHandler = { [weak self] in
-                    // iOS wants the time back. Say so at once; the work itself
-                    // goes on if the app is on screen, and resumes on the next
-                    // open if not.
-                    MainActor.assumeIsolated {
-                        task.setTaskCompleted(success: false)
+                task.expirationHandler = { [weak self, weak task] in
+                    // iOS wants the time back or the user canceled. Callers
+                    // that need to stop a read supply their own cleanup.
+                    Task { @MainActor in
+                        guard let task, self?.task === task else { return }
                         self?.task = nil
+                        task.setTaskCompleted(success: false)
+                        onExpiration?()
                     }
                 }
             }
@@ -151,7 +155,8 @@ final class ContinuedWork {
         finished = true
         heartbeat?.invalidate()
         if #available(iOS 26.0, *), let task = task as? BGContinuedProcessingTask {
-            task.progress.completedUnitCount = task.progress.totalUnitCount
+            if success { task.progress.completedUnitCount = task.progress.totalUnitCount }
+            task.expirationHandler = nil
             task.setTaskCompleted(success: success)
         }
         task = nil
