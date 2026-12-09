@@ -48,13 +48,12 @@ struct XReplaySnapshotChecks {
             preconditionFailure("Repeated cursor accepted")
         } catch XReplaySnapshot.Failure.repeatedCursor {}
 
-        let timestamp = Date(timeIntervalSince1970: 1_800_000_000)
+        let timestamp = Date(timeIntervalSince1970: 1_600_000_000)
         let capture = XReplaySnapshot(runID: UUID(), capturedAt: timestamp, accountID: "7", username: "tester")
         let entry = XReplaySnapshot.Entry(capture: capture, page: authored, report: nil)
         let restored = try XReplaySnapshot.Entry.decode(entry.encode())
         precondition(restored.capture.runID == capture.runID && restored.page?.body == raw)
-        precondition(!restored.capture.expires(at: timestamp.addingTimeInterval(23 * 3600 - 1)))
-        precondition(restored.capture.expires(at: timestamp.addingTimeInterval(23 * 3600)))
-        print("X pagination, raw body preservation, partial and empty responses, and expiry checks passed")
+        precondition(restored.capture.capturedAt == timestamp)
+        print("X pagination, raw body preservation, and partial and empty response checks passed")
     }
 }

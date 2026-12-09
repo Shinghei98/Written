@@ -4,7 +4,6 @@ create table public.x_replay_archives (
     user_id uuid primary key references public.users(id) on delete cascade,
     run_id uuid not null,
     captured_at timestamptz not null,
-    expires_at timestamptz not null,
     account_id text not null,
     username text not null,
     report jsonb,
@@ -28,18 +27,11 @@ alter table public.x_replay_archives enable row level security;
 alter table public.x_replay_archive_pages enable row level security;
 revoke all on public.x_replay_archives, public.x_replay_archive_pages from public, anon, authenticated;
 grant select on public.x_replay_archives, public.x_replay_archive_pages to authenticated;
-create policy "owner reads current X replay archive" on public.x_replay_archives
-    for select to authenticated
-    using (user_id = (select auth.uid()) and expires_at > now());
-create policy "owner reads current X replay pages" on public.x_replay_archive_pages
-    for select to authenticated
-    using (user_id = (select auth.uid()) and exists (
-        select from public.x_replay_archives as archive
-         where archive.user_id = x_replay_archive_pages.user_id and archive.run_id = x_replay_archive_pages.run_id
-           and archive.expires_at > now()
-    ));
+create policy "owner reads X replay archive" on public.x_replay_archives
+    for select to authenticated using (user_id = (select auth.uid()));
+create policy "owner reads X replay pages" on public.x_replay_archive_pages
+    for select to authenticated using (user_id = (select auth.uid()));
 
-create index x_replay_expiry on public.x_replay_archives (expires_at);
 create index x_replay_post_ids on public.x_replay_archive_pages using gin (x_post_ids);
 create index x_replay_user_ids on public.x_replay_archive_pages using gin (x_user_ids);
 
@@ -68,8 +60,8 @@ $$;
 revoke all on function public.assert_x_replay_available() from public, anon;
 grant execute on function public.assert_x_replay_available() to authenticated;
 
--- Suppress retries carrying content captured before a compliance notice or
--- before an account disconnected. The entries can expire after pending data.
+-- Uploads can retry indefinitely. Keep invalidations so delayed uploads
+-- cannot restore content removed by a compliance notice or disconnect.
 create table private.x_replay_invalidations (
     kind text not null check (kind in ('post', 'x_user', 'owner', 'run')),
     subject_id text not null,
@@ -89,7 +81,6 @@ declare
     capture jsonb := p_entry->'capture';
     capture_id uuid := (capture->>'runID')::uuid;
     captured timestamptz := (capture->>'capturedAt')::timestamptz;
-    deadline timestamptz := captured + interval '23 hours';
     account text := capture->>'accountID';
     handle text := capture->>'username';
     page jsonb := p_entry->'page';
@@ -116,9 +107,6 @@ begin
        or coalesce(handle, '') = ''
        or has_page = has_report then
         raise exception 'invalid X archive entry';
-    end if;
-    if deadline <= now() then
-        raise exception 'X archive expired' using errcode = 'PT410';
     end if;
 
     if has_page then
@@ -194,8 +182,8 @@ begin
             values ('run', latest.run_id::text) on conflict do nothing;
             delete from public.x_replay_archives where user_id = caller;
         end if;
-        insert into public.x_replay_archives (user_id, run_id, captured_at, expires_at, account_id, username)
-        values (caller, capture_id, captured, deadline, account, handle);
+        insert into public.x_replay_archives (user_id, run_id, captured_at, account_id, username)
+        values (caller, capture_id, captured, account, handle);
         insert into public.source_connections (user_id, source, last_distilled_at, record_count)
         values (caller, 'twitter', captured, 0)
         on conflict (user_id, source) do nothing;
@@ -329,7 +317,3 @@ end;
 $$;
 revoke all on function public.purge_x_replay_matches(text[], text[]) from public, anon, authenticated;
 grant execute on function public.purge_x_replay_matches(text[], text[]) to service_role;
-
-select cron.schedule('x-replay-archive-expiry', '*/15 * * * *',
-  $$delete from public.x_replay_archives where expires_at <= now();
-    delete from private.x_replay_invalidations where invalidated_at < now() - interval '25 hours'$$);

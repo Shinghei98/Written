@@ -389,15 +389,17 @@ for private, non-sensitive, user-specific analysis before running the pilot
 with real data.
 
 Migration `0490` creates one private snapshot per Written account in
-`public.x_replay_archives`. The app checks that the pilot is enabled before opening X.
-Each capture requests up to 15 items from each of four endpoints. An uploaded
-snapshot expires after 23 hours. The database job runs every 15 minutes and
-erases expired rows. Explicit disconnection revokes the grant and deletes the
-owner's saved X data.
+`public.x_replay_archives`. It stores raw API responses in
+`public.x_replay_archive_pages` as the app pages through following, likes,
+bookmarks, and the user's timeline. The app checks that the pilot is enabled
+before opening X. Authorized analysis can read the saved snapshot without a
+fresh X grant. A new capture replaces the previous one. Explicit disconnection
+revokes the grant and deletes the owner's saved X data.
 
 Feed X deletion, edit, and visibility notices into the service-role-only
 `public.purge_x_replay_matches` RPC with the affected Post and X user IDs.
-The RPC deletes affected snapshots and rejects retries of older captures.
+The RPC deletes affected snapshots and records invalidations to reject old
+uploads even after extended periods offline.
 The pilot needs a running compliance process for real X data. Use the X
 approved process for that project and verify delivery before setting
 `private.x_replay_config.enabled` to true.

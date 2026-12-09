@@ -334,9 +334,9 @@ struct AppShell: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             if let handle = viewModel.xArchiveAccount {
-                Text("Connected as @\(handle). Allow Written to refresh your private snapshot of follows, likes, bookmarks, and timeline posts (including replies and reposts). Each copy expires after 23 hours.")
+                Text("Connected as @\(handle). Allow Written to refresh your private snapshot of follows, likes, bookmarks, and timeline posts (including replies and reposts) for later analysis.")
             } else {
-                Text("Allow Written to store a private snapshot of the followed accounts, likes, bookmarks, and timeline posts (including replies and reposts) that X makes available. Each copy is available for your own analysis for up to 23 hours.")
+                Text("Allow Written to store a private snapshot of the followed accounts, likes, bookmarks, and timeline posts (including replies and reposts) that X makes available. Written keeps it for later analysis. You can delete it by disconnecting X.")
             }
         }
         .statusBanner(

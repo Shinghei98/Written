@@ -1,6 +1,6 @@
 import Foundation
 
-/// Keeps a short-lived, account-scoped copy until Supabase acknowledges it.
+/// Keeps an account-scoped copy until Supabase acknowledges it.
 actor XReplayStore {
     static let shared = XReplayStore()
     enum FlushStatus { case saved, pending, discarded }
@@ -29,7 +29,6 @@ actor XReplayStore {
         guard AccountScope.current == owner, !erasing.contains(owner) else {
             throw XReplaySnapshot.Failure.accountChanged
         }
-        guard !entry.capture.expires(at: Date()) else { throw XReplaySnapshot.Failure.archiveInterrupted }
         let directory = try Self.directory(owner: owner)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let suffix = entry.page.map { page in
@@ -44,8 +43,7 @@ actor XReplayStore {
         guard AccountScope.current == owner, let files = try? Self.files(owner: owner),
               let file = files.last(where: { $0.lastPathComponent.hasSuffix("-z-report.json") }),
               let payload = try? Data(contentsOf: file),
-              let entry = try? XReplaySnapshot.Entry.decode(payload),
-              !entry.capture.expires(at: Date()) else { return nil }
+              let entry = try? XReplaySnapshot.Entry.decode(payload) else { return nil }
         return entry
     }
 
@@ -98,11 +96,6 @@ actor XReplayStore {
                 let payload = try Data(contentsOf: file)
                 let entry = try XReplaySnapshot.Entry.decode(payload)
                 let capture = entry.capture
-                if entry.capture.expires(at: Date()) {
-                    try Self.discard(capture, from: files)
-                    result.discarded.insert(capture.runID)
-                    continue
-                }
                 let body = Data(#"{"p_entry":"#.utf8) + payload + Data("}".utf8)
                 do {
                     try await request("rpc/ingest_x_replay_entry", owner: owner, body: body)

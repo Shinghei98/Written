@@ -1,8 +1,6 @@
 import Foundation
 
 struct XReplaySnapshot: Codable, Sendable {
-    static let lifetime: TimeInterval = 23 * 60 * 60
-
     enum Endpoint: String, Codable, CaseIterable, Sendable {
         case following
         case likes
@@ -146,8 +144,6 @@ struct XReplaySnapshot: Codable, Sendable {
     let capturedAt: Date
     let accountID: String
     let username: String
-
-    func expires(at time: Date) -> Bool { time.timeIntervalSince(capturedAt) >= Self.lifetime }
 
     static func isXID(_ value: String) -> Bool {
         !value.isEmpty && value.utf8.count <= 25 && value.utf8.allSatisfy { (48...57).contains($0) }
