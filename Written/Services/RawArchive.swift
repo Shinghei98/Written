@@ -393,7 +393,7 @@ actor RawArchive {
         await flushReplayArchives()
         guard AccountScope.current == owner else { return (0, 0) }
         let staged = staged(for: owner).filter { file in
-            !ReplayArchiveSource.allCases.contains { file.lastPathComponent.hasPrefix($0.filenamePrefix) }
+            ReplayArchiveSource(filename: file.lastPathComponent) == nil
         }
         guard !staged.isEmpty else { return (0, 0) }
         guard let token = await SupabaseAuth.shared.validAccessToken(),
@@ -446,7 +446,6 @@ actor RawArchive {
               flushingReplayArchives.insert(owner).inserted else { return }
         defer { flushingReplayArchives.remove(owner) }
 
-        pruneExpiredYouTubeSpool(owner: owner)
         guard !erasingOwners.contains(owner),
               staged(for: owner).contains(where: { permittedReplaySource(for: $0) != nil }),
               await SupabaseAuth.shared.currentUserID() == owner,
@@ -457,7 +456,6 @@ actor RawArchive {
             .appendingPathComponent(Self.bucket).appendingPathComponent(owner)
         var attempted: Set<String> = []
         while !Task.isCancelled, AccountScope.current == owner, !erasingOwners.contains(owner) {
-            pruneExpiredYouTubeSpool(owner: owner)
             let files = staged(for: owner)
             let pending = Set(files.map(\.lastPathComponent))
             guard let file = files.first(where: {
@@ -492,32 +490,11 @@ actor RawArchive {
     }
 
     private func permittedReplaySource(for file: URL) -> ReplayArchiveSource? {
-        let name = file.lastPathComponent
-        if name.hasPrefix(ReplayArchiveSource.appleMusic.filenamePrefix) {
-            return MusicAuthorization.currentStatus == .authorized ? .appleMusic : nil
+        let source = ReplayArchiveSource(filename: file.lastPathComponent)
+        if source == .appleMusic && MusicAuthorization.currentStatus != .authorized {
+            return nil
         }
-        if name.hasPrefix(ReplayArchiveSource.youtube.filenamePrefix),
-           let origin = ReplayArchiveFormat.youtubeExpirationOrigin(name),
-           origin > Date().addingTimeInterval(-29 * 86_400) {
-            return .youtube
-        }
-        return nil
-    }
-
-    private func pruneExpiredYouTubeSpool(owner: String) {
-        let cutoff = Date().addingTimeInterval(-29 * 86_400)
-        for file in staged(for: owner) where file.lastPathComponent.hasPrefix(ReplayArchiveSource.youtube.filenamePrefix) {
-            let origin = ReplayArchiveFormat.youtubeExpirationOrigin(file.lastPathComponent)
-                ?? (try? file.resourceValues(forKeys: [.creationDateKey]))?.creationDate
-                ?? .distantPast
-            if origin <= cutoff {
-                do {
-                    try FileManager.default.removeItem(at: file)
-                } catch {
-                    count("staged_cleanup_failed:youtube")
-                }
-            }
-        }
+        return source
     }
 
     private func upload(_ request: URLRequest, file: URL, owner: String) async -> Int? {

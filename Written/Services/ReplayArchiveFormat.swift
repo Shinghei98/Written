@@ -6,6 +6,11 @@ enum ReplayArchiveSource: String, CaseIterable, Sendable {
     case youtube
 
     var filenamePrefix: String { rawValue + "__" }
+
+    init?(filename: String) {
+        guard let source = Self.allCases.first(where: { filename.hasPrefix($0.filenamePrefix) }) else { return nil }
+        self = source
+    }
 }
 
 enum ReplayArchiveFormat {
@@ -47,19 +52,6 @@ enum ReplayArchiveFormat {
 
     static func manifestName(runKey: String) -> String {
         "\(runKey)__manifest.json.gz"
-    }
-
-    /// New runs use their start time for every object. Older files carry the
-    /// timestamp in their last field. A retry cannot reset either date.
-    static func youtubeExpirationOrigin(_ filename: String) -> Date? {
-        guard filename.hasPrefix(ReplayArchiveSource.youtube.filenamePrefix),
-              filename.hasSuffix(".json.gz") else { return nil }
-        let fields = filename.dropLast(".json.gz".count).components(separatedBy: "__")
-        guard fields.count == 3 else { return nil }
-        let stamp = fields[2].count == 13
-            ? fields[2] : fields[1].components(separatedBy: "_")[0]
-        guard stamp.count == 13, let milliseconds = Int64(stamp) else { return nil }
-        return Date(timeIntervalSince1970: Double(milliseconds) / 1000)
     }
 
     static func canUpload(_ filename: String, withPending pending: Set<String>) -> Bool {

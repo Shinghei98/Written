@@ -48,14 +48,18 @@ struct YouTubeArchiveChecks {
         if case .invalidResponse? = malformed.failure {} else { preconditionFailure("Invalid page was missed") }
         precondition(malformed.pagesRead == 0)
 
-        let instant = Date(timeIntervalSince1970: 1_770_000_000.125)
+        // An older page and manifest still belong to the YouTube replay queue.
+        let instant = Date(timeIntervalSince1970: 1_600_000_000.125)
         let key = ReplayArchiveFormat.runKey(source: .youtube, id: UUID(), startedAt: instant)
         let object = ReplayArchiveFormat.pageName(runKey: key, number: 1)
         let manifest = ReplayArchiveFormat.manifestName(runKey: key)
-        precondition(ReplayArchiveFormat.youtubeExpirationOrigin(object) == instant)
-        precondition(ReplayArchiveFormat.youtubeExpirationOrigin(manifest) == instant)
-        precondition(ReplayArchiveFormat.youtubeExpirationOrigin("youtube__videos__1770000000125.json.gz") == instant)
-        precondition(ReplayArchiveFormat.youtubeExpirationOrigin("apple_music__videos__1770000000125.json.gz") == nil)
+        let legacy = "youtube__videos__1600000000125.json.gz"
+        precondition(ReplayArchiveSource(filename: object) == .youtube)
+        precondition(ReplayArchiveSource(filename: manifest) == .youtube)
+        precondition(ReplayArchiveSource(filename: legacy) == .youtube)
+        precondition(ReplayArchiveSource(filename: "apple_music__library__1600000000125.json.gz") == .appleMusic)
+        precondition(ReplayArchiveSource(filename: "spotify__tracks__1600000000125.json.gz") == nil)
+        precondition(ReplayArchiveFormat.canUpload(legacy, withPending: [legacy]))
         precondition(!ReplayArchiveFormat.canUpload(manifest, withPending: [object, manifest]))
         precondition(ReplayArchiveFormat.canUpload(manifest, withPending: [manifest]))
 
