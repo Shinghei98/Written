@@ -48,7 +48,7 @@ struct GrowProfileView: View {
 
     /// Back to sign-in. Only the debug button in the header calls it today.
 
-    @State private var dismissedAmazonArchive: String?
+    @State private var dismissedOrderArchives: Set<String> = []
     @State private var growth: Double = 0
     @State private var isWatering = false
     @State private var hasDrawnOnce = false
@@ -584,7 +584,7 @@ struct GrowProfileView: View {
                 .simultaneousGesture(revealDrag)
             }
         .overlay(alignment: .top) {
-            amazonImportCard
+            orderImportCard
                 .padding(.horizontal, 24)
                 .padding(.top, Self.headerBudget + 8)
         }
@@ -842,19 +842,19 @@ struct GrowProfileView: View {
     }
 
     @ViewBuilder
-    private var amazonImportCard: some View {
-        if let progress = viewModel.amazonImportProgress {
+    private var orderImportCard: some View {
+        if let source = viewModel.activeOrderSource, let progress = viewModel.orderImportProgress {
             VStack(alignment: .leading, spacing: 6) {
                 switch progress.phase {
                 case .reading:
-                    amazonImportHeading("Importing Amazon orders", pending: true)
+                    orderImportHeading("Importing \(source.name)", pending: true)
                 case .preparing:
-                    amazonImportHeading("Preparing your Amazon CSV", pending: true)
+                    orderImportHeading("Preparing your \(source.name) CSV", pending: true)
                 case .interrupted(let message):
-                    amazonImportHeading("Amazon import paused", pending: false)
+                    orderImportHeading("\(source.name) import paused", pending: false)
                     Text(message).font(.footnote)
                 }
-                Text("\(progress.count) items found")
+                orderImportCount(source, count: progress.count, petCount: progress.petCount)
                     .font(.subheadline)
                     .monospacedDigit()
                 ForEach(progress.recentPurchases.reversed()) { purchase in
@@ -863,41 +863,59 @@ struct GrowProfileView: View {
                         .lineLimit(1)
                 }
             }
-            .modifier(AmazonImportCardStyle())
-        } else if let archive = viewModel.amazonArchive, dismissedAmazonArchive != archive.manifest {
+            .modifier(OrderImportCardStyle())
+        } else if let source = visibleOrderReceiptSource, let archive = viewModel.orderArchives[source] {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     if archive.saved {
-                        Label("Amazon CSV saved to Supabase", systemImage: "checkmark.circle.fill")
+                        Label("\(source.name) CSV saved to Supabase", systemImage: "checkmark.circle.fill")
                             .font(.subheadline.weight(.semibold))
                         Spacer(minLength: 8)
                         Button {
-                            dismissedAmazonArchive = archive.manifest
+                            dismissedOrderArchives.insert(archive.manifest)
                         } label: {
                             Image(systemName: "xmark")
                                 .font(.footnote.weight(.semibold))
                                 .padding(.vertical, 6)
                         }
-                        .accessibilityLabel("Dismiss Amazon upload confirmation")
+                        .accessibilityLabel("Dismiss \(source.name) upload confirmation")
                     } else {
-                        amazonImportHeading("Amazon CSV upload pending", pending: false)
+                        orderImportHeading("\(source.name) CSV upload pending", pending: false)
                     }
                 }
-                Text("\(archive.count) items")
+                orderImportCount(source, count: archive.count, petCount: archive.petCount ?? 0)
                     .font(.subheadline)
                 if archive.coverage == .visibleRange {
-                    Text("Amazon only showed orders from the current range.")
+                    Text("\(source.name) only showed orders from the current range.")
                         .font(.footnote)
                 } else if archive.coverage == .interrupted {
-                    Text("The scan stopped early. The CSV contains the orders already captured.")
+                    Text("The scan stopped early. The CSV contains the records already captured.")
+                        .font(.footnote)
+                } else if archive.coverage == .profilesUnverified {
+                    Text("Chewy order history was captured. Pet profile coverage is unverified.")
                         .font(.footnote)
                 }
             }
-            .modifier(AmazonImportCardStyle())
+            .modifier(OrderImportCardStyle())
         }
     }
 
-    private func amazonImportHeading(_ title: String, pending: Bool) -> some View {
+    private var visibleOrderReceiptSource: OrderHistorySource? {
+        let sources = [viewModel.activeOrderSource].compactMap { $0 } + OrderHistorySource.allCases
+        return sources.first { source in
+            guard let archive = viewModel.orderArchives[source] else { return false }
+            return !dismissedOrderArchives.contains(archive.manifest)
+        }
+    }
+
+    private func orderImportCount(_ source: OrderHistorySource, count: Int, petCount: Int) -> Text {
+        if source == .chewy {
+            return Text("\(petCount) pet profiles and \(count - petCount) purchase items")
+        }
+        return Text("\(count) items")
+    }
+
+    private func orderImportHeading(_ title: String, pending: Bool) -> some View {
         HStack {
             Text(title)
                 .font(.subheadline.weight(.semibold))
@@ -908,7 +926,7 @@ struct GrowProfileView: View {
         }
     }
 
-    private struct AmazonImportCardStyle: ViewModifier {
+    private struct OrderImportCardStyle: ViewModifier {
         func body(content: Content) -> some View {
             content
                 .frame(maxWidth: .infinity, alignment: .leading)

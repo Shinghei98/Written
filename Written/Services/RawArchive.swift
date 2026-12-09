@@ -81,7 +81,7 @@ actor RawArchive {
     }
 
     private var captures: [UUID: Capture] = [:]
-    private var amazonCaptures: [String: AmazonCapture] = [:]
+    private var orderCaptures: [OrderCaptureKey: OrderCapture] = [:]
     private var flushingReplayArchives: Set<String> = []
     private var erasingOwners: Set<String> = []
     private var activeUploads: [UUID: (owner: String, task: Task<Int?, Never>)] = [:]
@@ -285,40 +285,47 @@ actor RawArchive {
         fileprivate let manifest: String
     }
 
-    struct AmazonArchiveStatus: Codable, Equatable, Sendable {
+    struct OrderArchiveStatus: Codable, Equatable, Sendable {
         let manifest: String
         let count: Int
         let coverage: AmazonOrderSnapshot.Coverage
         var saved = false
+        var petCount: Int? = nil
 
-        func isForRun(_ id: UUID) -> Bool {
-            let runKey = ReplayArchiveFormat.runKey(source: .amazonOrders, id: id, startedAt: .now)
+        func isForRun(_ id: UUID, source: OrderHistorySource) -> Bool {
+            let runKey = ReplayArchiveFormat.runKey(source: source.archiveSource, id: id, startedAt: .now)
             return manifest == ReplayArchiveFormat.manifestName(runKey: runKey)
         }
     }
 
-    private struct AmazonCheckpoint: Codable {
+    private struct OrderCheckpoint: Codable {
         let id: UUID
         var count: Int
         var bytes: UInt64
         var coverage: AmazonOrderSnapshot.Coverage?
+        var petCount: Int? = nil
     }
 
-    private struct AmazonCapture {
+    private struct OrderCaptureKey: Hashable {
+        let owner: String
+        let source: OrderHistorySource
+    }
+
+    private struct OrderCapture {
         let id: UUID
         var seen: Set<[String]> = []
     }
 
-    private struct AmazonFiles {
+    private struct OrderFiles {
         let csv: URL
         let checkpoint: URL
         let status: URL
 
-        init?(owner: String) {
+        init?(owner: String, source: OrderHistorySource) {
             guard let directory = RawArchive.directory(for: owner) else { return nil }
-            csv = directory.appendingPathComponent("amazon-pending.csv")
-            checkpoint = directory.appendingPathComponent("amazon-checkpoint.json")
-            status = directory.appendingPathComponent("amazon-latest.json")
+            csv = directory.appendingPathComponent("\(source.rawValue)-pending.csv")
+            checkpoint = directory.appendingPathComponent("\(source.rawValue)-checkpoint.json")
+            status = directory.appendingPathComponent("\(source.rawValue)-latest.json")
         }
 
         func removeCheckpoint() {
@@ -327,41 +334,41 @@ actor RawArchive {
         }
     }
 
-    static let amazonArchiveChanged = Notification.Name("written.amazon.archive.changed")
+    static let orderArchiveChanged = Notification.Name("written.orders.archive.changed")
 
-    private func amazonFiles(owner: String) throws -> AmazonFiles {
+    private func orderFiles(owner: String, source: OrderHistorySource) throws -> OrderFiles {
         try Task.checkCancellation()
         guard AppConfig.rawArchiveEnabled, AppConfig.internalAPIReplayEnabled,
               SupabaseAuth.storedUserID == owner, !erasingOwners.contains(owner),
-              let files = AmazonFiles(owner: owner) else { throw ActivityExportError.unavailable }
+              let files = OrderFiles(owner: owner, source: source) else { throw ActivityExportError.unavailable }
         return files
     }
 
-    func beginAmazonOrders(owner: String) throws -> UUID {
-        let files = try amazonFiles(owner: owner)
-        guard amazonCaptures[owner] == nil else { throw ActivityExportError.unavailable }
-        try recoverAmazonOrders(owner: owner)
+    func beginOrders(owner: String, source: OrderHistorySource) throws -> UUID {
+        let files = try orderFiles(owner: owner, source: source)
+        guard orderCaptures[OrderCaptureKey(owner: owner, source: source)] == nil else { throw ActivityExportError.unavailable }
+        try recoverOrders(owner: owner, source: source)
         let id = UUID()
-        let header = Data(AmazonOrderSnapshot.csvHeader.utf8)
+        let header = Data(AmazonOrderSnapshot.csvHeader(for: source).utf8)
         try header.write(to: files.csv, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-        try writeArchiveMetadata(AmazonCheckpoint(id: id, count: 0, bytes: UInt64(header.count)),
+        try writeArchiveMetadata(OrderCheckpoint(id: id, count: 0, bytes: UInt64(header.count)),
                                 to: files.checkpoint)
-        amazonCaptures[owner] = AmazonCapture(id: id)
+        orderCaptures[OrderCaptureKey(owner: owner, source: source)] = OrderCapture(id: id)
         return id
     }
 
-    func appendAmazonOrders(
-        _ orders: [AmazonOrderSnapshot.Purchase], run: UUID, owner: String
+    func appendOrders(
+        _ orders: [AmazonOrderSnapshot.Purchase], run: UUID, owner: String, source: OrderHistorySource
     ) throws -> [AmazonOrderSnapshot.Purchase] {
-        let files = try amazonFiles(owner: owner)
-        guard var active = amazonCaptures[owner], active.id == run,
-              let checkpoint = try readAmazonCheckpoint(files), checkpoint.id == run else {
+        let files = try orderFiles(owner: owner, source: source)
+        guard var active = orderCaptures[OrderCaptureKey(owner: owner, source: source)], active.id == run,
+              let checkpoint = try readOrderCheckpoint(files), checkpoint.id == run else {
             throw ActivityExportError.unavailable
         }
         let fresh = orders.filter { active.seen.insert($0.id).inserted }
         guard !fresh.isEmpty else { return [] }
 
-        let bytes = Data(fresh.map(\.csvRow).joined().utf8)
+        let bytes = Data(fresh.map { $0.csvRow(for: source) }.joined().utf8)
         let file = try FileHandle(forWritingTo: files.csv)
         defer { try? file.close() }
         try file.truncate(atOffset: checkpoint.bytes)
@@ -371,19 +378,20 @@ actor RawArchive {
 
         var updated = checkpoint
         updated.count += fresh.count
+        if source == .chewy { updated.petCount = (updated.petCount ?? 0) + fresh.filter(\.isPet).count }
         updated.bytes += UInt64(bytes.count)
         try writeArchiveMetadata(updated, to: files.checkpoint)
-        amazonCaptures[owner] = active
+        orderCaptures[OrderCaptureKey(owner: owner, source: source)] = active
         return fresh
     }
 
-    func finishAmazonOrders(
-        run: UUID, owner: String, coverage: AmazonOrderSnapshot.Coverage, expectedCount: Int? = nil
+    func finishOrders(
+        run: UUID, owner: String, source: OrderHistorySource, coverage: AmazonOrderSnapshot.Coverage, expectedCount: Int? = nil
     ) throws {
-        let files = try amazonFiles(owner: owner)
-        guard amazonCaptures[owner]?.id == run else { throw ActivityExportError.unavailable }
-        defer { amazonCaptures.removeValue(forKey: owner) }
-        guard var checkpoint = try readAmazonCheckpoint(files), checkpoint.id == run else {
+        let files = try orderFiles(owner: owner, source: source)
+        guard orderCaptures[OrderCaptureKey(owner: owner, source: source)]?.id == run else { throw ActivityExportError.unavailable }
+        defer { orderCaptures.removeValue(forKey: OrderCaptureKey(owner: owner, source: source)) }
+        guard var checkpoint = try readOrderCheckpoint(files), checkpoint.id == run else {
             throw ActivityExportError.unavailable
         }
         if let expectedCount, checkpoint.count != expectedCount {
@@ -391,32 +399,32 @@ actor RawArchive {
         }
         checkpoint.coverage = coverage
         try writeArchiveMetadata(checkpoint, to: files.checkpoint)
-        try archiveAmazonCheckpoint(checkpoint, files: files, owner: owner)
+        try archiveOrderCheckpoint(checkpoint, files: files, owner: owner, source: source)
     }
 
-    func interruptAmazonOrders(run: UUID, owner: String) throws {
+    func interruptOrders(run: UUID, owner: String, source: OrderHistorySource) throws {
         guard SupabaseAuth.storedUserID == owner, !erasingOwners.contains(owner),
-              let files = AmazonFiles(owner: owner),
-              try readAmazonCheckpoint(files)?.id == run else { return }
-        amazonCaptures.removeValue(forKey: owner)
-        try recoverAmazonOrders(owner: owner)
+              let files = OrderFiles(owner: owner, source: source),
+              try readOrderCheckpoint(files)?.id == run else { return }
+        orderCaptures.removeValue(forKey: OrderCaptureKey(owner: owner, source: source))
+        try recoverOrders(owner: owner, source: source)
     }
 
-    private func recoverAmazonOrders(owner: String) throws {
-        guard amazonCaptures[owner] == nil, let files = AmazonFiles(owner: owner),
-              let checkpoint = try readAmazonCheckpoint(files) else { return }
+    private func recoverOrders(owner: String, source: OrderHistorySource) throws {
+        guard orderCaptures[OrderCaptureKey(owner: owner, source: source)] == nil, let files = OrderFiles(owner: owner, source: source),
+              let checkpoint = try readOrderCheckpoint(files) else { return }
         if checkpoint.coverage == nil, checkpoint.count == 0 {
             files.removeCheckpoint()
         } else {
-            try archiveAmazonCheckpoint(checkpoint, files: files, owner: owner)
+            try archiveOrderCheckpoint(checkpoint, files: files, owner: owner, source: source)
         }
     }
 
-    private func archiveAmazonCheckpoint(_ checkpoint: AmazonCheckpoint, files: AmazonFiles, owner: String) throws {
+    private func archiveOrderCheckpoint(_ checkpoint: OrderCheckpoint, files: OrderFiles, owner: String, source: OrderHistorySource) throws {
         let coverage = checkpoint.coverage ?? .interrupted
-        let runKey = ReplayArchiveFormat.runKey(source: .amazonOrders, id: checkpoint.id, startedAt: .now)
+        let runKey = ReplayArchiveFormat.runKey(source: source.archiveSource, id: checkpoint.id, startedAt: .now)
         let manifest = ReplayArchiveFormat.manifestName(runKey: runKey)
-        if amazonArchiveStatus(for: owner)?.manifest == manifest {
+        if orderArchiveStatus(for: owner, source: source)?.manifest == manifest {
             files.removeCheckpoint()
             return
         }
@@ -429,32 +437,32 @@ actor RawArchive {
             // Drop a write interrupted before committing its checkpoint.
             guard try file.seekToEnd() >= checkpoint.bytes else { throw ActivityExportError.unavailable }
             try file.truncate(atOffset: checkpoint.bytes)
-            _ = try stageActivityCSV(files.csv, source: .amazonOrders, owner: owner,
+            _ = try stageActivityCSV(files.csv, source: source.archiveSource, owner: owner,
                                      coverage: coverage.rawValue, runID: checkpoint.id)
         }
-        try writeArchiveMetadata(AmazonArchiveStatus(manifest: manifest, count: checkpoint.count, coverage: coverage),
+        try writeArchiveMetadata(OrderArchiveStatus(manifest: manifest, count: checkpoint.count, coverage: coverage, petCount: checkpoint.petCount),
                                 to: files.status)
         files.removeCheckpoint()
-        NotificationCenter.default.post(name: Self.amazonArchiveChanged, object: nil)
+        NotificationCenter.default.post(name: Self.orderArchiveChanged, object: nil)
     }
 
-    func amazonArchiveStatus(for owner: String) -> AmazonArchiveStatus? {
+    func orderArchiveStatus(for owner: String, source: OrderHistorySource) -> OrderArchiveStatus? {
         guard SupabaseAuth.storedUserID == owner, !erasingOwners.contains(owner),
-              let files = AmazonFiles(owner: owner), let data = try? Data(contentsOf: files.status) else { return nil }
-        return try? JSONDecoder().decode(AmazonArchiveStatus.self, from: data)
+              let files = OrderFiles(owner: owner, source: source), let data = try? Data(contentsOf: files.status) else { return nil }
+        return try? JSONDecoder().decode(OrderArchiveStatus.self, from: data)
     }
 
-    private func confirmAmazonUpload(_ manifest: String, owner: String) throws {
-        guard var status = amazonArchiveStatus(for: owner), status.manifest == manifest,
-              let files = AmazonFiles(owner: owner) else { return }
+    private func confirmOrderUpload(_ manifest: String, owner: String, source: OrderHistorySource) throws {
+        guard var status = orderArchiveStatus(for: owner, source: source), status.manifest == manifest,
+              let files = OrderFiles(owner: owner, source: source) else { return }
         status.saved = true
         try writeArchiveMetadata(status, to: files.status)
-        NotificationCenter.default.post(name: Self.amazonArchiveChanged, object: nil)
+        NotificationCenter.default.post(name: Self.orderArchiveChanged, object: nil)
     }
 
-    private func readAmazonCheckpoint(_ files: AmazonFiles) throws -> AmazonCheckpoint? {
+    private func readOrderCheckpoint(_ files: OrderFiles) throws -> OrderCheckpoint? {
         guard FileManager.default.fileExists(atPath: files.checkpoint.path) else { return nil }
-        return try JSONDecoder().decode(AmazonCheckpoint.self, from: Data(contentsOf: files.checkpoint))
+        return try JSONDecoder().decode(OrderCheckpoint.self, from: Data(contentsOf: files.checkpoint))
     }
 
     private func writeArchiveMetadata<T: Encodable>(_ metadata: T, to file: URL) throws {
@@ -627,8 +635,9 @@ actor RawArchive {
                 "content_type": "text/csv", "bytes": byteCount, "sha256": Self.activityChecksum(digest.finalize()),
             ],
         ]
-        if source == .amazonOrders {
-            manifest["provenance"] = "written_csv_from_amazon_order_pages"
+        if source == .amazonOrders || source == .chewyOrders {
+            manifest["provenance"] = source == .amazonOrders
+                ? "written_csv_from_amazon_order_pages" : "written_csv_from_chewy_account_pages"
             manifest["history_coverage"] = coverage
         }
         guard stageReplay(manifest, filename: manifestName, source: source, owner: owner) else {
@@ -891,10 +900,12 @@ actor RawArchive {
         pruneUnfinishedActivityExports(owner: owner)
         if AppConfig.internalAPIReplayEnabled, !erasingOwners.contains(owner) {
             recoverNetflixDownloads(owner: owner)
-            do {
-                try recoverAmazonOrders(owner: owner)
-            } catch {
-                count("amazon_checkpoint_recovery_failed")
+            for orderSource in OrderHistorySource.allCases {
+                do {
+                    try recoverOrders(owner: owner, source: orderSource)
+                } catch {
+                    count("\(orderSource.rawValue)_checkpoint_recovery_failed")
+                }
             }
         }
         guard !erasingOwners.contains(owner),
@@ -935,7 +946,9 @@ actor RawArchive {
             }
             do {
                 if name.hasSuffix("__manifest.json.gz") {
-                    if source == .amazonOrders { try confirmAmazonUpload(name, owner: owner) }
+                    if let orderSource = OrderHistorySource.allCases.first(where: { $0.archiveSource == source }) {
+                        try confirmOrderUpload(name, owner: owner, source: orderSource)
+                    }
                     if source == .netflixExport { try confirmNetflixUpload(name, owner: owner) }
                 }
                 try FileManager.default.removeItem(at: file)
@@ -1105,9 +1118,9 @@ actor RawArchive {
                 try? FileManager.default.removeItem(at: url)
             }
         }
-        if source == nil || source == .amazonOrders {
-            amazonCaptures.removeValue(forKey: owner)
-            if let files = AmazonFiles(owner: owner) {
+        for orderSource in OrderHistorySource.allCases where source == nil || source == orderSource.archiveSource {
+            orderCaptures.removeValue(forKey: OrderCaptureKey(owner: owner, source: orderSource))
+            if let files = OrderFiles(owner: owner, source: orderSource) {
                 files.removeCheckpoint()
                 try? FileManager.default.removeItem(at: files.status)
             }

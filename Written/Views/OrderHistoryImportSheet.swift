@@ -3,7 +3,8 @@ import UIKit
 
 /// Presents the sign-in browser as the sheet's content after the source picker closes.
 @MainActor
-struct AmazonOrderImportSheet: View {
+struct OrderHistoryImportSheet: View {
+    let source: OrderHistorySource
     @ObservedObject var viewModel: DistillViewModel
     @Environment(\.dismiss) private var dismiss
     @State private var browserContainer = UIView()
@@ -12,31 +13,31 @@ struct AmazonOrderImportSheet: View {
     var body: some View {
         NavigationStack {
             content
-                .navigationTitle("Amazon")
+                .navigationTitle(source.name)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(viewModel.amazonStatus.isRunning ? "Cancel" : "Done") { dismiss() }
+                        Button(viewModel.status(for: source.rawValue).isRunning ? "Cancel" : "Done") { dismiss() }
                     }
                 }
         }
         .task {
             guard !started else { return }
             started = true
-            viewModel.distillAmazonOrders(in: browserContainer)
+            viewModel.distillAccountOrders(source: source, in: browserContainer)
         }
     }
 
     @ViewBuilder
     private var content: some View {
-        if !started || viewModel.amazonStatus.isRunning {
+        if !started || viewModel.status(for: source.rawValue).isRunning {
             ZStack {
                 ProgressView()
                 BrowserContainer(view: browserContainer)
             }
         } else {
             Form {
-                if case .failed(let message) = viewModel.amazonStatus {
+                if case .failed(let message) = viewModel.status(for: source.rawValue) {
                     Text(message)
                 }
             }

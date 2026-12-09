@@ -229,11 +229,11 @@ struct AppShell: View {
         // the server's copy of the same photographs, and one removed while its
         // download was in flight would come back.
         .task {
-            await viewModel.refreshAmazonArchiveStatus()
+            await viewModel.refreshOrderArchives()
             await RawArchive.shared.flushReplayArchives()
         }
-        .onReceive(NotificationCenter.default.publisher(for: RawArchive.amazonArchiveChanged)) { _ in
-            Task { @MainActor in await viewModel.refreshAmazonArchiveStatus() }
+        .onReceive(NotificationCenter.default.publisher(for: RawArchive.orderArchiveChanged)) { _ in
+            Task { @MainActor in await viewModel.refreshOrderArchives() }
         }
         .onChange(of: reachability.isOnline) { online in
             if online {
@@ -335,8 +335,8 @@ struct AppShell: View {
         .sheet(item: $viewModel.activityExportSource) { source in
             ActivityExportSheet(source: source, owner: AccountScope.current)
         }
-        .sheet(isPresented: $viewModel.showsAmazonImport, onDismiss: viewModel.closeAmazonImport) {
-            AmazonOrderImportSheet(viewModel: viewModel)
+        .sheet(item: $viewModel.orderImportSheet, onDismiss: viewModel.closeOrderImport) { source in
+            OrderHistoryImportSheet(source: source, viewModel: viewModel)
         }
         .alert("Connect Steam", isPresented: $viewModel.showsSteamArchiveConsent) {
             Button("Allow and connect") { viewModel.distillSteam(archive: true) }

@@ -22,17 +22,19 @@ final class DistillViewModel: ObservableObject {
     @Published var appStoreStatus: SourceStatus = .idle
     @Published var safariStatus: SourceStatus = .idle
     @Published var amazonStatus: SourceStatus = .idle
-    @Published var showsAmazonImport = false
-    @Published private(set) var amazonImportProgress: AmazonImportProgress?
-    @Published private(set) var amazonArchive: RawArchive.AmazonArchiveStatus?
+    @Published var orderImportSheet: OrderHistorySource?
+    @Published private(set) var orderImportProgress: OrderImportProgress?
+    @Published private(set) var orderArchives: [OrderHistorySource: RawArchive.OrderArchiveStatus] = [:]
+    @Published private(set) var activeOrderSource: OrderHistorySource?
 
-    struct AmazonImportProgress {
+    struct OrderImportProgress {
         enum Phase {
             case reading, preparing, interrupted(String)
         }
 
         var phase: Phase = .reading
         var count = 0
+        var petCount = 0
         var recentPurchases: [AmazonOrderSnapshot.Purchase] = []
     }
     @Published var petcoStatus: SourceStatus = .idle
@@ -187,9 +189,9 @@ final class DistillViewModel: ObservableObject {
     private let xboxOAuth = OAuthPKCEService(provider: .xbox)
     private let spotifyOAuth = OAuthPKCEService(provider: .spotify)
     private let xOAuth = OAuthPKCEService(provider: .x)
-    private var amazonImportTask: Task<Void, Never>?
-    private var amazonAuthenticated = false
-    private var amazonProgressRun: UUID?
+    private var orderImportTask: Task<Void, Never>?
+    private var orderAuthenticated = false
+    private var orderProgressRun: UUID?
     private var xImportTask: Task<Void, Never>?
     private var twitchImportTask: Task<Void, Never>?
     private var steamImportTask: Task<Void, Never>?
@@ -413,20 +415,20 @@ final class DistillViewModel: ObservableObject {
         case "app_store": distillAppStore()
         case "photos": distillPhotos()
         case "safari": distillSafari()
-        case "amazon":
+        case "amazon", "chewy":
             if AppConfig.internalAPIReplayEnabled {
-                if amazonImportTask == nil, !amazonStatus.isRunning, !isDisconnectingAll {
-                    showsAmazonImport = true
+                if orderImportTask == nil, !status(for: source).isRunning, !isDisconnectingAll {
+                    orderImportSheet = OrderHistorySource(rawValue: source)
                 }
             } else {
-                distillStreaming("amazon")
+                distillStreaming(source)
             }
         case "petco": distillStreaming("petco")
         case "disney_plus": distillStreaming("disney_plus")
         case "hulu": distillStreaming("hulu")
         case "prime_video": distillStreaming("prime_video")
         case "hbo_max": distillStreaming("hbo_max")
-        case "crunchyroll", "chewy", "petsmart": distillStreaming(source)
+        case "crunchyroll", "petsmart": distillStreaming(source)
         default: break
         }
     }
@@ -464,12 +466,12 @@ final class DistillViewModel: ObservableObject {
     /// the session would be retention with extra steps.
     func signOutLocalState() {
         activityExportSource = nil
-        showsAmazonImport = false
+        orderImportSheet = nil
         googleOAuth.disconnect()
         googleCalendarOAuth.disconnect()
         outlookCalendarOAuth.disconnect()
         xboxOAuth.disconnect()
-        resetAmazonImport()
+        resetOrderImport()
         xImportTask?.cancel()
         twitchImportTask?.cancel()
         steamImportTask?.cancel()
@@ -1399,68 +1401,75 @@ final class DistillViewModel: ObservableObject {
         }
     }
 
-    func distillAmazonOrders(in container: UIView) {
-        guard amazonImportTask == nil, !amazonStatus.isRunning, !isDisconnectingAll else { return }
+    func distillAccountOrders(source: OrderHistorySource, in container: UIView) {
+        guard orderImportTask == nil, !status(for: source.rawValue).isRunning, !isDisconnectingAll else { return }
         guard let owner = SupabaseAuth.storedUserID else {
-            amazonStatus = .failed(message: "Sign in to Written to save your Amazon order history.")
+            setStreamingStatus(source.rawValue, .failed(message: "Sign in to Written to save your \(source.name) history."))
             return
         }
-        amazonStatus = .running
-        amazonAuthenticated = false
-        amazonProgressRun = nil
-        StreamingCredentials.delete("amazon")
-        amazonImportTask = Task {
+        setStreamingStatus(source.rawValue, .running)
+        activeOrderSource = source
+        orderAuthenticated = false
+        orderProgressRun = nil
+        orderImportProgress = nil
+        StreamingCredentials.delete(source.rawValue)
+        orderImportTask = Task {
             var background: ContinuedWork?
             var cancelCollection: (() -> Void)?
-            var pagesRead = 0
+            var batchesRead = 0
+            var capturedPets: [DistilledRecord] = []
             var uploadConfirmed = false
-            let signInTime = BackgroundTime.begin("connect-amazon-sign-in")
+            let signInTime = BackgroundTime.begin("connect-\(source.rawValue)-sign-in")
             defer {
                 background?.end(success: uploadConfirmed)
                 cancelCollection = nil
                 signInTime.end()
-                amazonImportTask = nil
+                orderImportTask = nil
             }
             var run: UUID?
             let collection = Task {
-                try await StreamingDistiller.collectAmazonOrders(in: container) { event in
-                    guard self.isAmazonImportActive(owner: owner) else { throw CancellationError() }
+                try await StreamingDistiller.collectAccountOrders(source: source, in: container) { event in
+                    guard self.isOrderImportActive(owner: owner) else { throw CancellationError() }
                     switch event.kind {
                     case .authenticated:
                         guard run == nil else { return }
-                        guard self.showsAmazonImport else { throw CancellationError() }
-                        let capture = try await RawArchive.shared.beginAmazonOrders(owner: owner)
-                        guard !Task.isCancelled, self.isAmazonImportActive(owner: owner), self.showsAmazonImport else {
-                            try? await RawArchive.shared.interruptAmazonOrders(run: capture, owner: owner)
+                        guard self.orderImportSheet == source else { throw CancellationError() }
+                        let capture = try await RawArchive.shared.beginOrders(owner: owner, source: source)
+                        guard !Task.isCancelled, self.isOrderImportActive(owner: owner), self.orderImportSheet == source else {
+                            try? await RawArchive.shared.interruptOrders(run: capture, owner: owner, source: source)
                             throw CancellationError()
                         }
                         run = capture
-                        self.amazonProgressRun = capture
-                        self.amazonAuthenticated = true
-                        self.amazonImportProgress = AmazonImportProgress()
+                        self.orderProgressRun = capture
+                        self.orderAuthenticated = true
+                        self.orderImportProgress = OrderImportProgress()
                         background = ContinuedWork.begin(
-                            "amazon", title: "Importing Amazon orders", subtitle: "Reading Your Orders",
-                            reportsProgress: true, continues: UIApplication.shared.applicationState == .active
+                            source.rawValue, title: "Importing \(source.name)", subtitle: "Reading your account",
+                            reportsProgress: true,
+                            continues: source == .amazon && UIApplication.shared.applicationState == .active
                         ) { cancelCollection?() }
                         signInTime.end()
-                        self.showsAmazonImport = false
+                        self.orderImportSheet = nil
                     case .needsForeground:
                         background?.report(0, subtitle: "Open Written to continue")
                     case .orders:
                         guard let run, let purchases = event.orders else {
-                            throw WebHistoryImporter.ImportError.failed("Written received an incomplete Amazon order batch.")
+                            throw WebHistoryImporter.ImportError.failed("Written received an incomplete \(source.name) batch.")
                         }
-                        let added = try await RawArchive.shared.appendAmazonOrders(purchases, run: run, owner: owner)
-                        guard self.isAmazonImportActive(owner: owner), var progress = self.amazonImportProgress else {
+                        let added = try await RawArchive.shared.appendOrders(purchases, run: run, owner: owner, source: source)
+                        guard self.isOrderImportActive(owner: owner), var progress = self.orderImportProgress else {
                             throw CancellationError()
                         }
-                        pagesRead += 1
-                        let madeProgress = 1 - 1 / (1 + Double(pagesRead) / 6)
-                        background?.report(0.85 * madeProgress, subtitle: "\(progress.count + added.count) items captured")
+                        batchesRead += 1
+                        let madeProgress = 1 - 1 / (1 + Double(batchesRead) / 6)
+                        background?.report(0.85 * madeProgress, subtitle: "\(progress.count + added.count) records captured")
                         if !added.isEmpty {
                             progress.count += added.count
+                            let pets = StreamingDistiller.chewyPetRows(added, collectedAt: Date())
+                            capturedPets += pets
+                            progress.petCount += pets.count
                             progress.recentPurchases = Array((progress.recentPurchases + added).suffix(3))
-                            self.amazonImportProgress = progress
+                            self.orderImportProgress = progress
                         }
                     }
                 }
@@ -1472,96 +1481,114 @@ final class DistillViewModel: ObservableObject {
                 } onCancel: {
                     collection.cancel()
                 }
-                guard let run, isAmazonImportActive(owner: owner) else { throw CancellationError() }
-                amazonImportProgress?.phase = .preparing
+                guard let run, isOrderImportActive(owner: owner) else { throw CancellationError() }
+                orderImportProgress?.phase = .preparing
                 background?.report(0.9, subtitle: "Preparing the CSV")
-                try await RawArchive.shared.finishAmazonOrders(
-                    run: run, owner: owner, coverage: result.snapshot.coverage, expectedCount: result.snapshot.orders.count
+                try await RawArchive.shared.finishOrders(
+                    run: run, owner: owner, source: source, coverage: result.snapshot.coverage,
+                    expectedCount: result.snapshot.orders.count
                 )
-                guard isAmazonImportActive(owner: owner) else { return }
+                guard isOrderImportActive(owner: owner) else { return }
 
                 var orders = result.records
-                var missing: [String] = []
-                if result.snapshot.coverage == .visibleRange {
-                    missing.append("older order history")
-                    let imported = Set(orders.map { "\($0.dataType)|\($0.itemID)" })
+                let missing = orderMissing(result.snapshot.coverage)
+                let capturedKeys = Set(orders.map { "\($0.dataType)|\($0.itemID)" })
+                if !missing.isEmpty {
                     orders += records.filter {
-                        $0.source == "amazon" && !imported.contains("\($0.dataType)|\($0.itemID)")
+                        guard $0.source == source.rawValue, !capturedKeys.contains("\($0.dataType)|\($0.itemID)") else { return false }
+                        return result.snapshot.coverage != .profilesUnverified || $0.dataType == "pet"
                     }
                 }
-                replaceRecords(from: "amazon", with: orders, missing: missing)
-                amazonStatus = .partial(count: result.snapshot.orders.count, missing: missing + ["cloud archive upload"])
+                replaceRecords(from: source.rawValue, with: orders, missing: missing)
+                setStreamingStatus(source.rawValue, .partial(
+                    count: result.snapshot.orders.count, missing: missing + ["cloud archive upload"]
+                ))
                 background?.report(0.95, subtitle: "Saving the CSV")
-                await saveAmazonArchive(run: run, owner: owner)
-                uploadConfirmed = amazonArchive?.isForRun(run) == true && amazonArchive?.saved == true
+                await saveOrderArchive(run: run, source: source, owner: owner)
+                let archive = orderArchives[source]
+                uploadConfirmed = archive?.isForRun(run, source: source) == true && archive?.saved == true
             } catch {
                 guard AccountScope.current == owner, !isDisconnectingAll else { return }
-                if let run, isAmazonImportActive(owner: owner) {
-                    amazonImportProgress?.phase = .interrupted("The order scan stopped before it could finish.")
+                if let run, isOrderImportActive(owner: owner) {
+                    orderImportProgress?.phase = .interrupted("The scan stopped before it could finish.")
                     do {
-                        try await RawArchive.shared.interruptAmazonOrders(run: run, owner: owner)
+                        try await RawArchive.shared.interruptOrders(run: run, owner: owner, source: source)
                     } catch {
-                        amazonImportProgress?.phase = .interrupted("The CSV could not be prepared. Written will retry from this device.")
+                        orderImportProgress?.phase = .interrupted("The CSV could not be prepared. Written will retry from this device.")
                     }
-                    amazonStatus = Self.status(after: error)
-                    await saveAmazonArchive(run: run, owner: owner)
-                } else if error is CancellationError {
-                    amazonStatus = .idle
+                    if source == .chewy, !capturedPets.isEmpty {
+                        let capturedIDs = Set(capturedPets.map(\.itemID))
+                        let existing = records.filter {
+                            $0.source == source.rawValue && ($0.dataType != "pet" || !capturedIDs.contains($0.itemID))
+                        }
+                        replaceRecords(from: source.rawValue, with: existing + capturedPets, missing: ["remaining account history"])
+                    }
+                    setStreamingStatus(source.rawValue, Self.status(after: error))
+                    await saveOrderArchive(run: run, source: source, owner: owner)
                 } else {
-                    amazonStatus = Self.status(after: error)
+                    setStreamingStatus(source.rawValue, error is CancellationError ? .idle : Self.status(after: error))
                 }
             }
         }
     }
 
-    private func isAmazonImportActive(owner: String) -> Bool {
-        AccountScope.current == owner && !isDisconnectingAll && amazonImportTask?.isCancelled == false
+    private func orderMissing(_ coverage: AmazonOrderSnapshot.Coverage) -> [String] {
+        switch coverage {
+        case .advertisedYears, .accountHistory: return []
+        case .visibleRange: return ["older order history"]
+        case .interrupted: return ["remaining account history"]
+        case .profilesUnverified: return ["pet profiles"]
+        }
     }
 
-    private func saveAmazonArchive(run: UUID, owner: String) async {
-        await refreshAmazonArchiveStatus()
+    private func isOrderImportActive(owner: String) -> Bool {
+        AccountScope.current == owner && !isDisconnectingAll && orderImportTask?.isCancelled == false
+    }
+
+    private func saveOrderArchive(run: UUID, source: OrderHistorySource, owner: String) async {
+        await refreshOrderArchives()
         await RawArchive.shared.flushReplayArchives()
-        await refreshAmazonArchiveStatus()
-        guard let status = amazonArchive, status.isForRun(run), !status.saved else { return }
+        await refreshOrderArchives()
+        guard let status = orderArchives[source], status.isForRun(run, source: source), !status.saved else { return }
         try? await Task.sleep(for: .seconds(2))
-        guard isAmazonImportActive(owner: owner), amazonArchive?.saved == false else { return }
+        guard isOrderImportActive(owner: owner), orderArchives[source]?.saved == false else { return }
         await RawArchive.shared.flushReplayArchives()
-        await refreshAmazonArchiveStatus()
+        await refreshOrderArchives()
     }
 
-    func refreshAmazonArchiveStatus() async {
+    func refreshOrderArchives() async {
         guard AppConfig.internalAPIReplayEnabled, let owner = SupabaseAuth.storedUserID, !isDisconnectingAll else { return }
-        let status = await RawArchive.shared.amazonArchiveStatus(for: owner)
-        guard AccountScope.current == owner, !isDisconnectingAll else { return }
-        if amazonArchive != status {
-            amazonArchive = status
-        }
-        if let run = amazonProgressRun, status?.isForRun(run) == true {
-            amazonImportProgress = nil
-            amazonProgressRun = nil
-        }
-        if let status, amazonImportProgress == nil, !amazonStatus.isRunning {
-            var missing: [String] = []
-            if status.coverage == .visibleRange { missing.append("older order history") }
-            if status.coverage == .interrupted { missing.append("remaining order history") }
-            if !status.saved { missing.append("cloud archive upload") }
-            let sourceStatus: SourceStatus = missing.isEmpty
-                ? .done(count: status.count) : .partial(count: status.count, missing: missing)
-            if amazonStatus != sourceStatus { amazonStatus = sourceStatus }
+        for source in OrderHistorySource.allCases {
+            let archive = await RawArchive.shared.orderArchiveStatus(for: owner, source: source)
+            guard AccountScope.current == owner, !isDisconnectingAll else { return }
+            if orderArchives[source] != archive { orderArchives[source] = archive }
+            if let run = orderProgressRun, activeOrderSource == source, archive?.isForRun(run, source: source) == true {
+                orderImportProgress = nil
+                orderProgressRun = nil
+            }
+            if let archive, !status(for: source.rawValue).isRunning {
+                var missing = orderMissing(archive.coverage)
+                if !archive.saved { missing.append("cloud archive upload") }
+                let status: SourceStatus = missing.isEmpty
+                    ? .done(count: archive.count) : .partial(count: archive.count, missing: missing)
+                if self.status(for: source.rawValue) != status { setStreamingStatus(source.rawValue, status) }
+            }
         }
     }
 
-    func closeAmazonImport() {
-        if !amazonAuthenticated { amazonImportTask?.cancel() }
+    func closeOrderImport() {
+        if !orderAuthenticated { orderImportTask?.cancel() }
     }
 
-    private func resetAmazonImport() {
-        amazonImportTask?.cancel()
-        amazonAuthenticated = false
-        amazonProgressRun = nil
-        amazonImportProgress = nil
-        amazonArchive = nil
+    private func resetOrderImport() {
+        orderImportTask?.cancel()
+        orderAuthenticated = false
+        orderProgressRun = nil
+        orderImportProgress = nil
+        activeOrderSource = nil
+        orderArchives = [:]
         amazonStatus = .idle
+        chewyStatus = .idle
     }
 
     private func setStreamingStatus(_ source: String, _ status: SourceStatus) {
@@ -1595,7 +1622,7 @@ final class DistillViewModel: ObservableObject {
             }
         }
         for source in StreamingCredentials.services {
-            if source == "amazon", AppConfig.internalAPIReplayEnabled { continue }
+            if AppConfig.internalAPIReplayEnabled, OrderHistorySource(rawValue: source) != nil { continue }
             guard StreamingCredentials.isDue(source) else { continue }
             Task {
                 if let records = await StreamingDistiller(service: source).refresh() {
@@ -3069,8 +3096,8 @@ final class DistillViewModel: ObservableObject {
         guard !isDisconnectingAll else { return }
         isDisconnectingAll = true
         activityExportSource = nil
-        showsAmazonImport = false
-        resetAmazonImport()
+        orderImportSheet = nil
+        resetOrderImport()
         xImportTask?.cancel()
         twitchImportTask?.cancel()
         steamImportTask?.cancel()

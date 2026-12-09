@@ -490,8 +490,17 @@ scope, then retrieve the files and schemas when Amazon's data query completes.
 See [Amazon Data Portability](https://developer.amazon.com/docs/amazon-data-portability/overview.html)
 and [the onboarding requirements](https://developer.amazon.com/docs/amazon-data-portability/intro-configure.html).
 
+Pets → Chewy in Debug builds opens Chewy in a temporary browser. After
+sign-in, Written reads saved pet profiles before walking the account's order
+history. The CSV has separate pet-profile and purchase rows. It includes the
+profile fields Chewy exposes and the order ID, product ID, title, displayed
+date, and quantity when available. Written saves batches on-device as they
+arrive and confirms the upload after Supabase accepts the manifest. The
+manifest records `written_csv_from_chewy_account_pages` and reports whether
+the order scan was interrupted or pet profiles could not be verified.
+
 Storage keys use `<owner>/<source>__<run-id>__<object>.json.gz`, with a source of
-`netflix_export`, `playstation_export`, `xbox_export`, or `amazon_orders`. Written uploads the
+`netflix_export`, `playstation_export`, `xbox_export`, `amazon_orders`, or `chewy_orders`. Written uploads the
 manifest after Storage acknowledges all parts. To replay a run, download its
 manifest and numbered parts into the same directory and run
 `python3 tools/replay_activity_csv.py <manifest.json.gz> <output.csv>`. The

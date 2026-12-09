@@ -540,32 +540,84 @@ struct StreamingDistiller {
     )
 
     @MainActor
-    static func collectAmazonOrders(
-        in container: UIView,
+    static func collectAccountOrders(
+        source: OrderHistorySource, in container: UIView,
         onProgress: @escaping (AmazonOrderSnapshot.Event) async throws -> Void
     ) async throws -> (records: [DistilledRecord], snapshot: AmazonOrderSnapshot) {
-        var config = amazon
-        config.oneTimeImport = true
-        config.allowsMainFrameURL = isAmazonUS
-        config.contentMode = .desktop
-        config.scriptArguments = ["fullAmazonOrderSnapshot": true]
+        let config: WebHistoryImporter.Config
+        switch source {
+        case .amazon:
+            var amazonConfig = amazon
+            amazonConfig.allowsMainFrameURL = isAmazonUS
+            amazonConfig.scriptArguments = ["fullAmazonOrderSnapshot": true]
+            amazonConfig.usesNativeAmazonReader = true
+            config = amazonConfig
+        case .chewy:
+            config = WebHistoryImporter.Config(
+                title: source.name,
+                startURL: ChewyAccountHistory.startURL,
+                isLoginPage: { url in
+                    ChewyAccountHistory.allows(url) && (url.path.contains("/login") || url.path.hasPrefix("/auth/")
+                        || url.host?.hasPrefix("login.") == true)
+                },
+                isReady: ChewyAccountHistory.isOrderHistory,
+                redirect: { url in
+                    guard ChewyAccountHistory.allows(url), url.host == ChewyAccountHistory.startURL.host,
+                          ["/", "/app/account", "/app/account/", "/app/account/dashboard", "/app/account/overview"].contains(url.path) else { return nil }
+                    return ChewyAccountHistory.startURL
+                },
+                script: ChewyAccountHistory.script,
+                allowsMainFrameURL: ChewyAccountHistory.allows
+            )
+        }
+        var browser = config
+        browser.oneTimeImport = true
+        browser.contentMode = .desktop
         var captured: [AmazonOrderSnapshot.Purchase] = []
         var capturedIDs: Set<[String]> = []
-        config.amazonProgress = { event in
+        browser.orderProgress = { event in
             try await onProgress(event)
             if let orders = event.orders {
                 captured.append(contentsOf: orders.filter { capturedIDs.insert($0.id).inserted })
             }
         }
-        let text = try await WebHistoryImporter.run(config, in: container)
+        let text = try await WebHistoryImporter.run(browser, in: container)
         try Task.checkCancellation()
         let read = try JSONDecoder().decode(AmazonOrderSnapshot.self, from: Data(text.utf8))
         guard read.orders.allSatisfy({ capturedIDs.contains($0.id) }) else {
-            throw WebHistoryImporter.ImportError.failed("Written could not verify every Amazon order batch.")
+            throw WebHistoryImporter.ImportError.failed("Written could not verify every \(source.name) batch.")
         }
         let snapshot = AmazonOrderSnapshot(orders: captured, coverage: read.coverage, pages: read.pages)
-        let records = amazonRows(snapshot.orders, pages: snapshot.pages, collectedAt: Date())
+        let now = Date()
+        let records: [DistilledRecord]
+        switch source {
+        case .amazon:
+            records = amazonRows(snapshot.orders, pages: snapshot.pages, collectedAt: now)
+        case .chewy:
+            let products = snapshot.orders.filter { !$0.isPet }.map {
+                ["name": $0.title, "order": $0.order, "date": $0.date,
+                 "url": $0.productID.map { "https://www.chewy.com/dp/\($0)" } ?? ""]
+            }
+            records = try retailRows(source: source.rawValue, displayName: source.name,
+                                     ["products": products, "pages": snapshot.pages ?? [:]], collectedAt: now)
+                + chewyPetRows(snapshot.orders, collectedAt: now)
+        }
         return (records, snapshot)
+    }
+
+    static func chewyPetRows(_ entries: [AmazonOrderSnapshot.Purchase], collectedAt: Date) -> [DistilledRecord] {
+        entries.compactMap { entry in
+            guard let pet = entry.petProfile else { return nil }
+            let species = pet.species ?? ""
+            let fields = ["birthday": pet.birthday, "age": pet.age, "sex": pet.sex, "weight": pet.weight,
+                          "weightUnit": pet.weightUnit].compactMapValues { $0 }
+            return DistilledRecord(
+                source: "chewy", dataType: "pet", itemID: pet.id ?? "\(entry.title)|\(species)",
+                name: entry.title, creator: species,
+                detail: [species, pet.breed ?? ""].filter { !$0.isEmpty }.joined(separator: " · "),
+                extra: ExtraFields.make(fields), collectedAt: collectedAt
+            )
+        }
     }
 
     static func amazonRows(_ body: [String: Any], collectedAt: Date) throws -> [DistilledRecord] {

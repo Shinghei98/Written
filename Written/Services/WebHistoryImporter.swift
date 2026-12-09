@@ -65,7 +65,8 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
         var allowsMainFrameURL: ((URL) -> Bool)?
         var contentMode: WKWebpagePreferences.ContentMode = .recommended
         var scriptArguments: [String: Bool] = [:]
-        var amazonProgress: ((AmazonOrderSnapshot.Event) async throws -> Void)?
+        var usesNativeAmazonReader = false
+        var orderProgress: ((AmazonOrderSnapshot.Event) async throws -> Void)?
     }
 
     /// What the read returned, and the login the person typed on the page, if
@@ -218,7 +219,7 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
                 source: Self.captureScript, injectionTime: .atDocumentEnd,
                 forMainFrameOnly: true, in: Self.captureWorld))
         }
-        if config.amazonProgress != nil {
+        if config.orderProgress != nil {
             configuration.userContentController.addScriptMessageHandler(
                 OrderProgressProxy(self), contentWorld: Self.orderProgressWorld, name: Self.orderProgressHandler
             )
@@ -353,9 +354,9 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
         trace("FAIL \((error as NSError).domain) \((error as NSError).code) \(error.localizedDescription)", webView)
 #endif
         let failure = error as NSError
-        if config.amazonProgress != nil, webView === self.webView, !running,
+        if config.orderProgress != nil, webView === self.webView, !running,
            failure.domain == NSURLErrorDomain, failure.code != NSURLErrorCancelled {
-            finish(.failure(ImportError.failed("The Amazon page could not load. Check your connection and try again.")))
+            finish(.failure(ImportError.failed("The \(config.title) page could not load. Check your connection and try again.")))
         }
     }
 
@@ -364,9 +365,9 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
         trace("FAIL-provisional \((error as NSError).domain) \((error as NSError).code) \(error.localizedDescription)", webView)
 #endif
         let failure = error as NSError
-        if config.amazonProgress != nil, webView === self.webView, !running,
+        if config.orderProgress != nil, webView === self.webView, !running,
            failure.domain == NSURLErrorDomain, failure.code != NSURLErrorCancelled {
-            finish(.failure(ImportError.failed("The Amazon page could not load. Check your connection and try again.")))
+            finish(.failure(ImportError.failed("The \(config.title) page could not load. Check your connection and try again.")))
         }
     }
 
@@ -460,14 +461,14 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
             guard !finished else { return }
             if config.oneTimeImport, webView.url.map(config.isReady) != true {
                 if readingHidden {
-                    finish(.failure(ImportError.failed("Amazon ended the order session before the scan finished.")))
+                    finish(.failure(ImportError.failed("\(config.title) ended the order session before the scan finished.")))
                     return
                 }
                 running = false
                 return
             }
             do {
-                if #available(iOS 26, *), config.amazonProgress != nil, !triedNativeOrders {
+                if #available(iOS 26, *), config.usesNativeAmazonReader, !triedNativeOrders {
                     triedNativeOrders = true
                     if let text = try await readAmazonNatively(in: webView) {
                         finish(.success(text))
@@ -477,7 +478,7 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
                 try Task.checkCancellation()
                 let result = try await webView.callAsyncJavaScript(
                     config.script, arguments: config.scriptArguments, in: nil,
-                    contentWorld: config.amazonProgress == nil ? .page : Self.orderProgressWorld
+                    contentWorld: config.orderProgress == nil ? .page : Self.orderProgressWorld
                 )
                 guard let text = result as? String, !text.isEmpty else {
                     throw ImportError.failed("Nothing came back from that page. Please try again.")
@@ -504,7 +505,7 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
                 // in a settled page is not, and is reported as it is.
                 let reloaded = lastDetail.contains("no longer reachable") || ns.domain == WKError.errorDomain && ns.code == WKError.webContentProcessTerminated.rawValue
                 guard reloaded else { break }
-                if config.amazonProgress != nil, ns.domain == WKError.errorDomain,
+                if config.orderProgress != nil, ns.domain == WKError.errorDomain,
                    ns.code == WKError.webContentProcessTerminated.rawValue {
                     webView.reload()
                 }
@@ -620,7 +621,7 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
         guard !finished, running, let webView, message.webView === webView, message.frameInfo.isMainFrame,
               let url = message.frameInfo.request.url ?? webView.url, config.isReady(url),
               JSONSerialization.isValidJSONObject(message.body) else {
-            throw ImportError.failed("The Amazon order page stopped responding.")
+            throw ImportError.failed("The \(config.title) order page stopped responding.")
         }
         let data = try JSONSerialization.data(withJSONObject: message.body)
         let event = try JSONDecoder().decode(AmazonOrderSnapshot.Event.self, from: data)
@@ -628,14 +629,14 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
     }
 
     private func deliverOrderProgress(_ event: AmazonOrderSnapshot.Event, in webView: WKWebView) async throws {
-        guard !finished, let progress = config.amazonProgress else { throw CancellationError() }
+        guard !finished, let progress = config.orderProgress else { throw CancellationError() }
         if event.kind == .authenticated, !readingHidden {
             guard let window = browserWindow(for: webView) else {
-                throw ImportError.failed("Written could not keep the Amazon order page open.")
+                throw ImportError.failed("Written could not keep the \(config.title) order page open.")
             }
             moveOffscreen(webView, to: window, size: webView.bounds.size)
         }
-        guard readingHidden else { throw ImportError.failed("Amazon sign-in did not finish.") }
+        guard readingHidden else { throw ImportError.failed("\(config.title) sign-in did not finish.") }
         try await progress(event)
     }
 
@@ -718,7 +719,7 @@ private final class OrderProgressProxy: NSObject, WKScriptMessageHandlerWithRepl
                 replyHandler(true, nil)
             } catch {
                 let detail = (error as? WebHistoryImporter.ImportError)?.errorDescription
-                    ?? "Written could not save this batch of Amazon orders on the device."
+                    ?? "Written could not save this batch on the device."
                 replyHandler(nil, detail)
             }
         }
