@@ -329,6 +329,9 @@ struct AppShell: View {
         .sheet(item: $viewModel.activityExportSource) { source in
             ActivityExportSheet(source: source, owner: AccountScope.current)
         }
+        .sheet(isPresented: $viewModel.showsAmazonImport, onDismiss: viewModel.closeAmazonImport) {
+            AmazonOrderImportSheet(viewModel: viewModel)
+        }
         .alert("Connect Steam", isPresented: $viewModel.showsSteamArchiveConsent) {
             Button("Allow and connect") { viewModel.distillSteam(archive: true) }
             Button("Cancel", role: .cancel) {}

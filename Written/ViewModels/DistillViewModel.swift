@@ -22,6 +22,7 @@ final class DistillViewModel: ObservableObject {
     @Published var appStoreStatus: SourceStatus = .idle
     @Published var safariStatus: SourceStatus = .idle
     @Published var amazonStatus: SourceStatus = .idle
+    @Published var showsAmazonImport = false
     @Published var petcoStatus: SourceStatus = .idle
     @Published var disneyPlusStatus: SourceStatus = .idle
     @Published var huluStatus: SourceStatus = .idle
@@ -400,7 +401,7 @@ final class DistillViewModel: ObservableObject {
         case "safari": distillSafari()
         case "amazon":
             if AppConfig.internalAPIReplayEnabled {
-                distillAmazonOrders()
+                if !amazonStatus.isRunning && !isDisconnectingAll { showsAmazonImport = true }
             } else {
                 distillStreaming("amazon")
             }
@@ -447,6 +448,7 @@ final class DistillViewModel: ObservableObject {
     /// the session would be retention with extra steps.
     func signOutLocalState() {
         activityExportSource = nil
+        showsAmazonImport = false
         googleOAuth.disconnect()
         googleCalendarOAuth.disconnect()
         outlookCalendarOAuth.disconnect()
@@ -1381,7 +1383,7 @@ final class DistillViewModel: ObservableObject {
         }
     }
 
-    private func distillAmazonOrders() {
+    func distillAmazonOrders(in container: UIView) {
         guard amazonImportTask == nil, !amazonStatus.isRunning, !isDisconnectingAll else { return }
         guard let owner = SupabaseAuth.storedUserID else {
             amazonStatus = .failed(message: "Sign in to Written to save your Amazon order history.")
@@ -1392,7 +1394,7 @@ final class DistillViewModel: ObservableObject {
         amazonImportTask = Task {
             defer { amazonImportTask = nil }
             do {
-                let (orders, receipt) = try await StreamingDistiller.collectAmazonOrders(owner: owner)
+                let (orders, receipt) = try await StreamingDistiller.collectAmazonOrders(owner: owner, in: container)
                 await RawArchive.shared.flushReplayArchives()
                 try Task.checkCancellation()
                 let queued = try await RawArchive.shared.activityExportIsQueued(receipt)
@@ -1409,6 +1411,11 @@ final class DistillViewModel: ObservableObject {
                 }
             }
         }
+        keepGoingOffScreen("amazon")
+    }
+
+    func closeAmazonImport() {
+        amazonImportTask?.cancel()
     }
 
     private func setStreamingStatus(_ source: String, _ status: SourceStatus) {
@@ -2916,6 +2923,7 @@ final class DistillViewModel: ObservableObject {
         guard !isDisconnectingAll else { return }
         isDisconnectingAll = true
         activityExportSource = nil
+        showsAmazonImport = false
         amazonImportTask?.cancel()
         xImportTask?.cancel()
         twitchImportTask?.cancel()

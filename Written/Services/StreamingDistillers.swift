@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 /// Netflix and Crunchyroll: the Media branch's streaming sources (owner,
 /// 2026-11-28). Both connect by `WebHistoryImporter` with the login kept by
@@ -442,12 +443,14 @@ struct StreamingDistiller {
     )
 
     @MainActor
-    static func collectAmazonOrders(owner: String) async throws -> ([DistilledRecord], RawArchive.ActivityReceipt) {
+    static func collectAmazonOrders(
+        owner: String, in container: UIView
+    ) async throws -> ([DistilledRecord], RawArchive.ActivityReceipt) {
         var config = amazon
         config.oneTimeImport = true
         config.allowsMainFrameURL = isAmazonUS
         config.scriptArguments = ["fullAmazonOrderSnapshot": true]
-        let text = try await WebHistoryImporter.run(config)
+        let text = try await WebHistoryImporter.run(config, in: container)
         try Task.checkCancellation()
         let snapshot = try JSONDecoder().decode(AmazonOrderSnapshot.self, from: Data(text.utf8))
         let records = try StreamingDistiller(service: "amazon").parse(text, collectedAt: Date())

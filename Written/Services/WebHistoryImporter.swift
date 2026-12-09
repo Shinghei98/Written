@@ -91,6 +91,7 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
     private var webView: WKWebView?
     private var running = false
     private var finished = false
+    private var embedded = false
     private var fills = 0
     /// True once the sheet has closed and the read carries on out of sight.
     private var readingHidden = false
@@ -107,18 +108,18 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
     }
 
     /// Runs the flow and returns what the read script returned.
-    static func run(_ config: Config) async throws -> String {
-        try await runCapturing(config).text
+    static func run(_ config: Config, in container: UIView? = nil) async throws -> String {
+        try await runCapturing(config, in: container).text
     }
 
     /// Runs the flow, also returning the login the person typed on the page.
-    static func runCapturing(_ config: Config) async throws -> Outcome {
+    static func runCapturing(_ config: Config, in container: UIView? = nil) async throws -> Outcome {
         let importer = WebHistoryImporter(config: config)
         let text: String = try await withTaskCancellationHandler {
             try Task.checkCancellation()
             return try await withCheckedThrowingContinuation { continuation in
                 importer.continuation = continuation
-                importer.start()
+                importer.start(in: container)
             }
         } onCancel: {
             Task { @MainActor in importer.finish(.failure(CancellationError())) }
@@ -192,7 +193,8 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
     })();
     """
 
-    private func start() {
+    private func start(in container: UIView?) {
+        embedded = container != nil
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
@@ -232,7 +234,11 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
         }
         self.webView = webView
 
-        if config.presentsUI {
+        if let container {
+            webView.frame = container.bounds
+            webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            container.addSubview(webView)
+        } else if config.presentsUI {
             let controller = UIViewController()
             controller.view = webView
             controller.title = config.title
@@ -523,7 +529,7 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
         popups.forEach { $0.removeFromSuperview() }
         popups.removeAll()
         webView?.configuration.userContentController.removeAllScriptMessageHandlers()
-        if !config.presentsUI || readingHidden { webView?.removeFromSuperview() }
+        if embedded || !config.presentsUI || readingHidden { webView?.removeFromSuperview() }
         let resume: () -> Void = { continuation?.resume(with: result) }
         if let host, host.presentingViewController != nil {
             host.dismiss(animated: true, completion: resume)
