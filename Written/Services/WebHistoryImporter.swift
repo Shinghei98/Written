@@ -60,6 +60,10 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
         /// Record the JSON the service's own web app fetches (`responseCaptureScript`),
         /// for services whose history lives in that data rather than on a page.
         var capturesResponses = false
+        /// Temporary, visible sign-in and read without login capture or tracing.
+        var oneTimeImport = false
+        var allowsMainFrameURL: ((URL) -> Bool)?
+        var scriptArguments: [String: Bool] = [:]
     }
 
     /// What the read returned, and the login the person typed on the page, if
@@ -110,9 +114,14 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
     /// Runs the flow, also returning the login the person typed on the page.
     static func runCapturing(_ config: Config) async throws -> Outcome {
         let importer = WebHistoryImporter(config: config)
-        let text: String = try await withCheckedThrowingContinuation { continuation in
-            importer.continuation = continuation
-            importer.start()
+        let text: String = try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            return try await withCheckedThrowingContinuation { continuation in
+                importer.continuation = continuation
+                importer.start()
+            }
+        } onCancel: {
+            Task { @MainActor in importer.finish(.failure(CancellationError())) }
         }
         let typed = importer.typedEmail.isEmpty || importer.typedPassword.isEmpty
             ? nil : StreamingCredentials.Login(email: importer.typedEmail, password: importer.typedPassword)
@@ -194,7 +203,7 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
                 source: Self.responseCaptureScript, injectionTime: .atDocumentStart,
                 forMainFrameOnly: false, in: .page))
         }
-        if config.presentsUI {
+        if config.presentsUI && !config.oneTimeImport {
             let controller = configuration.userContentController
             controller.add(LoginMessageProxy(self), contentWorld: Self.captureWorld, name: "writtenLogin")
             controller.addUserScript(WKUserScript(
@@ -205,14 +214,16 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
         webView.navigationDelegate = self
         webView.uiDelegate = self
 #if DEBUG
-        if #available(iOS 16.4, *) { webView.isInspectable = true }
-        configuration.userContentController.addUserScript(WKUserScript(source: """
-          (function(){ const send = (k, a) => { try { window.webkit.messageHandlers.writtenTrace.postMessage(k + ' ' + Array.from(a).map(String).join(' ').slice(0, 300)); } catch (e) {} };
-            const e = console.error; console.error = function(){ send('console.error', arguments); return e.apply(console, arguments); };
-            window.addEventListener('error', ev => send('onerror', [ev.message, ev.filename, ev.lineno]));
-            window.addEventListener('unhandledrejection', ev => send('rejection', [String(ev.reason)])); })();
-          """, injectionTime: .atDocumentStart, forMainFrameOnly: false))
-        configuration.userContentController.add(TraceProxy(), name: "writtenTrace")
+        if !config.oneTimeImport {
+            if #available(iOS 16.4, *) { webView.isInspectable = true }
+            configuration.userContentController.addUserScript(WKUserScript(source: """
+              (function(){ const send = (k, a) => { try { window.webkit.messageHandlers.writtenTrace.postMessage(k + ' ' + Array.from(a).map(String).join(' ').slice(0, 300)); } catch (e) {} };
+                const e = console.error; console.error = function(){ send('console.error', arguments); return e.apply(console, arguments); };
+                window.addEventListener('error', ev => send('onerror', [ev.message, ev.filename, ev.lineno]));
+                window.addEventListener('unhandledrejection', ev => send('rejection', [String(ev.reason)])); })();
+              """, injectionTime: .atDocumentStart, forMainFrameOnly: false))
+            configuration.userContentController.add(TraceProxy(), name: "writtenTrace")
+        }
 #endif
         webView.allowsBackForwardNavigationGestures = true
         if let userAgent = config.userAgent { webView.customUserAgent = userAgent }
@@ -261,6 +272,10 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
     /// log): every load, redirect, failure, pop-up and address change, main
     /// page and pop-ups alike, plus the page's own console errors — so a stuck
     /// sign-in is read off the log rather than guessed at.
+    private func trace(_ event: @autoclosure () -> String, _ webView: WKWebView?) {
+        if !config.oneTimeImport { Self.trace(event(), webView) }
+    }
+
     static func trace(_ what: String, _ webView: WKWebView?) {
         let who = webView.map { $0.superview is WKWebView ? "popup" : "main" } ?? "-"
         let line = "\(who) \(what) \(webView?.url?.absoluteString.prefix(220).description ?? "")"
@@ -284,38 +299,53 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
 #if DEBUG
-        Self.trace("navigate[\(navigationAction.navigationType.rawValue) main=\(navigationAction.targetFrame?.isMainFrame ?? false)] -> \(navigationAction.request.url?.absoluteString.prefix(220) ?? "")", webView)
+        trace("navigate[\(navigationAction.navigationType.rawValue) main=\(navigationAction.targetFrame?.isMainFrame ?? false)] -> \(navigationAction.request.url?.absoluteString.prefix(220) ?? "")", webView)
 #endif
+        if let allows = config.allowsMainFrameURL, navigationAction.targetFrame?.isMainFrame != false,
+           navigationAction.request.url.map(allows) != true {
+            decisionHandler(.cancel)
+            return
+        }
+        decisionHandler(.allow)
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
+                 decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        if let allows = config.allowsMainFrameURL, navigationResponse.isForMainFrame,
+           navigationResponse.response.url.map(allows) != true {
+            decisionHandler(.cancel)
+            return
+        }
         decisionHandler(.allow)
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
 #if DEBUG
-        Self.trace("start", webView)
+        trace("start", webView)
 #endif
     }
 
     func webView(_ webView: WKWebView, didReceiveServerRedirectForProvisionalNavigation navigation: WKNavigation!) {
 #if DEBUG
-        Self.trace("redirect", webView)
+        trace("redirect", webView)
 #endif
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
 #if DEBUG
-        Self.trace("FAIL \((error as NSError).domain) \((error as NSError).code) \(error.localizedDescription)", webView)
+        trace("FAIL \((error as NSError).domain) \((error as NSError).code) \(error.localizedDescription)", webView)
 #endif
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
 #if DEBUG
-        Self.trace("FAIL-provisional \((error as NSError).domain) \((error as NSError).code) \(error.localizedDescription)", webView)
+        trace("FAIL-provisional \((error as NSError).domain) \((error as NSError).code) \(error.localizedDescription)", webView)
 #endif
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
 #if DEBUG
-        Self.trace("finish", webView)
+        trace("finish", webView)
 #endif
         // Pop-ups share this delegate for the trace; only the main page drives the flow.
         if webView.superview is WKWebView { return }
@@ -361,7 +391,7 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
     /// ready page and has stayed put a moment, the read starts.
     private func urlChanged(_ webView: WKWebView) {
 #if DEBUG
-        Self.trace("address changed", webView)
+        trace("address changed", webView)
 #endif
         guard !finished, !running, let url = webView.url, config.isReady(url) else { return }
         Task { [weak self] in
@@ -398,9 +428,13 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
         for attempt in 1...3 {
             await settle(webView)
             guard !finished else { return }
+            if config.oneTimeImport, webView.url.map(config.isReady) != true {
+                running = false
+                return
+            }
             do {
                 let result = try await webView.callAsyncJavaScript(
-                    config.script, arguments: [:], in: nil, contentWorld: .page)
+                    config.script, arguments: config.scriptArguments, in: nil, contentWorld: .page)
                 guard let text = result as? String, !text.isEmpty else {
                     throw ImportError.failed("Nothing came back from that page. Please try again.")
                 }
@@ -417,7 +451,7 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
                     .map { "\($0) at line \(ns.userInfo["WKJavaScriptExceptionLineNumber"] ?? "?")" }
                     ?? error.localizedDescription
 #if DEBUG
-                Self.trace("read attempt \(attempt) failed: \(lastDetail)", webView)
+                trace("read attempt \(attempt) failed: \(lastDetail)", webView)
 #endif
                 // A page torn down mid-script is worth another go; a script error
                 // in a settled page is not, and is reported as it is.
@@ -451,14 +485,15 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
         let window = webView.window?.windowScene?.windows.first(where: { $0.isKeyWindow })
             ?? UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first
             ?? UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.windows.first }).first
-        guard config.presentsUI, let host, host.presentingViewController != nil, let window else {
+        guard !config.oneTimeImport, config.presentsUI,
+              let host, host.presentingViewController != nil, let window else {
 #if DEBUG
-            Self.trace("hand-off skipped (presentsUI=\(config.presentsUI) host=\(host != nil) presented=\(host?.presentingViewController != nil) window=\(window != nil))", webView)
+            trace("hand-off skipped (presentsUI=\(config.presentsUI) host=\(host != nil) presented=\(host?.presentingViewController != nil) window=\(window != nil))", webView)
 #endif
             return
         }
 #if DEBUG
-        Self.trace("hand-off: sheet closing, read continues off screen", webView)
+        trace("hand-off: sheet closing, read continues off screen", webView)
 #endif
         let size = webView.bounds.size
         (host as? UINavigationController)?.viewControllers.first?.view = UIView()
@@ -482,6 +517,7 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
         let continuation = self.continuation
         self.continuation = nil
         webView?.navigationDelegate = nil
+        webView?.stopLoading()
         urlObservation?.invalidate()
         urlObservation = nil
         popups.forEach { $0.removeFromSuperview() }
@@ -542,12 +578,14 @@ extension WebHistoryImporter: WKUIDelegate {
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         guard navigationAction.targetFrame == nil else { return nil }
+        if let allows = config.allowsMainFrameURL,
+           navigationAction.request.url.map(allows) != true { return nil }
         let popup = WKWebView(frame: webView.bounds, configuration: configuration)
         popup.uiDelegate = self
         popup.navigationDelegate = self
 #if DEBUG
-        if #available(iOS 16.4, *) { popup.isInspectable = true }
-        Self.trace("popup opened -> \(navigationAction.request.url?.absoluteString.prefix(220) ?? "")", webView)
+        if !config.oneTimeImport, #available(iOS 16.4, *) { popup.isInspectable = true }
+        trace("popup opened -> \(navigationAction.request.url?.absoluteString.prefix(220) ?? "")", webView)
 #endif
         popup.customUserAgent = webView.customUserAgent
         popup.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -575,7 +613,7 @@ extension WebHistoryImporter: WKUIDelegate {
     /// Google's pop-up closing itself once its answer is posted.
     func webViewDidClose(_ webView: WKWebView) {
 #if DEBUG
-        Self.trace("window.close()", webView)
+        trace("window.close()", webView)
 #endif
         guard let index = popups.firstIndex(of: webView) else { return }
         popups.remove(at: index)

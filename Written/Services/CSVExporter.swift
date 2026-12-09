@@ -41,7 +41,7 @@ enum CSVExporter {
 
     /// RFC 4180 escaping: wrap in quotes when the field contains
     /// a comma, quote, or newline; double any embedded quotes.
-    private static func escape(_ field: String) -> String {
+    static func escape(_ field: String) -> String {
         if field.contains(",") || field.contains("\"") || field.contains("\n") || field.contains("\r") {
             return "\"\(field.replacingOccurrences(of: "\"", with: "\"\""))\""
         }

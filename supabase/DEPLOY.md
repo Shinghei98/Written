@@ -462,8 +462,16 @@ of the requested workbook as CSV and select it in Written. For Xbox, import
 a gameplay-only CSV when the user has one. Microsoft does not document a
 complete self-service Xbox play-history export.
 
+Lifestyle → Amazon in Debug builds opens Amazon.com in a temporary browser.
+After sign-in, Written reads the year filters and pagination in Your Orders
+and generates a CSV of order ID, ASIN, product title, and displayed order date
+when available. The CSV is generated from the order listings. It excludes
+payment, shipping, and pharmacy details. The manifest records the provenance
+as `written_csv_from_amazon_order_pages`. The original Amazon privacy export
+is a separate email-confirmed request.
+
 Storage keys use `<owner>/<source>__<run-id>__<object>.json.gz`, with a source of
-`netflix_export`, `playstation_export`, or `xbox_export`. Written uploads the
+`netflix_export`, `playstation_export`, `xbox_export`, or `amazon_orders`. Written uploads the
 manifest after Storage acknowledges all parts. To replay a run, download its
 manifest and numbered parts into the same directory and run
 `python3 tools/replay_activity_csv.py <manifest.json.gz> <output.csv>`. The

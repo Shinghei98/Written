@@ -179,19 +179,14 @@ struct StreamingDistiller {
 
     // MARK: Amazon (owner, 2026-11-28)
     //
-    // **Amazon offers no OAuth for orders** — Login with Amazon shares only a
-    // profile and postal code, and Order History Reports were retired — so it
-    // connects like the pet stores: Amazon's own sign-in page, the login kept
-    // on the phone, and the order history read from Amazon's own pages by the
-    // signed-in session, year by year. Only what was bought and when — **never
-    // payment details, addresses, gift recipients, or pharmacy and
-    // prescription items**, filtered in the script and again in `amazonRows`.
-    // Amazon asks for codes and puzzles readily: the visible sign-in lets a
-    // person finish them; the weekly refresh often will not, and gives up
-    // quietly. amazon.com only for now.
+    // Amazon.com's consumer order export is asynchronous. The one-time reader
+    // uses the signed-in account's Your Orders pages for the purchase CSV.
+    private static func isAmazonUS(_ url: URL) -> Bool {
+        guard url.scheme == "https", url.user == nil, url.password == nil,
+              url.port == nil || url.port == 443, let host = url.host?.lowercased() else { return false }
+        return host == "amazon.com" || host.hasSuffix(".amazon.com")
+    }
 
-    // Mobile sign-in, as Shelf's (owner, 2026-11-28): the phone pages, not a
-    // desktop identity.
     private static let amazon = WebHistoryImporter.Config(
         title: "Amazon",
         startURL: URL(string: "https://www.amazon.com/your-orders/orders")!,
@@ -200,11 +195,11 @@ struct StreamingDistiller {
         // Missing `/ax/` sent the email step back to the order page, which sent
         // it back to sign-in — the email screen again, round and round.
         isLoginPage: { url in
-            url.host?.contains("amazon.com") == true
+            isAmazonUS(url)
                 && (url.path.hasPrefix("/ap/") || url.path.hasPrefix("/ax/") || url.path.contains("signin"))
         },
         isReady: { url in
-            url.host?.contains("amazon.com") == true
+            isAmazonUS(url)
                 && (url.path.hasPrefix("/your-orders") || url.path.hasPrefix("/gp/css/order-history")
                     || url.path.hasPrefix("/gp/your-account/order-history"))
         },
@@ -212,11 +207,12 @@ struct StreamingDistiller {
         // Amazon step this list does not know must be left alone, not sent
         // away mid-sign-in.
         redirect: { url in
-            guard url.host?.contains("amazon.com") == true,
+            guard isAmazonUS(url),
                   url.path == "/" || url.path.hasPrefix("/gp/homepage") || url.path.hasPrefix("/ref=") else { return nil }
             return URL(string: "https://www.amazon.com/your-orders/orders")
         },
         script: """
+        const archive = typeof fullAmazonOrderSnapshot !== "undefined" && fullAmazonOrderSnapshot;
         const sleep = (ms) => new Promise(r => setTimeout(r, ms));
         await sleep(1200);
         const PHARMACY = /pharmacy|prescription|\\brx\\b|amazon pharmacy/i;
@@ -240,7 +236,7 @@ struct StreamingDistiller {
         }
         function read(doc, year) {
           let added = 0, links = 0, orders = 0;
-          if (!doc || !doc.body) return { added, links, orders, title: 'no document' };
+          if (!doc || !doc.body) return { added, links, orders, orderIDs: [], title: 'no document' };
           for (const a of doc.querySelectorAll('a[href]')) {
             try {
               const path = new URL(a.getAttribute('href'), location.origin).pathname.split('/').slice(0, 3).join('/');
@@ -251,24 +247,40 @@ struct StreamingDistiller {
           for (const a of doc.querySelectorAll('a[href]')) {
             const id = orderId(a);
             if (!id) continue;
+            const container = a.closest('.order-card, .order-card-container, .js-order-card');
+            if (archive && container) {
+              cards.set(container, { id, card: container });
+              continue;
+            }
             let card = a;
-            while (card.parentElement && card.parentElement !== doc.body) {
+            while (card.parentElement && card.parentElement !== doc.body &&
+                   (!archive || !card.parentElement.matches('#ordersContainer, #yourOrdersContent'))) {
               const others = [...card.parentElement.querySelectorAll('a[href]')].some(x => { const o = orderId(x); return o && o !== id; });
               if (others) break;
               card = card.parentElement;
             }
-            cards.set(id, card);
+            cards.set(archive ? card : id, { id, card });
           }
-          for (const [id, card] of cards) {
+          for (const { id, card } of cards.values()) {
             orders++;
             const text = (card.textContent || '').replace(/\\s+/g, ' ');
-            let date = (text.match(DATE) || [])[1] || '';
-            if (!date) { const n = text.match(NOYEAR); if (n && year) date = n[1] + ', ' + year; }
+            let date = '';
+            if (archive) {
+              const label = /(?:order placed|ordered on)[\\s:–-]*/i.exec(text);
+              const dateElement = card.querySelector('[data-testid="order-date"], [data-test-id="order-date"], .order-date');
+              const inlineDate = label ? text.slice(label.index + label[0].length).match(new RegExp('^' + DATE.source)) : null;
+              date = (inlineDate || (dateElement?.textContent || '').match(DATE) || [])[1] || '';
+            } else {
+              date = (text.match(DATE) || [])[1] || '';
+              if (!date) { const n = text.match(NOYEAR); if (n && year) date = n[1] + ', ' + year; }
+            }
             const names = new Map();
             for (const el of card.querySelectorAll('a[href], img[alt]')) {
               let title = '', asin = '';
-              if (el.tagName === 'IMG') title = (el.getAttribute('alt') || '').trim();
-              else {
+              if (el.tagName === 'IMG') {
+                if (archive && !el.closest('a[href*="/dp/"], a[href*="/gp/product/"], a[href*="/gp/aw/d/"], [data-asin], .item-view-img, [data-testid="product-image"]')) continue;
+                title = (el.getAttribute('alt') || '').trim();
+              } else {
                 const m = (el.getAttribute('href') || '').match(ITEM);
                 if (!m) continue;
                 links++;
@@ -276,18 +288,23 @@ struct StreamingDistiller {
                 title = (el.textContent || '').replace(/\\s+/g, ' ').trim();
                 if (!title) { const img = el.querySelector('img'); title = img ? (img.getAttribute('alt') || '').trim() : ''; }
               }
-              if (!title || title.length < 4 || PHARMACY.test(title) || /^(amazon|prime|logo|image)$/i.test(title)) continue;
-              const prev = names.get(title.toLowerCase());
-              if (!prev || (!prev.asin && asin)) names.set(title.toLowerCase(), { title, asin });
+              if (!title || PHARMACY.test(title) || (!archive && title.length < 4) ||
+                  ((!archive || !asin) && /^(amazon|prime|logo|image)$/i.test(title))) continue;
+              const normalized = title.toLowerCase();
+              const key = archive && asin ? normalized + '|' + asin : normalized;
+              const prev = names.get(key);
+              if (!prev || (!prev.asin && asin)) names.set(key, { title, asin });
             }
+            const linkedTitles = new Set([...names.values()].filter(item => item.asin).map(item => item.title.toLowerCase()));
             for (const { title, asin } of names.values()) {
-              const key = id + '|' + title.toLowerCase();
+              if (archive && !asin && linkedTitles.has(title.toLowerCase())) continue;
+              const key = archive && asin ? id + '|' + asin + '|' + title.toLowerCase() : id + '|' + title.toLowerCase();
               if (byKey.has(key)) continue;
               byKey.set(key, { title, asin, date, order: id });
               added++;
             }
           }
-          return { added, links, orders, title: (doc.title || '').slice(0, 50) };
+          return { added, links, orders, orderIDs: [...new Set([...cards.values()].map(card => card.id))], title: (doc.title || '').slice(0, 50) };
         }
         // **Rendered, not fetched.** Amazon's phone pages build the order list
         // in JavaScript, so a fetched page is an empty shell. A hidden,
@@ -300,6 +317,7 @@ struct StreamingDistiller {
             const finish = async () => {
               if (done) return;
               done = true;
+              clearTimeout(timeout);
               // Done when the product links stop growing, not after a fixed
               // wait: most pages settle in well under a second.
               let doc = null, last = -1, steady = 0;
@@ -313,7 +331,14 @@ struct StreamingDistiller {
               resolve({ doc, frame: f });
             };
             f.onload = finish;
-            setTimeout(finish, 20000);
+            const timeout = setTimeout(() => {
+              if (!archive) {
+                finish();
+              } else if (!done) {
+                done = true;
+                resolve({ doc: null, frame: f });
+              }
+            }, 20000);
             f.src = url;
             document.body.appendChild(f);
           });
@@ -331,6 +356,77 @@ struct StreamingDistiller {
           }
           pages[year] = `${yearAdded} items, ${note}`;
         }
+        function orderPageURL(value) {
+          const url = new URL(value, location.origin);
+          const paths = ['/your-orders', '/gp/css/order-history', '/gp/your-account/order-history'];
+          return url.origin === location.origin && paths.some(p => url.pathname === p || url.pathname.startsWith(p + '/'))
+            ? url : null;
+        }
+        function nextPage(doc, current) {
+          const next = doc.querySelector('a[rel~="next"], .a-pagination .a-last:not(.a-disabled) a[href], a[aria-label="Next page" i]');
+          if (next) {
+            const url = orderPageURL(next.href);
+            if (!url) throw new Error('Amazon returned an unrecognized next-page link.');
+            return url;
+          }
+          if (doc.querySelector('.a-pagination .a-last:not(.a-disabled), button[aria-label="Next page" i]:not(:disabled)')) {
+            throw new Error('Amazon changed its order pagination.');
+          }
+          const index = url => Number(url.searchParams.get('startIndex') || 0);
+          return [...doc.querySelectorAll('a[href*="startIndex="]')]
+            .map(link => orderPageURL(link.href))
+            .filter(url => url && index(url) > index(current) &&
+              (url.searchParams.get('timeFilter') || url.searchParams.get('orderFilter')) ===
+              (current.searchParams.get('timeFilter') || current.searchParams.get('orderFilter')))
+            .sort((a, b) => index(a) - index(b))[0] || null;
+        }
+        async function collectSnapshot() {
+          const years = new Set();
+          for (const option of document.querySelectorAll('option[value*="year-"], [data-value*="year-"], a[href*="year-"]')) {
+            const value = [option.getAttribute('value'), option.getAttribute('data-value'), option.getAttribute('href')].join(' ');
+            const match = value.match(/year-(\\d{4})(?!\\d)/);
+            if (match) years.add(Number(match[1]));
+          }
+          if (!years.size) throw new Error('Amazon did not show the order-history year filters.');
+          const visitedOrders = new Set();
+          for (const year of [...years].sort((a, b) => b - a)) {
+            let page = new URL('/your-orders/orders', location.origin);
+            page.searchParams.set('timeFilter', 'year-' + year);
+            const visitedURLs = new Set();
+            let count = 0;
+            while (page) {
+              if (visitedURLs.has(page.href)) throw new Error('Amazon repeated an order-history page.');
+              visitedURLs.add(page.href);
+              const { doc, frame } = await render(page.href);
+              try {
+                const loaded = doc ? orderPageURL(doc.URL) : null;
+                const filter = loaded?.searchParams.get('timeFilter') || loaded?.searchParams.get('orderFilter');
+                if (!doc?.body || !loaded || (filter && filter !== 'year-' + year) ||
+                    doc.querySelector('form[action*="validateCaptcha"], #captchacharacters, input[name="cvf_captcha_input"]')) {
+                  throw new Error('Amazon did not load one of the order pages. Try again.');
+                }
+                const seen = read(doc, year);
+                const empty = /no orders found|no orders placed|no orders for|\\b0 orders\\b|you (?:have not|haven.t|didn.t|did not) (?:placed|place) any orders/i
+                  .test(doc.body.textContent || '');
+                if (!seen.orders && !empty) throw new Error('Amazon returned an unrecognized order page.');
+                if (seen.orders) {
+                  const fingerprint = seen.orderIDs.sort().join('|');
+                  if (visitedOrders.has(fingerprint)) throw new Error('Amazon repeated an order-history page.');
+                  visitedOrders.add(fingerprint);
+                }
+                count += seen.added;
+                page = nextPage(doc, page);
+              } finally {
+                frame.remove();
+              }
+            }
+            pages[year] = count + ' items';
+          }
+        }
+        if (archive) {
+          await collectSnapshot();
+          return JSON.stringify({ kind: 'amazon', orders: [...byKey.values()], pages });
+        }
         // Four years at a time.
         for (let year = thisYear; year >= thisYear - 15 && loads < 160; year -= 4) {
           await Promise.all([0, 1, 2, 3].map(k => year - k).filter(y => y >= thisYear - 15).map(scanYear));
@@ -344,6 +440,20 @@ struct StreamingDistiller {
         return JSON.stringify({ kind: 'amazon', orders: [...byKey.values()], pages });
         """
     )
+
+    @MainActor
+    static func collectAmazonOrders(owner: String) async throws -> ([DistilledRecord], RawArchive.ActivityReceipt) {
+        var config = amazon
+        config.oneTimeImport = true
+        config.allowsMainFrameURL = isAmazonUS
+        config.scriptArguments = ["fullAmazonOrderSnapshot": true]
+        let text = try await WebHistoryImporter.run(config)
+        try Task.checkCancellation()
+        let snapshot = try JSONDecoder().decode(AmazonOrderSnapshot.self, from: Data(text.utf8))
+        let records = try StreamingDistiller(service: "amazon").parse(text, collectedAt: Date())
+        let receipt = try await RawArchive.shared.stageAmazonOrders(snapshot, owner: owner)
+        return (records, receipt)
+    }
 
     static func amazonRows(_ body: [String: Any], collectedAt: Date) throws -> [DistilledRecord] {
         let pharmacy = try! NSRegularExpression(pattern: #"pharmacy|prescription|\brx\b"#, options: .caseInsensitive)

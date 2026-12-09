@@ -174,6 +174,7 @@ final class DistillViewModel: ObservableObject {
     private let xboxOAuth = OAuthPKCEService(provider: .xbox)
     private let spotifyOAuth = OAuthPKCEService(provider: .spotify)
     private let xOAuth = OAuthPKCEService(provider: .x)
+    private var amazonImportTask: Task<Void, Never>?
     private var xImportTask: Task<Void, Never>?
     private var twitchImportTask: Task<Void, Never>?
     private var steamImportTask: Task<Void, Never>?
@@ -397,7 +398,12 @@ final class DistillViewModel: ObservableObject {
         case "app_store": distillAppStore()
         case "photos": distillPhotos()
         case "safari": distillSafari()
-        case "amazon": distillStreaming("amazon")
+        case "amazon":
+            if AppConfig.internalAPIReplayEnabled {
+                distillAmazonOrders()
+            } else {
+                distillStreaming("amazon")
+            }
         case "petco": distillStreaming("petco")
         case "disney_plus": distillStreaming("disney_plus")
         case "hulu": distillStreaming("hulu")
@@ -445,6 +451,7 @@ final class DistillViewModel: ObservableObject {
         googleCalendarOAuth.disconnect()
         outlookCalendarOAuth.disconnect()
         xboxOAuth.disconnect()
+        amazonImportTask?.cancel()
         xImportTask?.cancel()
         twitchImportTask?.cancel()
         steamImportTask?.cancel()
@@ -1374,6 +1381,36 @@ final class DistillViewModel: ObservableObject {
         }
     }
 
+    private func distillAmazonOrders() {
+        guard amazonImportTask == nil, !amazonStatus.isRunning, !isDisconnectingAll else { return }
+        guard let owner = SupabaseAuth.storedUserID else {
+            amazonStatus = .failed(message: "Sign in to Written to save your Amazon order history.")
+            return
+        }
+        amazonStatus = .running
+        StreamingCredentials.delete("amazon")
+        amazonImportTask = Task {
+            defer { amazonImportTask = nil }
+            do {
+                let (orders, receipt) = try await StreamingDistiller.collectAmazonOrders(owner: owner)
+                await RawArchive.shared.flushReplayArchives()
+                try Task.checkCancellation()
+                let queued = try await RawArchive.shared.activityExportIsQueued(receipt)
+                guard AccountScope.current == owner, !isDisconnectingAll else { return }
+                replaceRecords(from: "amazon", with: orders)
+                let count = orders.filter { $0.dataType == "purchased_product" }.count
+                amazonStatus = queued ? .partial(count: count, missing: ["cloud archive upload"]) : .done(count: count)
+            } catch {
+                guard AccountScope.current == owner, !isDisconnectingAll else { return }
+                if case .cancelled? = error as? WebHistoryImporter.ImportError {
+                    amazonStatus = .idle
+                } else {
+                    amazonStatus = error is CancellationError ? .idle : Self.status(after: error)
+                }
+            }
+        }
+    }
+
     private func setStreamingStatus(_ source: String, _ status: SourceStatus) {
         switch source {
         case "crunchyroll": crunchyrollStatus = status
@@ -1404,7 +1441,9 @@ final class DistillViewModel: ObservableObject {
                 }
             }
         }
-        for source in StreamingCredentials.services where StreamingCredentials.isDue(source) {
+        for source in StreamingCredentials.services {
+            if source == "amazon", AppConfig.internalAPIReplayEnabled { continue }
+            guard StreamingCredentials.isDue(source) else { continue }
             Task {
                 if let records = await StreamingDistiller(service: source).refresh() {
                     replaceRecords(from: source, with: records)
@@ -2877,6 +2916,7 @@ final class DistillViewModel: ObservableObject {
         guard !isDisconnectingAll else { return }
         isDisconnectingAll = true
         activityExportSource = nil
+        amazonImportTask?.cancel()
         xImportTask?.cancel()
         twitchImportTask?.cancel()
         steamImportTask?.cancel()

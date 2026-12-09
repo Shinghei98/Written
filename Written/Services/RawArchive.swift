@@ -284,6 +284,17 @@ actor RawArchive {
         fileprivate let manifest: String
     }
 
+    func stageAmazonOrders(_ snapshot: AmazonOrderSnapshot, owner: String) throws -> ActivityReceipt {
+        try Task.checkCancellation()
+        guard SupabaseAuth.storedUserID == owner, !erasingOwners.contains(owner) else {
+            throw ActivityExportError.unavailable
+        }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".csv")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try Data(snapshot.csv.utf8).write(to: url, options: [.atomic, .completeFileProtection])
+        return try stageActivityCSV(url, source: .amazonOrders, owner: owner)
+    }
+
     func stageActivityCSV(_ url: URL, source: ReplayArchiveSource, owner: String) throws -> ActivityReceipt {
         guard url.pathExtension.lowercased() == "csv" else { throw ActivityExportError.chooseCSV }
         try Task.checkCancellation()
@@ -327,7 +338,7 @@ actor RawArchive {
         }
         guard byteCount > 0 else { throw ActivityExportError.emptyFile }
         try Task.checkCancellation()
-        let manifest: [String: Any] = [
+        var manifest: [String: Any] = [
             "schema": "written-activity-csv-v1",
             "capture_status": "complete",
             "source": source.rawValue,
@@ -338,6 +349,9 @@ actor RawArchive {
                 "content_type": "text/csv", "bytes": byteCount, "sha256": Self.activityChecksum(digest.finalize()),
             ],
         ]
+        if source == .amazonOrders {
+            manifest["provenance"] = "written_csv_from_amazon_order_pages"
+        }
         guard stageReplay(manifest, filename: manifestName, source: source, owner: owner) else {
             throw ActivityExportError.unavailable
         }
