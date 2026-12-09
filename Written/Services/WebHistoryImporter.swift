@@ -187,9 +187,7 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
-        // **Nothing plays by itself.** X's home timeline autoplayed a video in
-        // the sheet the moment sign-in landed there; a page being read has no
-        // business making noise or spending data.
+        // Keep web sign-in pages from autoplaying video.
         configuration.mediaTypesRequiringUserActionForPlayback = .all
         if config.capturesResponses {
             configuration.userContentController.addUserScript(WKUserScript(
@@ -288,34 +286,6 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
 #if DEBUG
         Self.trace("navigate[\(navigationAction.navigationType.rawValue) main=\(navigationAction.targetFrame?.isMainFrame ?? false)] -> \(navigationAction.request.url?.absoluteString.prefix(220) ?? "")", webView)
 #endif
-        // **"Open this in Safari", followed here instead.** Measured on X
-        // (2026-11-29): after a successful sign-in the page reaches /home, then
-        // X redirects an in-app browser to `x-safari-https://redirect.x.com/…`
-        // — a scheme meant to hand the page to Safari. WebKit refuses a
-        // non-HTTP redirect, the load fails, and the page falls back to the
-        // sign-in screen and sits there. The address it wanted is the same
-        // `https://…` one, so it is loaded in the sheet, where the person is
-        // already signed in. Nothing is disguised; the link is followed.
-        //
-        // **And that redirect repeats** — X sends an in-app browser to Safari on
-        // every /home load, so following it alone looped (the trace showed
-        // x.com/home → x-safari → redirect.x.com → x.com/home, forever, and a
-        // read that started in a gap died mid-script). The redirect only comes
-        // once the person is signed in, so it is the moment to take up the
-        // reading identity (`readingUserAgent`, the desktop one the hidden read
-        // uses anyway); X serves that normally and the loop ends. Any third-party
-        // sign-in (Google's pop-up) has already finished under the app's own
-        // identity by then.
-        if let url = navigationAction.request.url, let scheme = url.scheme, scheme.hasPrefix("x-safari-"),
-           var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) {
-            parts.scheme = String(scheme.dropFirst("x-safari-".count))
-            decisionHandler(.cancel)
-            if let reading = config.readingUserAgent, webView.customUserAgent != reading {
-                webView.customUserAgent = reading
-            }
-            if let target = parts.url { webView.load(URLRequest(url: target)) }
-            return
-        }
         decisionHandler(.allow)
     }
 
@@ -566,18 +536,8 @@ private final class LoginMessageProxy: NSObject, WKScriptMessageHandler {
     }
 }
 
-/// **A sign-in button that opens a window must open one — a real one.** X's
-/// "Sign in with Google" opens a pop-up that, once Google has signed the
-/// person in, posts the result back to the window that opened it and closes
-/// itself. Loading the pop-up *in place of* X's page (the first fix) left it no
-/// opener to post to: sign-in succeeded and the sheet went white for good. So
-/// the pop-up is a child web view built from the configuration WebKit hands
-/// over (which is what keeps `window.opener` alive), laid over the sign-in
-/// page, and removed when it closes itself. **Measured on X with the debug
-/// trace, 2026-11-29: this works** — Google signs the person in, the pop-up
-/// closes itself, X reaches /home. What then stranded the sheet was X's
-/// `x-safari-https` redirect, handled in `decidePolicyFor`. The pop-up keeps a
-/// Close button so no window can ever be a dead end.
+/// Keep the opener alive for sign-in providers that return the result through
+/// a pop-up. The child shares the configuration WebKit supplies.
 extension WebHistoryImporter: WKUIDelegate {
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
@@ -593,11 +553,7 @@ extension WebHistoryImporter: WKUIDelegate {
         popup.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         webView.addSubview(popup)
         popups.append(popup)
-        // **Never a dead end.** Google's pop-up on X signs the person in and
-        // then reports through storage an in-app browser keeps partitioned
-        // from the page that asked, so it can sit white forever. A Close button
-        // takes the person back to the sign-in page to use the service's own
-        // password instead.
+        // Let the person back out if the sign-in provider leaves the pop-up open.
         let close = UIButton(type: .system, primaryAction: UIAction { [weak self, weak popup] _ in
             guard let popup else { return }
             self?.webViewDidClose(popup)

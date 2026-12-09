@@ -3,7 +3,14 @@ import Foundation
 /// Keeps a short-lived, account-scoped copy until Supabase acknowledges it.
 actor XReplayStore {
     static let shared = XReplayStore()
-    private var active: [String: (id: UUID, task: Task<Bool, Never>)] = [:]
+    enum FlushStatus { case saved, pending, discarded }
+
+    private struct UploadResult {
+        var drained = false
+        var discarded: Set<UUID> = []
+    }
+
+    private var active: [String: (id: UUID, task: Task<UploadResult, Never>)] = [:]
     private var erasing: Set<String> = []
 
     private init() {}
@@ -17,43 +24,49 @@ actor XReplayStore {
         }
     }
 
-    func stage(_ snapshot: XReplaySnapshot, owner: String) throws {
+    func stage(_ entry: XReplaySnapshot.Entry, owner: String) throws {
         try Task.checkCancellation()
-        guard AccountScope.current == owner, !erasing.contains(owner),
-              !snapshot.expires(at: Date()) else { throw XReplaySnapshot.Failure.accountChanged }
-        let file = try Self.file(owner: owner)
-        try snapshot.encode().write(
-            to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
-        )
+        guard AccountScope.current == owner, !erasing.contains(owner) else {
+            throw XReplaySnapshot.Failure.accountChanged
+        }
+        guard !entry.capture.expires(at: Date()) else { throw XReplaySnapshot.Failure.archiveInterrupted }
+        let directory = try Self.directory(owner: owner)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let suffix = entry.page.map { page in
+            String(format: "p-%@-%012lld.json", page.endpoint.rawValue, Int64(page.number))
+        } ?? "z-report.json"
+        let prefix = Self.prefix(for: entry.capture)
+        let file = directory.appendingPathComponent(prefix + suffix)
+        try entry.encode().write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
-    func pending(owner: String) -> XReplaySnapshot? {
-        guard AccountScope.current == owner,
-              let file = try? Self.file(owner: owner),
-              let body = try? Data(contentsOf: file),
-              let snapshot = try? XReplaySnapshot.decode(body) else { return nil }
-        if snapshot.expires(at: Date()) {
-            Self.clear(owner: owner)
-            return nil
-        }
-        return snapshot
+    func pendingReport(owner: String) -> XReplaySnapshot.Entry? {
+        guard AccountScope.current == owner, let files = try? Self.files(owner: owner),
+              let file = files.last(where: { $0.lastPathComponent.hasSuffix("-z-report.json") }),
+              let payload = try? Data(contentsOf: file),
+              let entry = try? XReplaySnapshot.Entry.decode(payload),
+              !entry.capture.expires(at: Date()) else { return nil }
+        return entry
     }
 
     @discardableResult
-    func flush(owner: String) async -> Bool {
+    func flush(owner: String, expecting run: UUID?) async -> FlushStatus {
         while let worker = active[owner] {
-            let saved = await worker.task.value
+            let result = await worker.task.value
             if active[owner]?.id == worker.id { active.removeValue(forKey: owner) }
-            if !saved { return false }
+            if let run, result.discarded.contains(run) { return .discarded }
+            if !result.drained { return .pending }
         }
-        guard AppConfig.xReplayEnabled, AccountScope.current == owner, !erasing.contains(owner) else { return false }
+        guard AppConfig.xReplayEnabled, AccountScope.current == owner, !erasing.contains(owner) else { return .pending }
         let id = UUID()
         let task = Task { await self.uploadPending(owner: owner) }
         active[owner] = (id, task)
         defer {
             if active[owner]?.id == id { active.removeValue(forKey: owner) }
         }
-        return await task.value
+        let result = await task.value
+        if let run, result.discarded.contains(run) { return .discarded }
+        return result.drained ? .saved : .pending
     }
 
     func erase(owner: String) async throws {
@@ -68,39 +81,66 @@ actor XReplayStore {
 
     /// Clearing local files is safe before auth switches accounts.
     nonisolated static func clear(owner: String) {
-        guard let file = try? file(owner: owner) else { return }
-        try? FileManager.default.removeItem(at: file)
+        guard let directory = try? directory(owner: owner) else { return }
+        try? FileManager.default.removeItem(at: directory)
+        try? FileManager.default.removeItem(at: directory.deletingLastPathComponent().appendingPathComponent("\(owner).json"))
     }
 
-    private func uploadPending(owner: String) async -> Bool {
+    private func uploadPending(owner: String) async -> UploadResult {
+        var result = UploadResult()
         do {
-            let file = try Self.file(owner: owner)
-            while !erasing.contains(owner), AccountScope.current == owner,
-                  FileManager.default.fileExists(atPath: file.path) {
+            let files = try Self.files(owner: owner)
+            // Each run's report sorts after all its pages. Keep failed uploads queued
+            // and finish the report only after every page has been acknowledged.
+            for file in files {
+                guard !erasing.contains(owner), AccountScope.current == owner else { return result }
+                guard FileManager.default.fileExists(atPath: file.path) else { continue }
                 let payload = try Data(contentsOf: file)
-                let snapshot = try XReplaySnapshot.decode(payload)
-                if snapshot.expires(at: Date()) {
-                    try FileManager.default.removeItem(at: file)
-                    return false
-                }
-                let body = Data(#"{"p_snapshot":"#.utf8) + payload + Data("}".utf8)
-                do {
-                    try await request("rpc/save_x_replay_archive", owner: owner, body: body)
-                } catch XReplaySnapshot.Failure.http(409), XReplaySnapshot.Failure.http(410) {
-                    if let current = try? Data(contentsOf: file), current == payload {
-                        try FileManager.default.removeItem(at: file)
-                        return false
-                    }
+                let entry = try XReplaySnapshot.Entry.decode(payload)
+                let capture = entry.capture
+                if entry.capture.expires(at: Date()) {
+                    try Self.discard(capture, from: files)
+                    result.discarded.insert(capture.runID)
                     continue
                 }
-                if let current = try? Data(contentsOf: file), current == payload {
+                let body = Data(#"{"p_entry":"#.utf8) + payload + Data("}".utf8)
+                do {
+                    try await request("rpc/ingest_x_replay_entry", owner: owner, body: body)
+                } catch XReplaySnapshot.Failure.http(409), XReplaySnapshot.Failure.http(410) {
+                    try Self.discard(capture, from: files)
+                    result.discarded.insert(capture.runID)
+                    continue
+                }
+                if FileManager.default.fileExists(atPath: file.path) {
                     try FileManager.default.removeItem(at: file)
                 }
             }
-            return !erasing.contains(owner) && AccountScope.current == owner
+            result.drained = !erasing.contains(owner) && AccountScope.current == owner
         } catch {
-            return false
+            return result
         }
+        return result
+    }
+
+    private nonisolated static func discard(_ capture: XReplaySnapshot, from files: [URL]) throws {
+        let prefix = prefix(for: capture)
+        for file in files where file.lastPathComponent.hasPrefix(prefix) {
+            if FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
+        }
+    }
+
+    private nonisolated static func prefix(for capture: XReplaySnapshot) -> String {
+        let second = Int64(capture.capturedAt.timeIntervalSince1970)
+        return "\(second)-\(capture.runID.uuidString)-"
+    }
+
+    private nonisolated static func files(owner: String) throws -> [URL] {
+        let directory = try directory(owner: owner)
+        guard FileManager.default.fileExists(atPath: directory.path) else { return [] }
+        return try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil,
+                                                            options: .skipsHiddenFiles)
+            .filter { $0.pathExtension == "json" }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
     }
 
     private func request(_ path: String, owner: String, body: Data? = nil) async throws {
@@ -124,7 +164,8 @@ actor XReplayStore {
         guard (200..<300).contains(status) else { throw XReplaySnapshot.Failure.http(status) }
     }
 
-    private nonisolated static func file(owner: String) throws -> URL {
+    private nonisolated static func directory(owner: String) throws -> URL {
+        guard UUID(uuidString: owner) != nil else { throw XReplaySnapshot.Failure.accountChanged }
         let support = try FileManager.default.url(
             for: .applicationSupportDirectory, in: .userDomainMask,
             appropriateFor: nil, create: true
@@ -134,6 +175,6 @@ actor XReplayStore {
         var properties = URLResourceValues()
         properties.isExcludedFromBackup = true
         try directory.setResourceValues(properties)
-        return directory.appendingPathComponent("\(owner).json")
+        return directory.appendingPathComponent(owner, isDirectory: true)
     }
 }

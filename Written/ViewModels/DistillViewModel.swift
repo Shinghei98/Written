@@ -1402,7 +1402,6 @@ final class DistillViewModel: ObservableObject {
         case "prime_video": primeVideoStatus = status
         case "hbo_max": hboMaxStatus = status
         case "reddit": redditStatus = status
-        case "twitter": twitterStatus = status
         case "quora": quoraStatus = status
         default: petsmartStatus = status
         }
@@ -1424,7 +1423,7 @@ final class DistillViewModel: ObservableObject {
                 }
             }
         }
-        for source in StreamingCredentials.services where source != "twitter" && StreamingCredentials.isDue(source) {
+        for source in StreamingCredentials.services where StreamingCredentials.isDue(source) {
             Task {
                 if let records = await StreamingDistiller(service: source).refresh() {
                     replaceRecords(from: source, with: records)
@@ -1441,17 +1440,17 @@ final class DistillViewModel: ObservableObject {
         xImportTask = Task {
             defer { xImportTask = nil }
             do {
-                let snapshot = try await XDistiller(oauth: xOAuth).collect(owner: owner)
+                let entry = try await XDistiller(oauth: xOAuth).collect(owner: owner)
                 guard AccountScope.current == owner else { return }
                 guard !isDisconnectingAll else {
                     twitterStatus = .idle
                     return
                 }
-                try await XReplayStore.shared.stage(snapshot, owner: owner)
-                let uploaded = await XReplayStore.shared.flush(owner: owner)
+                let result = await XReplayStore.shared.flush(owner: owner, expecting: entry.capture.runID)
+                guard result != .discarded else { throw XReplaySnapshot.Failure.archiveInterrupted }
                 try Task.checkCancellation()
                 guard AccountScope.current == owner, !isDisconnectingAll else { return }
-                applyXArchiveStatus(snapshot, uploaded: uploaded)
+                applyXArchiveStatus(entry, uploaded: result == .saved)
             } catch {
                 guard AccountScope.current == owner else { return }
                 twitterStatus = isDisconnectingAll || error is CancellationError ? .idle : Self.status(after: error)
@@ -1483,24 +1482,25 @@ final class DistillViewModel: ObservableObject {
 
     func retryXArchive() async {
         guard AppConfig.xReplayEnabled, !isDisconnectingAll, !twitterStatus.isRunning,
-              let owner = SupabaseAuth.storedUserID,
-              let snapshot = await XReplayStore.shared.pending(owner: owner) else { return }
-        let saved = await XReplayStore.shared.flush(owner: owner)
-        guard saved, AccountScope.current == owner, !isDisconnectingAll, !twitterStatus.isRunning else { return }
-        applyXArchiveStatus(snapshot, uploaded: true)
+              let owner = SupabaseAuth.storedUserID else { return }
+        let entry = await XReplayStore.shared.pendingReport(owner: owner)
+        let result = await XReplayStore.shared.flush(owner: owner, expecting: entry?.capture.runID)
+        guard result == .saved, let entry, AccountScope.current == owner,
+              !isDisconnectingAll, !twitterStatus.isRunning else { return }
+        applyXArchiveStatus(entry, uploaded: true)
     }
 
-    private func applyXArchiveStatus(_ snapshot: XReplaySnapshot, uploaded: Bool) {
-        let count = snapshot.pages.reduce(0) { $0 + $1.count }
-        xArchiveAccount = snapshot.username
+    private func applyXArchiveStatus(_ entry: XReplaySnapshot.Entry, uploaded: Bool) {
+        guard let report = entry.report else { return }
+        xArchiveAccount = entry.capture.username
         if uploaded {
             knownConnections.insert("twitter")
             ConnectionStore.save(knownConnections)
             recomputeDerived()
         }
-        let missing = snapshot.shortfalls.map { "x_\($0.endpoint.rawValue)" }
+        let missing = report.shortfalls.map { "x_\($0.endpoint.rawValue)" }
             + (uploaded ? [] : ["raw_archive"])
-        twitterStatus = missing.isEmpty ? .done(count: count) : .partial(count: count, missing: missing)
+        twitterStatus = missing.isEmpty ? .done(count: report.count) : .partial(count: report.count, missing: missing)
     }
 
     func distillOutlookCalendar() {
