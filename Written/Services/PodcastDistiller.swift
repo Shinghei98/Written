@@ -19,44 +19,45 @@ import MediaPlayer
 /// one Apple Music raises, and no login at all.
 struct PodcastDistiller {
 
-    /// One store for the app's lifetime, for the reason `HealthKitDistiller`
-    /// gives: a short-lived library object is a documented way to get a
-    /// completion handler that never fires.
-    private static let library = MPMediaLibrary.default()
+    struct Report {
+        let records: [DistilledRecord]
+        let archiveStaged: Bool
+    }
 
     /// **Only a refusal is an error here.** There is deliberately no case for an
     /// empty library — see the note above `distill`'s return.
     enum PodcastError: LocalizedError {
         case denied
+        case accountChanged
 
         var errorDescription: String? {
             switch self {
             case .denied:
                 return "Written needs access to your media library to read Apple Podcasts. You can turn it on in Settings › Written."
+            case .accountChanged:
+                return "The Written account changed during the Apple Podcasts import."
             }
         }
     }
 
-    func distill() async throws -> [DistilledRecord] {
-        let status = await withCheckedContinuation { (continuation: CheckedContinuation<MPMediaLibraryAuthorizationStatus, Never>) in
-            MPMediaLibrary.requestAuthorization { continuation.resume(returning: $0) }
+    func distill() async throws -> Report {
+        let owner = AccountScope.current
+        var status = MPMediaLibrary.authorizationStatus()
+        if status == .notDetermined {
+            status = await withCheckedContinuation { continuation in
+                MPMediaLibrary.requestAuthorization { continuation.resume(returning: $0) }
+            }
         }
         guard status == .authorized else { throw PodcastError.denied }
+        guard AccountScope.current == owner else { throw PodcastError.accountChanged }
 
         let query = MPMediaQuery.podcasts()
         let collections = query.collections ?? []
-        // **Every episode, not the capped shows.** `maxPodcastShows` is a
-        // guardrail on how long a distillation takes; the archive is the answer
-        // the library gave, and a show trimmed here is one nobody can recover
-        // without asking somebody to open the app.
-        if let payload = RawArchiveSerialiser.envelope(
-            source: "apple_podcasts", kind: "episode",
-            objects: collections.flatMap { $0.items }.map(RawArchiveSerialiser.mediaItem)
-        ) {
-            await RawArchive.shared.captureEncoded(
-                source: "apple_podcasts", endpoint: "episode", payload: payload
-            )
+        let episodes = collections.enumerated().flatMap { index, collection in
+            collection.items.map { (collectionIndex: index, item: $0) }
         }
+        let archiveStaged = await archive(collections: collections, episodes: episodes, owner: owner)
+        guard AccountScope.current == owner else { throw PodcastError.accountChanged }
         let now = Date()
 
         var records: [DistilledRecord] = []
@@ -94,8 +95,7 @@ struct PodcastDistiller {
         // Then the episodes. Capped, because a heavy downloader can hold
         // hundreds and the ontology stage wants the shape of the taste rather
         // than a complete manifest.
-        let episodes = collections.flatMap { $0.items }
-        for item in episodes.prefix(AppConfig.maxPodcastEpisodes) {
+        for (_, item) in episodes.prefix(AppConfig.maxPodcastEpisodes) {
             guard let title = item.title else { continue }
 
             // **Only the fields the library was measured to fill in.**
@@ -109,8 +109,10 @@ struct PodcastDistiller {
             // defaulted. A zero and an unknown are different facts, and writing
             // one for the other hands the ontology stage a confident lie.
             var extra: [String] = []
-            if item.playbackDuration > 0 { extra.append("duration_s=\(Int(item.playbackDuration))") }
-            if item.bookmarkTime > 0 { extra.append("resume_s=\(Int(item.bookmarkTime))") }
+            let hasDuration = item.playbackDuration.isFinite && item.playbackDuration > 0
+            let hasResumeTime = item.bookmarkTime.isFinite && item.bookmarkTime > 0
+            if hasDuration { extra.append("duration_s=\(Int(item.playbackDuration))") }
+            if hasResumeTime { extra.append("resume_s=\(Int(item.bookmarkTime))") }
             if let released = item.releaseDate { extra.append("released=\(Self.day.string(from: released))") }
             // **When it arrived on the phone, which under auto-download is a
             // fact about the show rather than the episode.** Apple keeps the
@@ -124,7 +126,7 @@ struct PodcastDistiller {
             // and no last-played, the resume position is all that separates an
             // episode delivered automatically from one somebody actually
             // started. Measured real: 50.8s of 4191.8s, 48.9s of 2381s.
-            if item.playbackDuration > 0, item.bookmarkTime > 0 {
+            if hasDuration, hasResumeTime {
                 let share = min(1, item.bookmarkTime / item.playbackDuration)
                 extra.append("progress=\(String(format: "%.2f", share))")
             }
@@ -154,7 +156,52 @@ struct PodcastDistiller {
         // database. Someone who streams everything has not failed at anything.
         // The picker row says what this reads *before* it is tapped, which is
         // where an expectation belongs; complaining afterwards would be nagging.
-        return records
+        return Report(records: records, archiveStaged: archiveStaged)
+    }
+
+    private func archive(
+        collections: [MPMediaItemCollection], episodes: [(collectionIndex: Int, item: MPMediaItem)], owner: String
+    ) async -> Bool {
+        guard AppConfig.rawArchiveEnabled else { return true }
+        guard let run = await RawArchive.shared.beginRun(source: .applePodcasts, expectedOwner: owner) else { return false }
+        var shortfalls: [RawArchive.Shortfall] = []
+        let source = ReplayArchiveSource.applePodcasts.rawValue
+
+        for page in PodcastArchivePages.plan(showCount: collections.count, episodeCount: episodes.count) {
+            let objects: [[String: Any]]
+            switch page.kind {
+            case .show:
+                objects = page.range.map { index in
+                    let collection = collections[index]
+                    let item = collection.representativeItem
+                    return [
+                        "collection_index": index,
+                        "podcast_persistent_id": item.map { String($0.podcastPersistentID) } ?? "",
+                        "title": item?.podcastTitle ?? item?.albumTitle ?? "",
+                        "artist": item?.artist ?? "",
+                        "representative_episode_id": item.map { String($0.persistentID) } ?? "",
+                        "episode_count": collection.count,
+                    ]
+                }
+            case .episode:
+                objects = episodes[page.range].map {
+                    RawArchiveSerialiser.podcastEpisode($0.item, collectionIndex: $0.collectionIndex)
+                }
+            }
+
+            let endpoint = page.kind.rawValue
+            guard let data = RawArchiveSerialiser.envelope(source: source, kind: endpoint, objects: objects),
+                  await RawArchive.shared.captureFrameworkPage(run, endpoint: endpoint, data: data) else {
+                shortfalls.append(.init(endpoint: endpoint, reason: "page_staging_failed",
+                                        dataTypes: ["raw_archive"]))
+                continue
+            }
+        }
+
+        let manifestStaged = await RawArchive.shared.finishRun(
+            run, shortfalls: shortfalls, observedObjects: ["show": collections.count, "episode": episodes.count]
+        )
+        return manifestStaged && shortfalls.isEmpty
     }
 
     private static let day: DateFormatter = {

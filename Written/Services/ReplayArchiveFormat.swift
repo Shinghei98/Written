@@ -3,6 +3,7 @@ import zlib
 
 enum ReplayArchiveSource: String, CaseIterable, Sendable {
     case appleMusic = "apple_music"
+    case applePodcasts = "apple_podcasts"
     case youtube
 
     var filenamePrefix: String { rawValue + "__" }

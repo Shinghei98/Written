@@ -895,15 +895,25 @@ final class DistillViewModel: ObservableObject {
     /// Apple Podcasts, through the media library. Shaped like Apple Music
     /// because it is the same framework family and the same one system dialog.
     func distillPodcasts() {
-        guard !podcastStatus.isRunning else { return }
+        guard !podcastStatus.isRunning, !isDisconnectingAll else { return }
         podcastStatus = .running
+        let owner = AccountScope.current
         Task {
+            defer { Task(priority: .utility) { await RawArchive.shared.flushReplayArchives() } }
             do {
-                let newRecords = try await PodcastDistiller().distill()
-                replaceRecords(from: "apple_podcasts", with: newRecords)
-                podcastStatus = .done(count: newRecords.count)
+                let report = try await PodcastDistiller().distill()
+                guard AccountScope.current == owner else { return }
+                guard !isDisconnectingAll else {
+                    podcastStatus = .idle
+                    return
+                }
+                replaceRecords(from: "apple_podcasts", with: report.records)
+                podcastStatus = report.archiveStaged
+                    ? .done(count: report.records.count)
+                    : .partial(count: report.records.count, missing: ["raw_archive"])
             } catch {
-                podcastStatus = .failed(message: Self.detail(of: error))
+                guard AccountScope.current == owner else { return }
+                podcastStatus = isDisconnectingAll ? .idle : .failed(message: Self.detail(of: error))
             }
         }
     }

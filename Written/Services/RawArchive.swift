@@ -2,6 +2,7 @@ import Foundation
 import Compression
 import CryptoKit
 import MusicKit
+import MediaPlayer
 
 /// A copy of what each source actually said, before Written made anything of it.
 ///
@@ -139,22 +140,13 @@ actor RawArchive {
     func capturePage(
         _ run: CaptureRun, request: URLRequest, data: Data, httpStatus: Int? = nil
     ) {
-        guard AccountScope.current == run.owner, var capture = captures[run.id] else { return }
-        capture.received += 1
-        defer { captures[run.id] = capture }
-
-        let filename = ReplayArchiveFormat.pageName(runKey: run.key, number: capture.received)
+        let endpoint = request.url?.path ?? ""
         let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
         var envelope: [String: Any] = [
             "schema": "written-raw-capture-v1",
             "kind": "http_response",
-            "source": run.source.rawValue,
-            "endpoint": request.url?.path ?? "",
             "url": request.url?.absoluteString ?? "",
             "method": request.httpMethod ?? "GET",
-            "captured_at": ISO8601DateFormatter().string(from: Date()),
-            "capture_run_id": run.id.uuidString,
-            "page_number": capture.received,
             "body_bytes": data.count,
             "body_sha256": hash,
         ]
@@ -164,13 +156,49 @@ actor RawArchive {
         } else {
             envelope["body_base64"] = data.base64EncodedString()
         }
-        if stageReplay(envelope, filename: filename, source: run.source) {
-            capture.pages.append(["object": filename, "endpoint": request.url?.path ?? "",
-                                  "body_sha256": hash, "body_bytes": data.count])
+        _ = recordReplayPage(run, endpoint: endpoint, envelope: envelope,
+                             details: ["body_sha256": hash, "body_bytes": data.count])
+    }
+
+    /// Stages a page of framework objects encoded where the framework was queried.
+    func captureFrameworkPage(_ run: CaptureRun, endpoint: String, data: Data) -> Bool {
+        guard let envelope = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              envelope["kind"] as? String == "framework_objects",
+              envelope["source"] as? String == run.source.rawValue,
+              envelope["endpoint"] as? String == endpoint,
+              let objects = envelope["objects"] as? [[String: Any]],
+              envelope["object_count"] as? Int == objects.count else {
+            count("not_encodable:\(run.source.rawValue)")
+            return false
         }
-        if run.source == .youtube && capture.received.isMultiple(of: 10) {
+        return recordReplayPage(run, endpoint: endpoint, envelope: envelope, details: ["object_count": objects.count])
+    }
+
+    private func recordReplayPage(
+        _ run: CaptureRun, endpoint: String, envelope fields: [String: Any], details: [String: Any]
+    ) -> Bool {
+        guard AccountScope.current == run.owner, var capture = captures[run.id] else { return false }
+        capture.received += 1
+        defer { captures[run.id] = capture }
+
+        let filename = ReplayArchiveFormat.pageName(runKey: run.key, number: capture.received)
+        var envelope = fields
+        envelope["source"] = run.source.rawValue
+        envelope["endpoint"] = endpoint
+        envelope["captured_at"] = ISO8601DateFormatter().string(from: Date())
+        envelope["capture_run_id"] = run.id.uuidString
+        envelope["page_number"] = capture.received
+        let saved = stageReplay(envelope, filename: filename, source: run.source)
+        if saved {
+            var metadata = details
+            metadata["object"] = filename
+            metadata["endpoint"] = endpoint
+            capture.pages.append(metadata)
+        }
+        if run.source != .appleMusic && capture.received.isMultiple(of: 10) {
             Task(priority: .utility) { await self.flushReplayArchives() }
         }
+        return saved
     }
 
     /// A manifest is staged only when all endpoint results are known. A run
@@ -179,7 +207,8 @@ actor RawArchive {
     func finishRun(
         _ run: CaptureRun,
         shortfalls: [Shortfall],
-        subscriptionState: String? = nil
+        subscriptionState: String? = nil,
+        observedObjects: [String: Int]? = nil
     ) -> Bool {
         guard let capture = captures.removeValue(forKey: run.id),
               AccountScope.current == run.owner
@@ -202,6 +231,7 @@ actor RawArchive {
             ] },
         ]
         manifest["subscription_state"] = subscriptionState
+        manifest["objects_observed"] = observedObjects
         let saved = stageReplay(manifest, filename: ReplayArchiveFormat.manifestName(runKey: run.key),
                                 source: run.source)
         return saved && allPagesStaged
@@ -495,6 +525,9 @@ actor RawArchive {
         let name = file.lastPathComponent
         if name.hasPrefix(ReplayArchiveSource.appleMusic.filenamePrefix) {
             return MusicAuthorization.currentStatus == .authorized ? .appleMusic : nil
+        }
+        if name.hasPrefix(ReplayArchiveSource.applePodcasts.filenamePrefix) {
+            return MPMediaLibrary.authorizationStatus() == .authorized ? .applePodcasts : nil
         }
         if name.hasPrefix(ReplayArchiveSource.youtube.filenamePrefix),
            let origin = ReplayArchiveFormat.youtubeExpirationOrigin(name),

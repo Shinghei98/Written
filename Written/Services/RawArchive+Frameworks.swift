@@ -168,6 +168,16 @@ enum RawArchiveSerialiser {
         ]
     }
 
+    static func podcastEpisode(_ item: MPMediaItem, collectionIndex: Int) -> [String: Any] {
+        var row = mediaItem(item)
+        row["collection_index"] = collectionIndex
+        row["podcast_persistent_id"] = String(item.podcastPersistentID)
+        row["playback_store_id"] = item.playbackStoreID
+        if !item.playbackDuration.isFinite { row["playback_duration"] = NSNull() }
+        if !item.bookmarkTime.isFinite { row["bookmark_time"] = NSNull() }
+        return row
+    }
+
     private static func iso(_ date: Date?) -> String {
         guard let date else { return "" }
         return ISO8601DateFormatter().string(from: date)
