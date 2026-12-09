@@ -42,8 +42,15 @@ struct AmazonOrderImportSheet: View {
                 case .done(let count):
                     Text("Amazon order history saved.")
                     Text("\(count) products")
-                case .partial(let count, _):
-                    Text("Amazon order history is queued for upload.")
+                case .partial(let count, let missing):
+                    if missing.contains("older order history") {
+                        Text("Amazon only showed the current order range.")
+                    }
+                    if missing.contains("cloud archive upload") {
+                        Text("Amazon order history is queued for upload.")
+                    } else {
+                        Text("Available Amazon order history saved.")
+                    }
                     Text("\(count) products")
                 case .failed(let message):
                     Text(message)

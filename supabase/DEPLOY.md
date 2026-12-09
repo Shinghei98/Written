@@ -467,8 +467,16 @@ After sign-in, Written reads the year filters and pagination in Your Orders
 and generates a CSV of order ID, ASIN, product title, and displayed order date
 when available. The CSV is generated from the order listings. It excludes
 payment, shipping, and pharmacy details. The manifest records the provenance
-as `written_csv_from_amazon_order_pages`. The original Amazon privacy export
-is a separate email-confirmed request.
+as `written_csv_from_amazon_order_pages` and distinguishes `advertised_years`
+from `visible_range` when the year menu is unavailable. A visible-range run
+keeps existing older purchases in the profile. Amazon's original privacy
+export is a separate email-confirmed request.
+
+Shelf documents Amazon Data Portability for EU users. An official Written
+connector would use Login with Amazon and the allowlisted physical-orders
+scope, then retrieve the files and schemas when Amazon's data query completes.
+See [Amazon Data Portability](https://developer.amazon.com/docs/amazon-data-portability/overview.html)
+and [the onboarding requirements](https://developer.amazon.com/docs/amazon-data-portability/intro-configure.html).
 
 Storage keys use `<owner>/<source>__<run-id>__<object>.json.gz`, with a source of
 `netflix_export`, `playstation_export`, `xbox_export`, or `amazon_orders`. Written uploads the

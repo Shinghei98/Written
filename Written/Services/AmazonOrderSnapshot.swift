@@ -2,6 +2,11 @@ import Foundation
 
 /// The purchase fields available on Amazon.com's order listings.
 struct AmazonOrderSnapshot: Decodable, Sendable {
+    enum Coverage: String, Decodable, Sendable {
+        case advertisedYears = "advertised_years"
+        case visibleRange = "visible_range"
+    }
+
     struct Purchase: Decodable, Sendable {
         let order: String
         let asin: String
@@ -10,6 +15,7 @@ struct AmazonOrderSnapshot: Decodable, Sendable {
     }
 
     let orders: [Purchase]
+    let coverage: Coverage
 
     var csv: String {
         var lines = ["order_id,asin,product_title,order_date"]

@@ -63,6 +63,7 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
         /// Temporary, visible sign-in and read without login capture or tracing.
         var oneTimeImport = false
         var allowsMainFrameURL: ((URL) -> Bool)?
+        var contentMode: WKWebpagePreferences.ContentMode = .recommended
         var scriptArguments: [String: Bool] = [:]
     }
 
@@ -197,6 +198,7 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
         embedded = container != nil
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
+        configuration.defaultWebpagePreferences.preferredContentMode = config.contentMode
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
         // Keep web sign-in pages from autoplaying video.
         configuration.mediaTypesRequiringUserActionForPlayback = .all

@@ -292,10 +292,12 @@ actor RawArchive {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".csv")
         defer { try? FileManager.default.removeItem(at: url) }
         try Data(snapshot.csv.utf8).write(to: url, options: [.atomic, .completeFileProtection])
-        return try stageActivityCSV(url, source: .amazonOrders, owner: owner)
+        return try stageActivityCSV(url, source: .amazonOrders, owner: owner, coverage: snapshot.coverage.rawValue)
     }
 
-    func stageActivityCSV(_ url: URL, source: ReplayArchiveSource, owner: String) throws -> ActivityReceipt {
+    func stageActivityCSV(
+        _ url: URL, source: ReplayArchiveSource, owner: String, coverage: String? = nil
+    ) throws -> ActivityReceipt {
         guard url.pathExtension.lowercased() == "csv" else { throw ActivityExportError.chooseCSV }
         try Task.checkCancellation()
         guard source.isActivityExport, AppConfig.rawArchiveEnabled, AppConfig.internalAPIReplayEnabled,
@@ -351,6 +353,7 @@ actor RawArchive {
         ]
         if source == .amazonOrders {
             manifest["provenance"] = "written_csv_from_amazon_order_pages"
+            manifest["history_coverage"] = coverage
         }
         guard stageReplay(manifest, filename: manifestName, source: source, owner: owner) else {
             throw ActivityExportError.unavailable

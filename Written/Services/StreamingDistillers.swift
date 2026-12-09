@@ -357,52 +357,109 @@ struct StreamingDistiller {
           }
           pages[year] = `${yearAdded} items, ${note}`;
         }
-        function orderPageURL(value) {
-          const url = new URL(value, location.origin);
+        function orderPageURL(value, base = location.origin) {
+          if (!value) return null;
+          let url;
+          try { url = new URL(value, base); } catch { return null; }
           const paths = ['/your-orders', '/gp/css/order-history', '/gp/your-account/order-history'];
           return url.origin === location.origin && paths.some(p => url.pathname === p || url.pathname.startsWith(p + '/'))
             ? url : null;
         }
+        const timeFilter = url => url.searchParams.get('timeFilter') || url.searchParams.get('orderFilter');
+        function filterYear(value) {
+          const match = (value || '').trim().match(/^(?:year-)?(\\d{4})$/i);
+          return match ? Number(match[1]) : null;
+        }
+        function yearViews(doc) {
+          const views = new Map();
+          const selector = [
+            'select[name="timeFilter"] option', 'select[name="orderFilter"] option', '#time-filter option',
+            'option[value*="year-"]', '[data-value*="year-"]', 'a[href*="year-"]', '[data-href*="year-"]',
+            '[data-testid*="filter"] [role="option"]',
+          ].join(', ');
+          for (const control of doc.querySelectorAll(selector)) {
+            const href = orderPageURL(control.getAttribute('href') || control.getAttribute('data-href'), doc.URL);
+            const data = ['value', 'data-value', 'data-a-dropdown-value']
+              .map(attribute => control.getAttribute(attribute) || '').join(' ');
+            const yearToken = data.match(/year-(\\d{4})(?!\\d)/i);
+            const filter = control.closest('select');
+            const year = filterYear(href && timeFilter(href))
+              || filterYear(control.getAttribute('value'))
+              || (yearToken && Number(yearToken[1]))
+              || ((filter || control.getAttribute('role') === 'option') && filterYear(control.textContent));
+            if (!year || views.has(year)) continue;
+            if (href && filterYear(timeFilter(href)) === year) {
+              views.set(year, href);
+              continue;
+            }
+            const page = orderPageURL(doc.URL);
+            if (!page) continue;
+            const name = filter?.name === 'orderFilter' ? 'orderFilter' : 'timeFilter';
+            const value = control.getAttribute('value');
+            page.searchParams.delete('startIndex');
+            page.searchParams.delete('page');
+            page.searchParams.delete(name === 'orderFilter' ? 'timeFilter' : 'orderFilter');
+            page.searchParams.set(name, filterYear(value) === year ? value : 'year-' + year);
+            views.set(year, page);
+          }
+          return views;
+        }
         function nextPage(doc, current) {
           const next = doc.querySelector('a[rel~="next"], .a-pagination .a-last:not(.a-disabled) a[href], a[aria-label="Next page" i]');
           if (next) {
-            const url = orderPageURL(next.href);
+            const url = orderPageURL(next.href, doc.URL);
             if (!url) throw new Error('Amazon returned an unrecognized next-page link.');
             return url;
           }
           if (doc.querySelector('.a-pagination .a-last:not(.a-disabled), button[aria-label="Next page" i]:not(:disabled)')) {
             throw new Error('Amazon changed its order pagination.');
           }
-          const index = url => Number(url.searchParams.get('startIndex') || 0);
-          return [...doc.querySelectorAll('a[href*="startIndex="]')]
-            .map(link => orderPageURL(link.href))
-            .filter(url => url && index(url) > index(current) &&
-              (url.searchParams.get('timeFilter') || url.searchParams.get('orderFilter')) ===
-              (current.searchParams.get('timeFilter') || current.searchParams.get('orderFilter')))
+          const index = url => Number(url.searchParams.get('startIndex') || url.searchParams.get('page') || 0);
+          return [...doc.querySelectorAll('a[href*="startIndex="], .a-pagination a[href*="page="]')]
+            .map(link => orderPageURL(link.href, doc.URL))
+            .filter(url => url && index(url) > index(current) && timeFilter(url) === timeFilter(current))
             .sort((a, b) => index(a) - index(b))[0] || null;
         }
-        async function collectSnapshot() {
-          const years = new Set();
-          for (const option of document.querySelectorAll('option[value*="year-"], [data-value*="year-"], a[href*="year-"]')) {
-            const value = [option.getAttribute('value'), option.getAttribute('data-value'), option.getAttribute('href')].join(' ');
-            const match = value.match(/year-(\\d{4})(?!\\d)/);
-            if (match) years.add(Number(match[1]));
+        async function discoverYearViews() {
+          let years = yearViews(document);
+          if (years.size) return years;
+          const menu = [...document.querySelectorAll('button[aria-haspopup], [role="button"][aria-haspopup]')]
+            .filter(control => /^(?:filter|filter orders|time period|orders placed in|last 30 days|past (?:3|three) months)(?:[ :]+.*)?$/i
+              .test((control.getAttribute('aria-label') || control.textContent || '').trim()));
+          if (menu.length === 1 && menu[0].getAttribute('aria-expanded') !== 'true') menu[0].click();
+
+          for (let attempt = 0; attempt < 6; attempt++) {
+            await sleep(400);
+            years = yearViews(document);
+            if (years.size) return years;
           }
-          if (!years.size) throw new Error('Amazon did not show the order-history year filters.');
+          const { doc, frame } = await render('/gp/css/order-history');
+          try {
+            return doc && orderPageURL(doc.URL) ? yearViews(doc) : years;
+          } finally {
+            frame.remove();
+          }
+        }
+        async function collectSnapshot() {
+          const years = await discoverYearViews();
+          const current = orderPageURL(document.URL);
+          if (!current) throw new Error('Amazon did not open Your Orders.');
+          const complete = years.size > 0;
+          const windows = complete ? [...years].sort(([a], [b]) => b - a) : [[null, current]];
           const visitedOrders = new Set();
-          for (const year of [...years].sort((a, b) => b - a)) {
-            let page = new URL('/your-orders/orders', location.origin);
-            page.searchParams.set('timeFilter', 'year-' + year);
+          for (const [year, firstPage] of windows) {
+            let page = firstPage;
             const visitedURLs = new Set();
             let count = 0;
             while (page) {
               if (visitedURLs.has(page.href)) throw new Error('Amazon repeated an order-history page.');
               visitedURLs.add(page.href);
-              const { doc, frame } = await render(page.href);
+              const landing = !complete && page.href === current.href;
+              const { doc, frame } = landing ? { doc: document, frame: null } : await render(page.href);
               try {
                 const loaded = doc ? orderPageURL(doc.URL) : null;
-                const filter = loaded?.searchParams.get('timeFilter') || loaded?.searchParams.get('orderFilter');
-                if (!doc?.body || !loaded || (filter && filter !== 'year-' + year) ||
+                const actualYear = loaded && filterYear(timeFilter(loaded));
+                if (!doc?.body || !loaded || (year && actualYear && actualYear !== year) ||
                     doc.querySelector('form[action*="validateCaptcha"], #captchacharacters, input[name="cvf_captcha_input"]')) {
                   throw new Error('Amazon did not load one of the order pages. Try again.');
                 }
@@ -416,17 +473,18 @@ struct StreamingDistiller {
                   visitedOrders.add(fingerprint);
                 }
                 count += seen.added;
-                page = nextPage(doc, page);
+                page = nextPage(doc, loaded);
               } finally {
-                frame.remove();
+                frame?.remove();
               }
             }
-            pages[year] = count + ' items';
+            pages[year ?? 'visible'] = count + ' items';
           }
+          return complete ? 'advertised_years' : 'visible_range';
         }
         if (archive) {
-          await collectSnapshot();
-          return JSON.stringify({ kind: 'amazon', orders: [...byKey.values()], pages });
+          const coverage = await collectSnapshot();
+          return JSON.stringify({ kind: 'amazon', orders: [...byKey.values()], pages, coverage });
         }
         // Four years at a time.
         for (let year = thisYear; year >= thisYear - 15 && loads < 160; year -= 4) {
@@ -445,17 +503,18 @@ struct StreamingDistiller {
     @MainActor
     static func collectAmazonOrders(
         owner: String, in container: UIView
-    ) async throws -> ([DistilledRecord], RawArchive.ActivityReceipt) {
+    ) async throws -> (records: [DistilledRecord], receipt: RawArchive.ActivityReceipt, coverage: AmazonOrderSnapshot.Coverage) {
         var config = amazon
         config.oneTimeImport = true
         config.allowsMainFrameURL = isAmazonUS
+        config.contentMode = .desktop
         config.scriptArguments = ["fullAmazonOrderSnapshot": true]
         let text = try await WebHistoryImporter.run(config, in: container)
         try Task.checkCancellation()
         let snapshot = try JSONDecoder().decode(AmazonOrderSnapshot.self, from: Data(text.utf8))
         let records = try StreamingDistiller(service: "amazon").parse(text, collectedAt: Date())
         let receipt = try await RawArchive.shared.stageAmazonOrders(snapshot, owner: owner)
-        return (records, receipt)
+        return (records, receipt, snapshot.coverage)
     }
 
     static func amazonRows(_ body: [String: Any], collectedAt: Date) throws -> [DistilledRecord] {

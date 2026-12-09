@@ -1394,14 +1394,25 @@ final class DistillViewModel: ObservableObject {
         amazonImportTask = Task {
             defer { amazonImportTask = nil }
             do {
-                let (orders, receipt) = try await StreamingDistiller.collectAmazonOrders(owner: owner, in: container)
+                let result = try await StreamingDistiller.collectAmazonOrders(owner: owner, in: container)
                 await RawArchive.shared.flushReplayArchives()
                 try Task.checkCancellation()
-                let queued = try await RawArchive.shared.activityExportIsQueued(receipt)
+                let queued = try await RawArchive.shared.activityExportIsQueued(result.receipt)
                 guard AccountScope.current == owner, !isDisconnectingAll else { return }
-                replaceRecords(from: "amazon", with: orders)
-                let count = orders.filter { $0.dataType == "purchased_product" }.count
-                amazonStatus = queued ? .partial(count: count, missing: ["cloud archive upload"]) : .done(count: count)
+
+                var orders = result.records
+                var missing: [String] = []
+                if result.coverage == .visibleRange {
+                    missing.append("older order history")
+                    let imported = Set(orders.map { "\($0.dataType)|\($0.itemID)" })
+                    orders += records.filter {
+                        $0.source == "amazon" && !imported.contains("\($0.dataType)|\($0.itemID)")
+                    }
+                }
+                replaceRecords(from: "amazon", with: orders, missing: missing)
+                let count = result.records.filter { $0.dataType == "purchased_product" }.count
+                if queued { missing.append("cloud archive upload") }
+                amazonStatus = missing.isEmpty ? .done(count: count) : .partial(count: count, missing: missing)
             } catch {
                 guard AccountScope.current == owner, !isDisconnectingAll else { return }
                 if case .cancelled? = error as? WebHistoryImporter.ImportError {
