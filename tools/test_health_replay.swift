@@ -38,7 +38,39 @@ struct HealthReplayChecks {
         let legacy = Data(#"{"hourlyActivity":[],"sports":[],"averageDailySteps":8400}"#.utf8)
         let cached = try JSONDecoder().decode(LifestyleHighlights.Summary.self, from: legacy)
         precondition(cached.averageDailySteps == 8400 && cached.chronotype == nil)
-        print("Apple Health replay checks passed")
+        try checkPendingUploads(rows: saved)
+        print("Apple Health replay and pending upload checks passed")
+    }
+
+    private static func checkPendingUploads(rows: [DistilledRecord]) throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let firstAccount = PendingHealthReplayStore(directory: root.appendingPathComponent("first"))
+        let secondAccount = PendingHealthReplayStore(directory: root.appendingPathComponent("second"))
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let stepSample = record("step_sample", id: "sample", extra: "steps=100")
+        let profileCharacteristic = record("biological_sex", id: "profile")
+        let first = try firstAccount.stage(rows + [stepSample, profileCharacteristic], now: Date(timeIntervalSince1970: 1))
+        let later = record("workout", id: "later", name: "Cycling")
+        let missing = PendingHealthReplayStore.missingSummaries(
+            local: rows + [later, stepSample, profileCharacteristic, record("age", id: "age")], cloud: rows
+        )
+        precondition(missing.map(\.itemID) == ["later"])
+        let second = try firstAccount.stage(missing, updatesSignals: false, now: Date(timeIntervalSince1970: 2))
+        precondition(first && second)
+        let other = try secondAccount.next()
+        precondition(other == nil)
+
+        // Reopen the store as if the app had restarted after a failed request.
+        let reopened = PendingHealthReplayStore(directory: firstAccount.directory)
+        guard let batch = try reopened.next() else { preconditionFailure("The queued upload disappeared") }
+        precondition(batch.records.map(\.itemID) == rows.map(\.itemID) && batch.updatesSignals)
+        try reopened.acknowledge(batch)
+        let remaining = try reopened.next()
+        precondition(remaining?.records.map(\.itemID) == ["later"] && remaining?.updatesSignals == false)
+        reopened.clear()
+        let afterDisconnect = try reopened.next()
+        precondition(afterDisconnect == nil)
     }
 
     private static func record(

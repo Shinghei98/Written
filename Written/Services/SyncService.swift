@@ -45,6 +45,66 @@ actor SyncService {
     /// by the next one. Same shape as `deleteSource`.
     private(set) var lastError: String?
 
+    private var healthReplayWorkers: [String: (id: UUID, task: Task<String?, Never>)] = [:]
+    private var suspendedHealthReplay: Set<String> = []
+
+    /// Share one worker per owner so retries preserve the order of captures.
+    func flushHealthReplay(owner: String) async -> String? {
+        while let worker = healthReplayWorkers[owner] {
+            let failure = await worker.task.value
+            if healthReplayWorkers[owner]?.id == worker.id {
+                healthReplayWorkers.removeValue(forKey: owner)
+            }
+            if let failure { return failure }
+        }
+        guard AccountScope.current == owner, !suspendedHealthReplay.contains(owner) else { return nil }
+
+        let id = UUID()
+        let task = Task { await self.drainHealthReplay(owner: owner) }
+        healthReplayWorkers[owner] = (id, task)
+        let failure = await task.value
+        if healthReplayWorkers[owner]?.id == id { healthReplayWorkers.removeValue(forKey: owner) }
+        return failure
+    }
+
+    func pauseHealthReplay(owner: String) async {
+        suspendedHealthReplay.insert(owner)
+        _ = await healthReplayWorkers[owner]?.task.value
+    }
+
+    func resumeHealthReplay(owner: String) {
+        suspendedHealthReplay.remove(owner)
+    }
+
+    private func drainHealthReplay(owner: String) async -> String? {
+        do {
+            let store = try PendingHealthReplayStore.forAccount(owner)
+            while AccountScope.current == owner, !suspendedHealthReplay.contains(owner),
+                  let batch = try store.next() {
+                if let failure = await push(source: "health", records: batch.records, expectedOwner: owner) {
+                    return failure
+                }
+                guard AccountScope.current == owner, !suspendedHealthReplay.contains(owner) else { return nil }
+                if batch.updatesSignals {
+                    let signals = LifestyleHighlights.replay(in: batch.records) ?? .empty
+                    if let failure = await pushHealthSignals(
+                        chronotype: signals.chronotype,
+                        sports: signals.sports,
+                        hourlyActivity: signals.hourlyActivity,
+                        averageDailySteps: signals.averageDailySteps,
+                        expectedOwner: owner
+                    ) {
+                        return failure
+                    }
+                }
+                try store.acknowledge(batch)
+            }
+            return nil
+        } catch {
+            return "Couldn't read or clear the saved Apple Health upload."
+        }
+    }
+
     // MARK: - Records
 
     /// Sources whose raw rows never reach Postgres.
@@ -114,7 +174,7 @@ actor SyncService {
     /// answers nil: there is nothing to report about rows that were never meant
     /// to travel.
     @discardableResult
-    func push(source: String, records: [DistilledRecord]) async -> String? {
+    func push(source: String, records: [DistilledRecord], expectedOwner: String? = nil) async -> String? {
         guard !Self.localOnlySources.contains(source) else { return nil }
         let sendable = records.filter {
             !Self.localOnlyTypes.contains("\($0.source)/\($0.dataType)")
@@ -144,6 +204,13 @@ actor SyncService {
             lastError = await SupabaseAuth.shared.lastTokenFailure?.message
                 ?? "your session couldn't be refreshed."
             return lastError
+        }
+
+        if let expectedOwner {
+            guard await SupabaseAuth.shared.userID == expectedOwner, AccountScope.current == expectedOwner,
+                  !suspendedHealthReplay.contains(expectedOwner) else {
+                return "Your Apple Health upload is waiting for the original account."
+            }
         }
 
         let payload = records.map(Self.row(for:))
@@ -357,7 +424,8 @@ actor SyncService {
         chronotype: LifestyleHighlights.Chronotype?,
         sports: [LifestyleHighlights.Sport],
         hourlyActivity: [Double],
-        averageDailySteps: Int?
+        averageDailySteps: Int?,
+        expectedOwner: String? = nil
     ) async -> String? {
         guard let token = await SupabaseAuth.shared.validAccessToken() else {
             lastError = await SupabaseAuth.shared.lastTokenFailure?.message
@@ -367,6 +435,11 @@ actor SyncService {
         guard let userID = await SupabaseAuth.shared.userID else {
             lastError = "you're not signed in."
             return lastError
+        }
+
+        if let expectedOwner, userID != expectedOwner || AccountScope.current != expectedOwner
+            || suspendedHealthReplay.contains(expectedOwner) {
+            return "Your Apple Health upload is waiting for the original account."
         }
 
         var signals: [String: Any] = ["user_id": userID, "updated_at": ISO8601DateFormatter().string(from: Date())]

@@ -452,6 +452,7 @@ final class DistillViewModel: ObservableObject {
         // signed in here. `AccountScope` already keys the directory, so this is
         // a second line rather than the only one.
         PendingEnvelopeStore.clear()
+        try? PendingHealthReplayStore.forAccount(AccountScope.current).clear()
 
         // **The raw archive is the strongest form of the same argument.** It is
         // whole calendars and whole libraries as the sources gave them, for an
@@ -570,11 +571,17 @@ final class DistillViewModel: ObservableObject {
     @Published private(set) var isHydrating = SupabaseAuth.hasStoredSession
 
     func restoreFromServer() {
+        let owner = AccountScope.current
         Task {
             guard let snapshot = await RestoreService.shared.hydrate() else {
                 isHydrating = false
                 return
             }
+            guard AccountScope.current == owner else {
+                isHydrating = false
+                return
+            }
+            queueMissingHealthSummaries(from: snapshot, owner: owner)
             apply(snapshot)
             isHydrating = false
             // After the server's version has landed, not before: adopting first
@@ -584,6 +591,7 @@ final class DistillViewModel: ObservableObject {
             adoptStoredCommunicationStyle()
             adoptStoredIdentity()
             repairIdentityPush(snapshot)
+            await retryPendingHealthReplay()
         }
     }
 
@@ -1478,6 +1486,35 @@ final class DistillViewModel: ObservableObject {
         sync(source: source, records: applied, missing: missing)
     }
 
+    private func queueMissingHealthSummaries(from snapshot: RestoreService.Snapshot, owner: String) {
+        guard SupabaseAuth.storedUserID == owner, !isDisconnectingAll,
+              snapshot.connectedSources.contains("health") else { return }
+        let missing = PendingHealthReplayStore.missingSummaries(local: records, cloud: snapshot.records)
+        guard !missing.isEmpty else { return }
+        do {
+            let store = try PendingHealthReplayStore.forAccount(owner)
+            if try store.next() == nil {
+                try store.stage(missing, updatesSignals: false)
+            }
+        } catch {
+            syncFailure = "Couldn't queue the missing Apple Health summaries."
+        }
+    }
+
+    /// Retry previously captured activity without invoking HealthKit.
+    func retryPendingHealthReplay() async {
+        guard !isDisconnectingAll, let owner = SupabaseAuth.storedUserID,
+              let store = try? PendingHealthReplayStore.forAccount(owner) else { return }
+        do {
+            guard try store.next() != nil else { return }
+            let failure = await SyncService.shared.flushHealthReplay(owner: owner)
+            guard AccountScope.current == owner, !isDisconnectingAll else { return }
+            syncFailure = failure
+        } catch {
+            syncFailure = "Couldn't read the saved Apple Health upload."
+        }
+    }
+
     /// Pushes the derived health figures on their own.
     ///
     /// They used to travel only as part of a distillation, which was fine while
@@ -1489,13 +1526,15 @@ final class DistillViewModel: ObservableObject {
         let sports = self.sports
         let hourly = self.hourlyActivity
         let steps = self.averageDailySteps
+        let owner = AccountScope.current
 
         Task.detached(priority: .utility) {
             await SyncService.shared.pushHealthSignals(
                 chronotype: chronotype,
                 sports: sports,
                 hourlyActivity: hourly,
-                averageDailySteps: steps
+                averageDailySteps: steps,
+                expectedOwner: owner
             )
         }
     }
@@ -1546,54 +1585,41 @@ final class DistillViewModel: ObservableObject {
         let steps = self.averageDailySteps
 
         let currentBans = bans
+        let owner = AccountScope.current
+        let stagedHealth: Bool
+        if source == "health", let account = SupabaseAuth.storedUserID, account == owner {
+            do {
+                stagedHealth = try PendingHealthReplayStore.forAccount(owner).stage(records)
+            } catch {
+                stagedHealth = false
+                syncFailure = "Couldn't queue the Apple Health upload. Written will try to send it now."
+            }
+        } else {
+            stagedHealth = false
+        }
 
         Task.detached(priority: .utility) { [weak self] in
-            // **The first failure, not the last.** These run back to back and
-            // each used to write the same `lastError`, so a later success wiped
-            // the reason an earlier call had recorded — and the record push is
-            // the first one, which is to say the one whose failure costs the
-            // whole distillation.
-            // **Every source pushes its records, Health included.** It used to
-            // take a branch that skipped `push` entirely and sent only the
-            // derived figures, which is why `distilled_records` held zero rows
-            // with `source = "health"` for every account that had ever
-            // connected it — while `health_signals` filled up normally, so
-            // nothing looked broken. The keep half of that change had landed
-            // (`distillHealth` writes the rows to `RecordStore`); the send half
-            // never did.
-            //
-            // `push` withholds `health/biological_sex` at the wire and
-            // `apply(_:)` carries it across a hydration, so the protected
-            // characteristic still never leaves the device and still appears in
-            // its owner's own export. The other four types travel.
-            var failure = await SyncService.shared.push(source: source, records: records)
-
-            if source == "health" {
-                // One edge case `push` cannot cover. It returns early when rows
-                // existed and *every* one was withheld — right in general, but
-                // for Health that is a real shape: a library with a date of
-                // birth and a sex and nothing else. `append_source_records` is
-                // what normally records the connection, so without this such a
-                // person's Health would read as never connected.
-                let everyRowWithheld =
-                    !records.isEmpty && records.allSatisfy(SyncService.isLocalOnly)
-                if everyRowWithheld {
-                    let connection = await SyncService.shared.pushConnection(
-                        source: "health", recordCount: 0
-                    )
-                    if failure == nil { failure = connection }
-                }
-
-                // The derived figures travel too, and separately: they are a
-                // reading of the rows rather than a copy of them, and the
-                // dashboard reads them without touching `distilled_records`.
-                let signals = await SyncService.shared.pushHealthSignals(
-                    chronotype: chronotype,
-                    sports: sports,
-                    hourlyActivity: hourly,
-                    averageDailySteps: steps
+            // The Health queue checkpoints both uploads. If local staging fails,
+            // the existing direct sync still gets a chance to save the rows.
+            var failure: String?
+            if stagedHealth {
+                failure = await SyncService.shared.flushHealthReplay(owner: owner)
+            } else {
+                let rows = source == "health" ? PendingHealthReplayStore.cloudRecords(in: records) : records
+                failure = await SyncService.shared.push(
+                    source: source, records: rows, expectedOwner: source == "health" ? owner : nil
                 )
-                if failure == nil { failure = signals }
+
+                if source == "health" {
+                    let signals = await SyncService.shared.pushHealthSignals(
+                        chronotype: chronotype,
+                        sports: sports,
+                        hourlyActivity: hourly,
+                        averageDailySteps: steps,
+                        expectedOwner: owner
+                    )
+                    if failure == nil { failure = signals }
+                }
             }
             // The ban list rides along, not only when it changes.
             //
@@ -1603,11 +1629,16 @@ final class DistillViewModel: ObservableObject {
             // into each record's `extra`, but the *list* is what re-applies them
             // to a future distill, so without it a reinstall resurrects
             // everything the user rejected.
-            let bansFailure = await SyncService.shared.pushBans(currentBans)
-            if failure == nil { failure = bansFailure }
+            if source != "health" || AccountScope.current == owner {
+                let bansFailure = await SyncService.shared.pushBans(currentBans)
+                if failure == nil { failure = bansFailure }
+            }
 
             let outcome = failure
-            await MainActor.run { self?.syncFailure = outcome }
+            await MainActor.run {
+                guard source != "health" || AccountScope.current == owner else { return }
+                self?.syncFailure = outcome
+            }
         }
 
         dualWriteToVault(source: source, records: records, missing: missing)
@@ -2779,7 +2810,10 @@ final class DistillViewModel: ObservableObject {
     func disconnectAll() {
         guard !isDisconnectingAll else { return }
         isDisconnectingAll = true
+        let owner = AccountScope.current
         Task {
+            // Settle uploads before erasing the account's cloud rows.
+            await SyncService.shared.pauseHealthReplay(owner: owner)
             // Revocation first and unconditionally: a token thrown away cannot
             // be used for a retry that is not going to be offered anyway.
             await googleOAuth.revoke()
@@ -2794,9 +2828,12 @@ final class DistillViewModel: ObservableObject {
 
             if let failure = await SyncService.shared.deleteEverything() {
                 saveError = "Couldn't disconnect everything — \(failure)"
+                await SyncService.shared.resumeHealthReplay(owner: owner)
                 isDisconnectingAll = false
                 return
             }
+
+            try? PendingHealthReplayStore.forAccount(owner).clear()
 
             // **The vault half, which for a long time did not exist.** The call
             // above empties four tables in `public` and names none of the ones
@@ -2854,6 +2891,7 @@ final class DistillViewModel: ObservableObject {
             // The page holds its own copy, so it has to be told rather than
             // left to notice. `distillationCleared` is what Memories watches.
             distillationCleared &+= 1
+            await SyncService.shared.resumeHealthReplay(owner: owner)
             isDisconnectingAll = false
         }
     }

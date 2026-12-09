@@ -203,6 +203,7 @@ struct AppShell: View {
             // The gender and interest answers, for the same reason and by the
             // same route — collected two screens before a view model exists.
             viewModel.adoptStoredIdentity()
+            await viewModel.retryPendingHealthReplay()
         }
         // ARCHIVED-SPOTIFY — **suspended, because Spotify is offered again for
         // the data-collection prototype.** This is the edit that decides
@@ -326,6 +327,9 @@ struct AppShell: View {
         // Without an animation: this corrects a state that should never have
         // persisted, and sliding it back would perform an exit the user never
         // asked for and did not see begin.
+        .onChange(of: reachability.isOnline) { online in
+            if online { Task { await viewModel.retryPendingHealthReplay() } }
+        }
         .onChange(of: scenePhase) { phase in
             // A kept Netflix or Crunchyroll login refreshes its history at most
             // weekly, silently, when the app comes back — see
@@ -333,6 +337,7 @@ struct AppShell: View {
             if phase == .active {
                 viewModel.refreshStreamingIfDue()
                 viewModel.importSafariIfDelivered()
+                Task { await viewModel.retryPendingHealthReplay() }
             }
             // **`.inactive` as well as `.background`, and `.inactive` is the one
             // that matters.** Raising the app switcher makes the app inactive
