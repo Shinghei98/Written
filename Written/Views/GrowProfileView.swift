@@ -2756,7 +2756,8 @@ struct SourcePickerSheet: View {
     /// 2026-12-01): an app using HealthKit must say so in its interface, and
     /// with the line gone the row read only "Apple Health". Do not remove it.
     static func note(forSource source: String) -> String? {
-        source == "health" ? "Uses HealthKit to read your workouts and activity" : nil
+        if ActivityExportSource(rawValue: source) != nil { return "Import a CSV" }
+        return source == "health" ? "Uses HealthKit to read your workouts and activity" : nil
     }
 
     /// The height the sheet asks for: the header, plus a row each.
@@ -2816,6 +2817,9 @@ struct SourcePickerSheet: View {
     /// Says how many choices there are, because the answer changes the sentence:
     /// "either one" is nonsense above a single row.
     private var subtitle: String {
+        if sources.contains(where: { ActivityExportSource(rawValue: $0) != nil }) {
+            return "Choose a source to connect or import."
+        }
         switch sources.count {
         case 0 where !modality.plannedApps.isEmpty: return "Coming soon."
         case 0: return "Nothing here can be connected from this device."

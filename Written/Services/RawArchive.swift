@@ -248,7 +248,7 @@ actor RawArchive {
     }
 
     private func stageReplay(
-        _ envelope: [String: Any], filename: String, source: ReplayArchiveSource
+        _ envelope: [String: Any], filename: String, source: ReplayArchiveSource, owner: String? = nil
     ) -> Bool {
         guard let json = try? JSONSerialization.data(withJSONObject: envelope, options: [.sortedKeys]),
               let compressed = ReplayArchiveFormat.gzip(json)
@@ -261,7 +261,106 @@ actor RawArchive {
             count("over_object_limit:\(source.rawValue)")
             return false
         }
-        return stage(compressed, filename: filename, source: source.rawValue)
+        return stage(compressed, filename: filename, source: source.rawValue,
+                     owner: owner, enforceSpoolLimit: !source.isActivityExport)
+    }
+
+    enum ActivityExportError: LocalizedError {
+        case unavailable
+        case chooseCSV
+        case emptyFile
+
+        var errorDescription: String? {
+            switch self {
+            case .unavailable: return "Written couldn’t prepare this file for upload. Check that you’re signed in and try again."
+            case .chooseCSV: return "Choose a CSV file."
+            case .emptyFile: return "This CSV is empty. Choose a file with your activity."
+            }
+        }
+    }
+
+    struct ActivityReceipt: Sendable {
+        fileprivate let owner: String
+        fileprivate let manifest: String
+    }
+
+    func stageActivityCSV(_ url: URL, source: ReplayArchiveSource, owner: String) throws -> ActivityReceipt {
+        guard url.pathExtension.lowercased() == "csv" else { throw ActivityExportError.chooseCSV }
+        try Task.checkCancellation()
+        guard source.isActivityExport, AppConfig.rawArchiveEnabled, AppConfig.internalAPIReplayEnabled,
+              SupabaseAuth.storedUserID == owner, !erasingOwners.contains(owner) else {
+            throw ActivityExportError.unavailable
+        }
+        let run = CaptureRun(id: UUID(), owner: owner, source: source, startedAt: Date())
+        let manifestName = ReplayArchiveFormat.manifestName(runKey: run.key)
+        var complete = false
+        defer {
+            if !complete {
+                removeActivityRun(run)
+            }
+        }
+
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        var digest = SHA256()
+        var byteCount: Int64 = 0
+        var pageCount = 0
+        while let part = try file.read(upToCount: 1024 * 1024), !part.isEmpty {
+            try Task.checkCancellation()
+            pageCount += 1
+            let page: [String: Any] = [
+                "kind": "activity_csv_part",
+                "source": source.rawValue,
+                "capture_run_id": run.id.uuidString,
+                "page_number": pageCount,
+                "offset": byteCount,
+                "body_bytes": part.count,
+                "body_sha256": Self.activityChecksum(SHA256.hash(data: part)),
+                "body_base64": part.base64EncodedString(),
+            ]
+            guard stageReplay(page, filename: ReplayArchiveFormat.pageName(runKey: run.key, number: pageCount),
+                              source: source, owner: owner) else { throw ActivityExportError.unavailable }
+            digest.update(data: part)
+            byteCount += Int64(part.count)
+        }
+        guard byteCount > 0 else { throw ActivityExportError.emptyFile }
+        try Task.checkCancellation()
+        let manifest: [String: Any] = [
+            "schema": "written-activity-csv-v1",
+            "capture_status": "complete",
+            "source": source.rawValue,
+            "capture_run_id": run.id.uuidString,
+            "finished_at": ISO8601DateFormatter().string(from: Date()),
+            "page_count": pageCount,
+            "original_file": [
+                "content_type": "text/csv", "bytes": byteCount, "sha256": Self.activityChecksum(digest.finalize()),
+            ],
+        ]
+        guard stageReplay(manifest, filename: manifestName, source: source, owner: owner) else {
+            throw ActivityExportError.unavailable
+        }
+        complete = true
+        return ActivityReceipt(owner: owner, manifest: manifestName)
+    }
+
+    private static func activityChecksum(_ digest: SHA256.Digest) -> String {
+        digest.map { String(format: "%02x", $0) }.joined()
+    }
+
+    private func removeActivityRun(_ run: CaptureRun) {
+        let prefix = run.key + "__"
+        for file in staged(for: run.owner) where file.lastPathComponent.hasPrefix(prefix) {
+            try? FileManager.default.removeItem(at: file)
+        }
+    }
+
+    func activityExportIsQueued(_ receipt: ActivityReceipt) throws -> Bool {
+        guard AccountScope.current == receipt.owner, !erasingOwners.contains(receipt.owner) else {
+            throw CancellationError()
+        }
+        return staged(for: receipt.owner).contains { $0.lastPathComponent == receipt.manifest }
     }
 
     /// One HTTP response, exactly as it arrived.
@@ -339,9 +438,13 @@ actor RawArchive {
         _ = stage(squeezed, filename: Self.name(source: source, endpoint: endpoint, at: Date()), source: source)
     }
 
-    private func stage(_ bytes: Data, filename: String, source: String) -> Bool {
+    private func stage(
+        _ bytes: Data, filename: String, source: String, owner expectedOwner: String? = nil,
+        enforceSpoolLimit: Bool = true
+    ) -> Bool {
         let owner = AccountScope.current
-        guard !erasingOwners.contains(owner), let directory = Self.directory(for: owner) else {
+        guard expectedOwner == nil || expectedOwner == owner,
+              !erasingOwners.contains(owner), let directory = Self.directory(for: owner) else {
             count("no_directory")
             return false
         }
@@ -349,9 +452,12 @@ actor RawArchive {
         // which of somebody's data to drop is not a decision a size limit
         // should be making, and a silently-pruned archive is worse than one
         // that stopped and said so.
-        if stagedBytes() + bytes.count > AppConfig.rawArchiveMaxBytes {
-            count("over_ceiling:\(source)")
-            return false
+        if enforceSpoolLimit {
+            let queued = staged().filter { !ReplayArchiveFormat.isActivityExportObject($0.lastPathComponent) }
+            if queued.reduce(0, { $0 + Self.fileSize($1) }) + bytes.count > AppConfig.rawArchiveMaxBytes {
+                count("over_ceiling:\(source)")
+                return false
+            }
         }
         let url = directory.appendingPathComponent(filename)
         do {
@@ -411,9 +517,11 @@ actor RawArchive {
     /// **Reported rather than assumed.** An archive nobody sized is one that
     /// surprises somebody at five hundred users.
     func stagedBytes() -> Int {
-        staged().reduce(0) { total, url in
-            total + ((try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int ?? 0)
-        }
+        staged().reduce(0) { $0 + Self.fileSize($1) }
+    }
+
+    private static func fileSize(_ url: URL) -> Int {
+        (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
     }
 
     // MARK: - Sending
@@ -487,6 +595,7 @@ actor RawArchive {
         defer { flushingReplayArchives.remove(owner) }
 
         pruneExpiredYouTubeSpool(owner: owner)
+        pruneUnfinishedActivityExports(owner: owner)
         guard !erasingOwners.contains(owner),
               staged(for: owner).contains(where: { permittedReplaySource(for: $0) != nil }),
               await SupabaseAuth.shared.currentUserID() == owner,
@@ -533,6 +642,9 @@ actor RawArchive {
 
     private func permittedReplaySource(for file: URL) -> ReplayArchiveSource? {
         let name = file.lastPathComponent
+        if let source = ReplayArchiveSource.activityExports.first(where: { ReplayArchiveFormat.isRunObject(name, source: $0) }) {
+            return source
+        }
         if name.hasPrefix(ReplayArchiveSource.appleMusic.filenamePrefix) {
             return MusicAuthorization.currentStatus == .authorized ? .appleMusic : nil
         }
@@ -554,6 +666,19 @@ actor RawArchive {
             return .youtube
         }
         return nil
+    }
+
+    /// A file only becomes eligible for upload once its complete manifest
+    /// exists. Remove parts left behind when iOS interrupted the local staging.
+    private func pruneUnfinishedActivityExports(owner: String) {
+        let files = staged(for: owner)
+        let pending = Set(files.map(\.lastPathComponent))
+        for file in files {
+            if let manifest = ReplayArchiveFormat.activityManifest(for: file.lastPathComponent),
+               !pending.contains(manifest) {
+                try? FileManager.default.removeItem(at: file)
+            }
+        }
     }
 
     private func pruneExpiredYouTubeSpool(owner: String) {

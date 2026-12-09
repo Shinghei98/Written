@@ -29,6 +29,7 @@ final class DistillViewModel: ObservableObject {
     @Published var hboMaxStatus: SourceStatus = .idle
     @Published var twitterStatus: SourceStatus = .idle
     @Published var showsXArchiveConsent = false
+    @Published var activityExportSource: ActivityExportSource?
     @Published private(set) var xArchiveAccount: String?
     @Published var duolingoStatus: SourceStatus = .idle
     @Published var photosStatus: SourceStatus = .idle
@@ -365,6 +366,10 @@ final class DistillViewModel: ObservableObject {
     }
 
     private func dispatchDistill(source: String) {
+        if AppConfig.internalAPIReplayEnabled, let export = ActivityExportSource(rawValue: source) {
+            if !isDisconnectingAll { activityExportSource = export }
+            return
+        }
         switch source {
         case "youtube": distillYouTube()
         case "apple_music": distillAppleMusic()
@@ -435,6 +440,7 @@ final class DistillViewModel: ObservableObject {
     /// The device copy is a cache in front of that, and a cache that outlived
     /// the session would be retention with extra steps.
     func signOutLocalState() {
+        activityExportSource = nil
         googleOAuth.disconnect()
         googleCalendarOAuth.disconnect()
         outlookCalendarOAuth.disconnect()
@@ -2870,6 +2876,7 @@ final class DistillViewModel: ObservableObject {
     func disconnectAll() {
         guard !isDisconnectingAll else { return }
         isDisconnectingAll = true
+        activityExportSource = nil
         xImportTask?.cancel()
         twitchImportTask?.cancel()
         steamImportTask?.cancel()

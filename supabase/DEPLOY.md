@@ -448,3 +448,23 @@ and the recorded endpoint failures. A successful response can still omit
 private game details. Saved runs can be replayed with Written or authorized
 service access and do not require a fresh Steam login. Disconnect All and
 Written account deletion remove the archives.
+
+## Internal activity CSV imports
+
+Debug builds offer an activity file import from Media → Netflix and Games →
+PlayStation or Xbox. The user selects one CSV to save to the existing private
+`raw-source-archives` bucket. No database migration or provider credentials are
+required. Netflix exports viewing activity by profile. For PlayStation, save
+only the gameplay worksheet of the requested workbook as CSV. For Xbox, import
+a gameplay-only CSV when the user has one. Microsoft does not document a
+complete self-service Xbox play-history export.
+
+Storage keys use `<owner>/<source>__<run-id>__<object>.json.gz`, with a source of
+`netflix_export`, `playstation_export`, or `xbox_export`. Written uploads the
+manifest after Storage acknowledges all parts. To replay a run, download its
+manifest and numbered parts into the same directory and run
+`python3 tools/replay_activity_csv.py <manifest.json.gz> <output.csv>`. The
+script checks the part offsets and hashes, then verifies the original file's
+length and SHA-256 before creating the CSV. It preserves all supplied bytes,
+including repeated rows, encoding, and newline style. Disconnect All and
+Written account deletion also remove these archives.

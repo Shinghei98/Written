@@ -8,6 +8,13 @@ enum ReplayArchiveSource: String, CaseIterable, Sendable {
     case googleCalendar = "google_calendar"
     case outlookCalendar = "outlook_calendar"
     case youtube
+    case netflixExport = "netflix_export"
+    case playStationExport = "playstation_export"
+    case xboxExport = "xbox_export"
+
+    static let activityExports: [Self] = [.netflixExport, .playStationExport, .xboxExport]
+
+    var isActivityExport: Bool { Self.activityExports.contains(self) }
 
     var filenamePrefix: String { rawValue + "__" }
 }
@@ -76,7 +83,19 @@ enum ReplayArchiveFormat {
         return Date(timeIntervalSince1970: Double(milliseconds) / 1000)
     }
 
+    static func isActivityExportObject(_ filename: String) -> Bool {
+        ReplayArchiveSource.activityExports.contains { isRunObject(filename, source: $0) }
+    }
+
+    static func activityManifest(for filename: String) -> String? {
+        guard isActivityExportObject(filename), let separator = filename.range(of: "__page-", options: .backwards) else {
+            return nil
+        }
+        return manifestName(runKey: String(filename[..<separator.lowerBound]))
+    }
+
     static func canUpload(_ filename: String, withPending pending: Set<String>) -> Bool {
+        if let manifest = activityManifest(for: filename) { return pending.contains(manifest) }
         guard filename.hasSuffix("__manifest.json.gz") else { return true }
         let prefix = filename.dropLast("manifest.json.gz".count) + "page-"
         return !pending.contains { $0.hasPrefix(prefix) }
