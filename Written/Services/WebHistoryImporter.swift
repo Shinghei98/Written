@@ -63,6 +63,12 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
         /// Temporary, visible sign-in and read without login capture or tracing.
         var oneTimeImport = false
         var allowsMainFrameURL: ((URL) -> Bool)?
+        var alternateActionTitle: String?
+        /// Keep the signed-in browser visible if the site needs another navigation step.
+        var emptyReadPrompt: String?
+        var emptyReadRedirect: ((URL) -> URL?)?
+        /// Scripts that wait for their own content can start as soon as navigation completes.
+        var settleBeforeReading = true
         var contentMode: WKWebpagePreferences.ContentMode = .recommended
         var scriptArguments: [String: Bool] = [:]
         var usesNativeAmazonReader = false
@@ -78,11 +84,13 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
 
     enum ImportError: LocalizedError {
         case cancelled
+        case alternateSelected
         case failed(String)
 
         var errorDescription: String? {
             switch self {
             case .cancelled: return "Sign-in was cancelled."
+            case .alternateSelected: return nil
             case .failed(let message): return message
             }
         }
@@ -259,6 +267,12 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
                 systemItem: .cancel,
                 primaryAction: UIAction { [weak self] _ in self?.finish(.failure(ImportError.cancelled)) }
             )
+            if let title = config.alternateActionTitle {
+                controller.navigationItem.rightBarButtonItem = UIBarButtonItem(
+                    title: title,
+                    primaryAction: UIAction { [weak self] _ in self?.finish(.failure(ImportError.alternateSelected)) }
+                )
+            }
             let navigation = UINavigationController(rootViewController: controller)
             navigation.presentationController?.delegate = self
             host = navigation
@@ -420,10 +434,14 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
         trace("address changed", webView)
 #endif
         guard !finished, !running, let url = webView.url, config.isReady(url) else { return }
+        let delay: UInt64 = config.settleBeforeReading ? 1_500_000_000 : 150_000_000
         Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            try? await Task.sleep(nanoseconds: delay)
             guard let self, !self.finished, !self.running,
                   let now = webView.url, self.config.isReady(now) else { return }
+            // A full navigation will call didFinish. The shorter delay is for
+            // client-side URL changes, where that callback does not arrive.
+            guard self.config.settleBeforeReading || !webView.isLoading else { return }
             self.startReading(webView)
         }
     }
@@ -457,7 +475,9 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
         var lastDetail = ""
         var triedNativeOrders = false
         for attempt in 1...3 {
-            await settle(webView)
+            if config.settleBeforeReading || attempt > 1 {
+                await settle(webView)
+            }
             guard !finished else { return }
             if config.oneTimeImport, webView.url.map(config.isReady) != true {
                 if readingHidden {
@@ -480,6 +500,15 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
                     config.script, arguments: config.scriptArguments, in: nil,
                     contentWorld: config.orderProgress == nil ? .page : Self.orderProgressWorld
                 )
+                if let text = result as? String, text.isEmpty, let prompt = config.emptyReadPrompt {
+                    running = false
+                    if let url = webView.url, let next = config.emptyReadRedirect?(url) {
+                        webView.load(URLRequest(url: next))
+                    } else {
+                        (host as? UINavigationController)?.topViewController?.navigationItem.prompt = prompt
+                    }
+                    return
+                }
                 guard let text = result as? String, !text.isEmpty else {
                     throw ImportError.failed("Nothing came back from that page. Please try again.")
                 }

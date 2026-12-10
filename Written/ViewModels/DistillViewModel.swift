@@ -193,6 +193,7 @@ final class DistillViewModel: ObservableObject {
     private var orderAuthenticated = false
     private var orderProgressRun: UUID?
     private var xImportTask: Task<Void, Never>?
+    private var duolingoImportTask: Task<Void, Never>?
     private var twitchImportTask: Task<Void, Never>?
     private var steamImportTask: Task<Void, Never>?
 
@@ -373,7 +374,8 @@ final class DistillViewModel: ObservableObject {
     }
 
     private func dispatchDistill(source: String) {
-        if AppConfig.internalAPIReplayEnabled, let export = ActivityExportSource(rawValue: source) {
+        if AppConfig.internalAPIReplayEnabled, let export = ActivityExportSource(rawValue: source),
+           Modality.allCases.contains(where: { $0.sources.contains(source) }) {
             if !isDisconnectingAll { activityExportSource = export }
             return
         }
@@ -462,6 +464,7 @@ final class DistillViewModel: ObservableObject {
         xboxOAuth.disconnect()
         resetOrderImport()
         xImportTask?.cancel()
+        duolingoImportTask?.cancel()
         twitchImportTask?.cancel()
         steamImportTask?.cancel()
         xOAuth.cancelInteractiveSignIn()
@@ -1210,21 +1213,51 @@ final class DistillViewModel: ObservableObject {
     /// **Outlook, which is the third calendar and the second one that can fail
     /// for a reason the person cannot fix.**
     ///
-    /// **Duolingo**: username → "Is this you?" → rows, compared with the last
-    /// read kept here for per-language XP change — see `DuolingoDistiller`.
+    /// Duolingo archives the provider response before creating learning rows.
     func distillDuolingo() {
-        guard !duolingoStatus.isRunning else { return }
+        guard duolingoImportTask == nil, !isDisconnectingAll else { return }
+        let owner = AccountScope.current
+        let previous = records.filter { $0.source == "duolingo" }
         duolingoStatus = .running
-        Task {
+        duolingoImportTask = Task {
+            defer { duolingoImportTask = nil }
             do {
-                let newRecords = try await DuolingoDistiller().distill(previous: records.filter { $0.source == "duolingo" })
-                replaceRecords(from: "duolingo", with: newRecords)
-                duolingoStatus = .done(count: newRecords.count)
-            } catch DuolingoDistiller.DuolingoError.cancelled {
-                duolingoStatus = .idle
+                let result = try await DuolingoDistiller().distill(previous: previous)
+                guard AccountScope.current == owner, !isDisconnectingAll else { return }
+                saveDuolingoRecords(result, reportsStatus: true)
             } catch {
-                duolingoStatus = Self.status(after: error)
+                guard AccountScope.current == owner else { return }
+                if case DuolingoDistiller.DuolingoError.cancelled = error {
+                    duolingoStatus = .idle
+                } else {
+                    duolingoStatus = isDisconnectingAll || error is CancellationError ? .idle : Self.status(after: error)
+                }
             }
+        }
+    }
+
+    func refreshDuolingoIfDue() {
+        guard duolingoImportTask == nil, !isDisconnectingAll, DuolingoDistiller.isDue else { return }
+        let owner = AccountScope.current
+        let previous = records.filter { $0.source == "duolingo" }
+        duolingoImportTask = Task {
+            defer { duolingoImportTask = nil }
+            guard let result = await DuolingoDistiller.refresh(previous: previous, owner: owner),
+                  AccountScope.current == owner, !isDisconnectingAll else { return }
+            saveDuolingoRecords(result, reportsStatus: false)
+        }
+    }
+
+    private func saveDuolingoRecords(_ result: DuolingoDistiller.ImportResult, reportsStatus: Bool) {
+        let missing = result.archiveStaged ? [] : ["raw_archive"]
+        replaceRecords(from: "duolingo", with: result.records, missing: missing)
+        if reportsStatus {
+            duolingoStatus = missing.isEmpty
+                ? .done(count: result.records.count)
+                : .partial(count: result.records.count, missing: missing)
+        }
+        if result.archiveStaged {
+            Task(priority: .utility) { await RawArchive.shared.flushReplayArchives() }
         }
     }
 
@@ -1585,15 +1618,7 @@ final class DistillViewModel: ObservableObject {
         // A tester's photo upload that iOS cut short carries on.
         LibraryPhotoUploader.resumeIfOwed()
         guard !isDistilling else { return }
-        // Duolingo's weekly re-read, for per-language change over time.
-        if DuolingoDistiller.isDue {
-            let previous = records.filter { $0.source == "duolingo" }
-            Task {
-                if let fresh = await DuolingoDistiller.refresh(previous: previous) {
-                    replaceRecords(from: "duolingo", with: fresh)
-                }
-            }
-        }
+        refreshDuolingoIfDue()
         for source in StreamingCredentials.services {
             if AppConfig.internalAPIReplayEnabled, OrderHistorySource(rawValue: source) != nil { continue }
             guard StreamingCredentials.isDue(source) else { continue }
@@ -3094,6 +3119,7 @@ final class DistillViewModel: ObservableObject {
         orderImportSheet = nil
         resetOrderImport()
         xImportTask?.cancel()
+        duolingoImportTask?.cancel()
         twitchImportTask?.cancel()
         steamImportTask?.cancel()
         xOAuth.cancelInteractiveSignIn()

@@ -227,9 +227,8 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         // since it's so unreliable"): `"app_store"` comes back here, and
         // `tools/app_store_probes.py` re-writes `LSApplicationQueriesSchemes`,
         // which was emptied so the shipped app declares no unused schemes.
-        // PlayStation and Xbox accept user-supplied gameplay CSVs in internal builds.
-        case .games:
-            return ["steam", "twitch"] + (AppConfig.internalAPIReplayEnabled ? ["playstation", "xbox"] : [])
+        // ARCHIVED-PLAYSTATION and ARCHIVED-XBOX: gameplay imports are paused.
+        case .games: return ["steam", "twitch"]
         // Retail account connections for saved pets and purchased products.
         case .pets: return ["chewy", "petsmart", "petco"]
         }
@@ -301,6 +300,7 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         switch self {
         // The device library follows Apple Music into Media.
         case .media: return sources + ["music_library"]
+        case .games: return sources + ["playstation", "xbox"]
         default: return sources
         }
     }
