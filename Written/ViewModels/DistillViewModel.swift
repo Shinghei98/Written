@@ -373,7 +373,8 @@ final class DistillViewModel: ObservableObject {
     }
 
     private func dispatchDistill(source: String) {
-        if AppConfig.internalAPIReplayEnabled, let export = ActivityExportSource(rawValue: source) {
+        if AppConfig.internalAPIReplayEnabled, let export = ActivityExportSource(rawValue: source),
+           Modality.allCases.contains(where: { $0.sources.contains(source) }) {
             if !isDisconnectingAll { activityExportSource = export }
             return
         }
