@@ -232,6 +232,7 @@ struct AppShell: View {
         .task {
             await viewModel.refreshOrderArchives()
             await RawArchive.shared.flushReplayArchives()
+            viewModel.refreshDuolingoIfDue()
         }
         .onReceive(NotificationCenter.default.publisher(for: RawArchive.orderArchiveChanged)) { _ in
             Task { @MainActor in await viewModel.refreshOrderArchives() }

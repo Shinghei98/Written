@@ -1,15 +1,13 @@
 import SwiftUI
 import UIKit
 
-/// **Duolingo — Interests, by username only** (owner, 2026-11-29). Duolingo
-/// publishes a profile's learning record at an undocumented, unauthenticated
-/// endpoint, `/2017-06-30/users?username=…`, so the connection is: enter a
-/// username → **preview "Is this you?"** → confirm → distil. No password, no
-/// sign-in page, nothing stored but the username (for the weekly refresh).
+/// Sign in on Duolingo's own page and try to read your account's learning
+/// summary in the temporary browser. A public profile lookup is the fallback.
+/// The browser does not capture credentials. A username, if available,
+/// enables public refresh.
 ///
-/// - **The preview is the safeguard**: a username can name anybody, and
-///   Duolingo profiles are public; the person confirms the name, streak and
-///   languages are theirs before anything is kept.
+/// - Preview a public profile when neither the signed-in page nor a previous
+///   confirmed import identifies it as the learner's own account.
 /// - **XP is effort, never proficiency.** Rows say "XP", never "fluent" or a
 ///   level; the course's crowns are kept as Duolingo states them.
 /// - **Change over time**: each read is compared with the last one kept on the
@@ -31,30 +29,73 @@ struct DuolingoDistiller {
         }
     }
 
-    static var storedUsernameKey: String { AccountScope.key("duolingo-username") }
-    static var refreshedKey: String { AccountScope.key("duolingo-refreshed") }
-
-    /// Connect: ask, fetch, preview, confirm, build rows.
-    @MainActor
-    func distill(previous: [DistilledRecord]) async throws -> [DistilledRecord] {
-        let username = try await Self.askUsername(prefill: UserDefaults.standard.string(forKey: Self.storedUsernameKey))
-        let user = try await Self.fetch(username)
-        guard try await Self.confirm(user) else { throw DuolingoError.cancelled }
-        UserDefaults.standard.set(username, forKey: Self.storedUsernameKey)
-        UserDefaults.standard.set(Date(), forKey: Self.refreshedKey)
-        return Self.records(user, previous: previous, collectedAt: Date())
+    struct ImportResult {
+        let records: [DistilledRecord]
+        let archiveStaged: Bool
     }
 
-    /// The weekly refresh: stored username, no questions, nil on any failure.
-    static func refresh(previous: [DistilledRecord]) async -> [DistilledRecord]? {
-        guard let username = UserDefaults.standard.string(forKey: storedUsernameKey),
-              let user = try? await fetch(username) else { return nil }
-        UserDefaults.standard.set(Date(), forKey: refreshedKey)
-        return records(user, previous: previous, collectedAt: Date())
+    private struct LearningSnapshot {
+        let profile: [String: Any]
+        let request: URLRequest
+        let body: Data
+        let status: Int
+        let filtered: Bool
+    }
+
+    static var storedUsernameKey: String { AccountScope.key("duolingo-username") }
+    static var refreshedKey: String { AccountScope.key("duolingo-refreshed") }
+    private static var archiveStagedKey: String { AccountScope.key("duolingo-replay-staged") }
+    private static let learningFields = [
+        "id", "username", "name", "bio", "profileCountry", "creationDate",
+        "motivation", "hasPlus", "hasRecentActivity15", "totalXp", "xpGoal",
+        "streak", "streakData", "currentCourseId", "fromLanguage",
+        "learningLanguage", "courses", "achievements", "_achievements", "currentCourse",
+    ]
+    private static let loginURL = URL(string: "https://www.duolingo.com/log-in")!
+    private static let accountURL = URL(string: "https://www.duolingo.com/settings/account")!
+    private static let duolingoHosts: Set<String> = ["www.duolingo.com", "duolingo.com"]
+    private static let signInHosts = duolingoHosts.union([
+        "accounts.google.com", "www.facebook.com", "m.facebook.com", "facebook.com", "appleid.apple.com"
+    ])
+
+    /// Connect: read the learning summary and confirm only unidentified profiles.
+    @MainActor
+    func distill(previous: [DistilledRecord]) async throws -> ImportResult {
+        let owner = AccountScope.current
+        let result: (snapshot: LearningSnapshot, isOwnAccount: Bool)
+        do {
+            result = try await Self.signInForProfile()
+        } catch WebHistoryImporter.ImportError.alternateSelected {
+            let username = try await Self.askUsername(prefill: UserDefaults.standard.string(forKey: Self.storedUsernameKey))
+            result = (try await Self.fetch(username), false)
+        } catch WebHistoryImporter.ImportError.cancelled {
+            throw DuolingoError.cancelled
+        }
+        let user = result.snapshot.profile
+        let profileID = user["id"].map { String(describing: $0) } ?? ""
+        let previouslyConnected = !profileID.isEmpty && profileID.utf8.allSatisfy { (48...57).contains($0) }
+            && previous.contains { $0.source == "duolingo" && $0.dataType == "profile" && $0.itemID == profileID }
+        if !result.isOwnAccount && !previouslyConnected {
+            guard try await Self.confirm(user) else { throw DuolingoError.cancelled }
+        }
+        return try await Self.save(result.snapshot, owner: owner, previous: previous)
+    }
+
+    /// Refreshes the previously connected public profile without opening a browser.
+    static func refresh(previous: [DistilledRecord], owner: String) async -> ImportResult? {
+        guard AccountScope.current == owner,
+              let username = UserDefaults.standard.string(forKey: storedUsernameKey),
+              let snapshot = try? await fetch(username) else { return nil }
+        let previousID = previous.first { $0.source == "duolingo" && $0.dataType == "profile" }?.itemID
+        let returnedID = snapshot.profile["id"].map { String(describing: $0) }
+        if let previousID, previousID != "me", returnedID != previousID { return nil }
+        return try? await save(snapshot, owner: owner, previous: previous)
     }
 
     static var isDue: Bool {
         guard UserDefaults.standard.string(forKey: storedUsernameKey) != nil else { return false }
+        if AppConfig.rawArchiveEnabled, SupabaseAuth.storedUserID != nil,
+           !UserDefaults.standard.bool(forKey: archiveStagedKey) { return true }
         guard let last = UserDefaults.standard.object(forKey: refreshedKey) as? Date else { return true }
         return Date().timeIntervalSince(last) > 7 * 24 * 3600
     }
@@ -62,22 +103,285 @@ struct DuolingoDistiller {
     static func forget() {
         UserDefaults.standard.removeObject(forKey: storedUsernameKey)
         UserDefaults.standard.removeObject(forKey: refreshedKey)
+        UserDefaults.standard.removeObject(forKey: archiveStagedKey)
     }
+
+    @MainActor
+    private static func save(_ snapshot: LearningSnapshot, owner: String, previous: [DistilledRecord]) async throws -> ImportResult {
+        try Task.checkCancellation()
+        guard AccountScope.current == owner else { throw DuolingoError.cancelled }
+        let now = Date()
+        var staged = !AppConfig.rawArchiveEnabled
+        if AppConfig.rawArchiveEnabled {
+            staged = await RawArchive.shared.captureDuolingo(
+                owner: owner, request: snapshot.request, data: snapshot.body,
+                httpStatus: snapshot.status, bodyFiltered: snapshot.filtered
+            )
+        }
+        try Task.checkCancellation()
+        guard AccountScope.current == owner else { throw DuolingoError.cancelled }
+        UserDefaults.standard.set(snapshot.profile["username"] as? String, forKey: storedUsernameKey)
+        UserDefaults.standard.set(now, forKey: refreshedKey)
+        UserDefaults.standard.set(staged, forKey: archiveStagedKey)
+        return ImportResult(records: records(snapshot.profile, previous: previous, collectedAt: now), archiveStaged: staged)
+    }
+
+    @MainActor
+    private static func signInForProfile() async throws -> (snapshot: LearningSnapshot, isOwnAccount: Bool) {
+        let config = WebHistoryImporter.Config(
+            title: "Duolingo",
+            startURL: loginURL,
+            isLoginPage: { isDuolingoURL($0) && $0.path == "/log-in" },
+            isReady: { url in
+                isDuolingoURL(url) && (
+                    ["/learn", "/profile", "/settings", "/settings/account", "/settings/profile"].contains(url.path)
+                    || url.path.hasPrefix("/profile/")
+                )
+            },
+            redirect: { _ in nil },
+            script: accountReadScript,
+            oneTimeImport: true,
+            allowsMainFrameURL: { url in
+                url.scheme == "https" && (url.port == nil || url.port == 443)
+                    && signInHosts.contains(url.host ?? "")
+            },
+            alternateActionTitle: "Use username",
+            emptyReadPrompt: "Open your Duolingo profile to continue.",
+            emptyReadRedirect: { $0.path == "/learn" ? accountURL : nil },
+            settleBeforeReading: false
+        )
+        let result = try await WebHistoryImporter.run(config)
+        guard let object = (try? JSONSerialization.jsonObject(with: Data(result.utf8))) as? [String: Any] else {
+            throw DuolingoError.failed("Duolingo returned an unreadable learning profile.")
+        }
+#if DEBUG
+        let browserReadMs = object["browserReadMs"] as? Int ?? 0
+#endif
+        if let body = object["body"] as? String,
+           let urlString = object["url"] as? String, let url = URL(string: urlString),
+           isDuolingoURL(url), url.path.hasPrefix("/2017-06-30/users/"),
+           let status = object["status"] as? Int, (200..<300).contains(status) {
+#if DEBUG
+            NSLog("[Duolingo] Read the signed-in learning profile in %ld ms.", browserReadMs)
+#endif
+            return (try snapshot(Data(body.utf8), request: URLRequest(url: url), status: status), true)
+        }
+        guard let username = object["username"] as? String, !username.isEmpty else {
+            throw DuolingoError.failed("Duolingo did not return a learning profile.")
+        }
+#if DEBUG
+        let lookupStart = ProcessInfo.processInfo.systemUptime
+#endif
+        let profile = try await fetch(username)
+#if DEBUG
+        let lookupMs = Int((ProcessInfo.processInfo.systemUptime - lookupStart) * 1000)
+        NSLog("[Duolingo] Found the profile handle in %ld ms. Public lookup took %ld ms.", browserReadMs, lookupMs)
+#endif
+        return (profile, object["isOwnAccount"] as? Bool == true)
+    }
+
+    private static func isDuolingoURL(_ url: URL) -> Bool {
+        url.scheme == "https" && (url.port == nil || url.port == 443)
+            && duolingoHosts.contains(url.host ?? "")
+    }
+
+    // The signed-in Learn page requests course data for the active account.
+    // Use only an unambiguous account identified by that page, and let the
+    // same-origin browser request use its existing session. Fall back to the
+    // public handle when this undocumented first-party read is unavailable.
+    private static let accountReadScript = #"""
+    const readStartedAt = performance.now();
+    const result = data => JSON.stringify({ ...data, browserReadMs: Math.round(performance.now() - readStartedAt) });
+
+    function signedInAccountID() {
+        const candidates = new Set();
+        for (const entry of performance.getEntriesByType('resource')) {
+            const url = new URL(entry.name);
+            if (url.origin !== location.origin) continue;
+            const match = url.pathname.match(/^\/2017-06-30\/users\/([1-9][0-9]*)\/?$/);
+            const fields = url.searchParams.get('fields') || '';
+            if (match && /(?:^|[,{])currentCourse(?:$|[,{}])/.test(fields)) candidates.add(match[1]);
+        }
+        return candidates.size === 1 ? [...candidates][0] : null;
+    }
+
+    async function learningProfile(accountID) {
+        const path = new URL('/2017-06-30/users/' + accountID, location.origin);
+        path.searchParams.set('fields', '\#(learningFields.joined(separator: ","))');
+        try {
+            const response = await fetch(path, {
+                credentials: 'same-origin', redirect: 'error', signal: AbortSignal.timeout(2500),
+                headers: { Accept: 'application/json' },
+            });
+            if (!response.ok) return null;
+            const body = await response.text();
+            const data = JSON.parse(body);
+            if (String(data.id) !== accountID || !Array.isArray(data.courses)) return null;
+            return { body, url: path.href, status: response.status };
+        } catch {
+            return null;
+        }
+    }
+
+    const fromUsername = (username, isOwnAccount = false) => result({ username, isOwnAccount });
+
+    function username(value) {
+        const text = (value || '').trim();
+        return /^[\p{L}\p{N}_.-]+$/u.test(text) ? text : '';
+    }
+
+    function profileUsername(path) {
+        const match = path.match(/^\/profile\/([^/]+)\/?$/);
+        if (!match) return '';
+        try {
+            return username(decodeURIComponent(match[1]));
+        } catch {
+            return '';
+        }
+    }
+
+    function accountField() {
+        const field = document.querySelector(
+            'input[name="username" i], input[id="username" i], ' +
+            'input[aria-label="username" i], input[data-test*="username" i]'
+        );
+        const fromField = username(field?.value);
+        if (fromField) return fromField;
+
+        const labels = document.querySelectorAll('label, span, div, p');
+        for (const label of labels) {
+            if (label.childElementCount || label.textContent.trim().toLowerCase() !== 'username') continue;
+            const fields = label.parentElement?.querySelectorAll('input');
+            const match = label.control ?? (fields?.length === 1 ? fields[0] : null);
+            const fromLabel = username(match?.value);
+            if (fromLabel) return fromLabel;
+        }
+        return '';
+    }
+
+    const profileText = /^(?:your |my )?profile$/i;
+    function profileLabel(element) {
+        return (element.getAttribute('aria-label') || element.textContent || '').trim();
+    }
+
+    let openedProfile = false;
+    let triedAccount = false;
+    for (let attempt = 0; attempt < 32; attempt += 1) {
+        if (!['www.duolingo.com', 'duolingo.com'].includes(location.hostname)) break;
+        const path = location.pathname.replace(/\/$/, '');
+        if (path === '/learn' && !triedAccount) {
+            const accountID = signedInAccountID();
+            if (accountID) {
+                triedAccount = true;
+                const profile = await learningProfile(accountID);
+                if (profile) return result(profile);
+            }
+        }
+        const fromProfile = profileUsername(path);
+        if (fromProfile) return fromUsername(fromProfile);
+
+        const settings = ['/settings', '/settings/account', '/settings/profile'].includes(path);
+        if (settings) {
+            const fromField = accountField();
+            if (fromField) return fromUsername(fromField, true);
+        }
+        if (!settings && path !== '/learn' && path !== '/profile') break;
+
+        if (path === '/profile') {
+            const handle = document.querySelector('[data-test="profile-username"], [data-testid="profile-username"]');
+            const heading = document.querySelector('main h1, [role="main"] h1, h1');
+            const nearby = heading?.parentElement?.querySelectorAll('span, p') ?? [];
+            const handleText = handle?.textContent.trim()
+                || [...nearby].find(element => /^@[\p{L}\p{N}_.-]+$/u.test(element.textContent.trim()))?.textContent.trim();
+            const fromHeader = username(handleText?.replace(/^@/, ''));
+            if (fromHeader) return fromUsername(fromHeader, true);
+        }
+
+        const links = [...document.querySelectorAll('a[href^="/profile"], a[href^="https://www.duolingo.com/profile"]')];
+        const profiles = new Map();
+        for (const link of links) {
+            const target = new URL(link.getAttribute('href'), location.href);
+            if (target.origin !== location.origin) continue;
+            const fromLink = profileUsername(target.pathname);
+            const label = profileLabel(link);
+            const ownLink = path === '/learn' && profileText.test(label)
+                || settings && /^view your profile$/i.test(label);
+            if (fromLink && (settings || ownLink)) {
+                profiles.set(fromLink, ownLink || profiles.get(fromLink) === true);
+            }
+        }
+        if (profiles.size === 1) {
+            const [handle, isOwnAccount] = [...profiles][0];
+            return fromUsername(handle, isOwnAccount);
+        }
+
+        if (path === '/learn' && !openedProfile) {
+            const profileLink = links.find(link => {
+                const target = new URL(link.getAttribute('href'), location.href);
+                return target.origin === location.origin && target.pathname === '/profile';
+            });
+            const ownProfile = profileLink ?? [...document.querySelectorAll('button, [role="tab"]')]
+                .find(element => profileText.test(profileLabel(element)));
+            if (ownProfile) {
+                openedProfile = true;
+                ownProfile.click();
+            }
+        }
+
+        await new Promise(resolve => setTimeout(resolve, 250));
+    }
+    return '';
+    """#
 
     // MARK: Network
 
-    static func fetch(_ username: String) async throws -> [String: Any] {
+    private static func fetch(_ username: String) async throws -> LearningSnapshot {
         var url = URLComponents(string: "https://www.duolingo.com/2017-06-30/users")!
-        url.queryItems = [URLQueryItem(name: "username", value: username)]
+        url.queryItems = [
+            URLQueryItem(name: "username", value: username),
+            URLQueryItem(name: "fields", value: "users{\(learningFields.joined(separator: ","))}"),
+        ]
         var request = URLRequest(url: url.url!)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let (data, response) = try await URLSession.shared.data(for: request)
-        guard (response as? HTTPURLResponse)?.statusCode == 200,
-              let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+        guard let status = (response as? HTTPURLResponse)?.statusCode, status == 200 else {
             throw DuolingoError.failed("Couldn't reach Duolingo (\((response as? HTTPURLResponse)?.statusCode ?? 0)).")
         }
-        guard let user = (json["users"] as? [[String: Any]])?.first else { throw DuolingoError.notFound }
-        return user
+        return try snapshot(data, request: request, status: status, publicUsername: username)
+    }
+
+    private static func snapshot(
+        _ data: Data, request: URLRequest, status: Int, publicUsername: String? = nil
+    ) throws -> LearningSnapshot {
+        guard let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+            throw DuolingoError.failed("Duolingo returned an unreadable learning profile.")
+        }
+        let profile: [String: Any]
+        var filtered = false
+        if let publicUsername {
+            let users = json["users"] as? [[String: Any]] ?? []
+            guard let match = users.first(where: {
+                ($0["username"] as? String)?.caseInsensitiveCompare(publicUsername) == .orderedSame
+            }) else { throw DuolingoError.notFound }
+            profile = match
+            filtered = users.count != 1 || json.count != 1
+        } else {
+            profile = json
+        }
+        // Keep the provider's exact bytes when it honors the field projection.
+        // Some builds of its endpoint have returned account flags in addition
+        // to requested learning fields. Never put those in the archive.
+        let fields = Set(learningFields)
+        let scoped = profile.filter { fields.contains($0.key) }
+        filtered = filtered || scoped.count != profile.count
+        let body: Data
+        if filtered {
+            let payload: [String: Any] = publicUsername == nil ? scoped : ["users": [scoped]]
+            body = try JSONSerialization.data(withJSONObject: payload)
+        } else {
+            body = data
+        }
+        return LearningSnapshot(profile: scoped, request: request, body: body, status: status, filtered: filtered)
     }
 
     // MARK: Asking and confirming
@@ -115,12 +419,13 @@ struct DuolingoDistiller {
     /// **"Is this you?"** — name, streak and languages, before anything is kept.
     @MainActor
     private static func confirm(_ user: [String: Any]) async throws -> Bool {
-        let name = (user["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? (user["username"] as? String ?? "")
+        let username = user["username"] as? String ?? ""
+        let name = (user["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Duolingo profile"
         let courses = (user["courses"] as? [[String: Any]] ?? []).compactMap { $0["title"] as? String }
         let streak = user["streak"] as? Int ?? 0
         let since = (user["creationDate"] as? Double).map { Date(timeIntervalSince1970: $0) }
         let year = since.map { Calendar.current.component(.year, from: $0) }
-        var lines = ["\(name) (@\(user["username"] ?? ""))"]
+        var lines = [username.isEmpty ? name : "\(name) (@\(username))"]
         lines.append("\(streak)-day streak · \(user["totalXp"] ?? 0) XP")
         if !courses.isEmpty { lines.append(courses.prefix(6).joined(separator: ", ") + (courses.count > 6 ? " +\(courses.count - 6)" : "")) }
         if let year { lines.append("Learning since \(year)") }

@@ -139,10 +139,11 @@ actor RawArchive {
         return run
     }
 
+    @discardableResult
     func capturePage(
         _ run: CaptureRun, request: URLRequest, data: Data, httpStatus: Int? = nil,
         bodyFiltered: Bool = false
-    ) {
+    ) -> Bool {
         let endpoint = request.url?.path ?? ""
         let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
         var envelope: [String: Any] = [
@@ -160,8 +161,14 @@ actor RawArchive {
         } else {
             envelope["body_base64"] = data.base64EncodedString()
         }
-        _ = recordReplayPage(run, endpoint: endpoint, envelope: envelope,
-                             details: ["body_sha256": hash, "body_bytes": data.count])
+        return recordReplayPage(run, endpoint: endpoint, envelope: envelope,
+                                details: ["body_sha256": hash, "body_bytes": data.count])
+    }
+
+    func captureDuolingo(owner: String, request: URLRequest, data: Data, httpStatus: Int, bodyFiltered: Bool) -> Bool {
+        guard !Task.isCancelled, let run = beginRun(source: .duolingo, expectedOwner: owner) else { return false }
+        let saved = capturePage(run, request: request, data: data, httpStatus: httpStatus, bodyFiltered: bodyFiltered)
+        return finishRun(run, shortfalls: []) && saved
     }
 
     /// Stages a page of framework objects encoded where the framework was queried.
@@ -263,7 +270,7 @@ actor RawArchive {
             return false
         }
         return stage(compressed, filename: filename, source: source.rawValue,
-                     owner: owner, enforceSpoolLimit: !source.isActivityExport)
+                     owner: owner, enforceSpoolLimit: !source.isActivityExport && source != .duolingo)
     }
 
     enum ActivityExportError: LocalizedError {
@@ -975,6 +982,7 @@ actor RawArchive {
         // filters. Only newly scoped runs enter this upload queue.
         if ReplayArchiveFormat.isRunObject(name, source: .googleCalendar) { return .googleCalendar }
         if ReplayArchiveFormat.isRunObject(name, source: .outlookCalendar) { return .outlookCalendar }
+        if ReplayArchiveFormat.isRunObject(name, source: .duolingo) { return .duolingo }
         return ReplayArchiveSource(filename: name) == .youtube ? .youtube : nil
     }
 

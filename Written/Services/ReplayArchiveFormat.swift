@@ -8,6 +8,7 @@ enum ReplayArchiveSource: String, CaseIterable, Sendable {
     case googleCalendar = "google_calendar"
     case outlookCalendar = "outlook_calendar"
     case youtube
+    case duolingo
     case netflixExport = "netflix_export"
     case amazonOrders = "amazon_orders"
     case chewyOrders = "chewy_orders"
