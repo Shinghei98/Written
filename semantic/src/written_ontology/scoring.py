@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 from collections import defaultdict
+from collections.abc import Mapping
 from dataclasses import dataclass
 from itertools import combinations
 
@@ -30,8 +31,14 @@ class ScoringConfig:
 
 
 class FusionEngine:
-    def __init__(self, config: ScoringConfig | None = None) -> None:
+    def __init__(
+        self,
+        config: ScoringConfig | None = None,
+        *,
+        additional_source_layout: Mapping[str, tuple[str, str]] | None = None,
+    ) -> None:
         self.config = config or ScoringConfig()
+        self._source_layout = {**(additional_source_layout or {}), **SOURCE_LAYOUT}
         bounded = {
             "per_lineage_cap": self.config.per_lineage_cap,
             "source_alpha": self.config.source_alpha,
@@ -56,8 +63,7 @@ class FusionEngine:
         ):
             raise ValueError("cross-source convergence requires at least two groups")
 
-    @staticmethod
-    def _valid_evidence(item: Evidence) -> bool:
+    def _valid_evidence(self, item: Evidence) -> bool:
         if not isinstance(item, Evidence):
             return False
         values = (
@@ -83,7 +89,7 @@ class FusionEngine:
                     item.content_lineage,
                 )
             )
-            and SOURCE_LAYOUT.get(item.source)
+            and self._source_layout.get(item.source)
             == (item.evidence_channel, item.independence_group)
             and isinstance(item.cross_source_fusion_allowed, bool)
             and all(

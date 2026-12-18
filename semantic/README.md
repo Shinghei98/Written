@@ -484,6 +484,12 @@ labels, and Memories copies that controlled payload from the current typed
 candidate. Connector titles, locations, and client-authored labels cannot become
 display text.
 
+## Written Model v0
+
+The [local ranking and feedback guide](docs/WRITTEN_MODEL_V0.md) covers the
+synthetic example, replaying frozen reader results, collecting private reviews,
+and comparing rankings without feeding participant answers into discovery.
+
 ## Cross-source scoring
 
 For source \(s\) and concept \(c\), evidence saturates within source:

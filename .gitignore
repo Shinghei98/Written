@@ -60,6 +60,23 @@ tools/out/
 # path the script does not use.
 out/
 
+# Private Written review runs, frozen reader inputs and participant downloads.
+# Keep the two unpopulated templates in the model package.
+/outputs/
+.written-overview
+case.sqlite3*
+private-draft.json
+benchmark.json
+predictions.json
+freeze.json
+written-feedback-*.json
+written-reference-*.json
+review.html
+context.html
+*-context.html
+!/semantic/src/written_ontology/model_v0/review.html
+!/semantic/src/written_ontology/model_v0/context.html
+
 # The ingestion Lambda builds locally; neither the tree nor the zip belongs in git.
 aws/ingestion/node_modules/
 aws/ingestion/dist/
