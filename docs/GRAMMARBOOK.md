@@ -1,5 +1,9 @@
 # The grammarbook
 
+For the next design, see [Written Ontology v1.0](WRITTEN-ONTOLOGY-v1.0.md).
+Its ten term types describe the target vocabulary. The migration-backed
+grammar below continues to govern the current database and wire format.
+
 **The ontology grammar: what it is, what each iteration taught, and what
 validates it.** This file is the reference for the semantic lane the way
 `CLAUDE.md` is the reference for the app. Where the two disagree about the
