@@ -366,11 +366,11 @@ Migration `0489` removes the scheduled YouTube raw archive sweep from the
 local database for internal analysis. Explicit erasure still goes through
 the Storage API. Use this migration only with a local Supabase stack.
 
-## Internal X replay pilot (0490)
+## Internal X replay pilot (0490, 0493, 0497)
 
 Use an X **Native App** registration with the exact callback
 `com.written.datingapp.x://oauth/callback`. Pass its public OAuth 2.0 Client
-ID as `WRITTEN_X_NATIVE_CLIENT_ID` to a Debug build. The previous loopback
+ID as `WRITTEN_X_NATIVE_CLIENT_ID` to a Debug or internal TestFlight build. The previous loopback
 test's confidential registration and tokens stay separate from the native app.
 Confirm that the X-approved use case covers storing the consented snapshots
 for private, non-sensitive, user-specific analysis before running the pilot
@@ -384,13 +384,52 @@ before opening X. Authorized analysis can read the saved snapshot without a
 fresh X grant. A new capture replaces the previous one. Explicit disconnection
 revokes the grant and deletes the owner's saved X data.
 
-Feed X deletion, edit, and visibility notices into the service-role-only
-`public.purge_x_replay_matches` RPC with the affected Post and X user IDs.
-The RPC deletes affected snapshots and records invalidations to reject old
-uploads even after extended periods offline.
+Apply migration `0499` before deploying `x-replay-compliance`. The scheduler
+authenticates with its existing secret. The worker forwards the ID, action
+and reason to the service-only `apply_x_replay_notices` RPC. Deletions remove
+affected items and references, edited items leave the snapshot until a
+fresh capture, and location removals strip geo fields. Removal of the
+connected X account clears its archive. The RPC updates the report and
+connection counts and rejects stale uploads. The old ID-only RPC remains
+available during rollout. It treats notices as removals of matching items.
+The migration also zeros historical counts for X connections missing their
+archive. No deleted data can be recovered by applying this migration.
+Run `supabase/tests/0499_x_replay_item_cleanup_contract.sql` in a disposable
+database and `node --test tools/test_x_replay_notices.mjs` for the worker parser.
 The pilot needs a running compliance process for real X data. Use the X
 approved process for that project and verify delivery before setting
 `private.x_replay_config.enabled` to true.
+
+Migration `0493` introduced the scheduled X compliance worker. Migration
+`0497` uses `private.profile_test_eligible(auth.uid())` for both the account
+check before X sign-in and every archive upload. The original `pilot_owner`
+column is no longer used. The worker checks distinct X IDs across retained
+archives. Only the service role can claim those jobs.
+
+Build 76 reports every failed `assert_x_replay_available` HTTP response as
+“X archives are unavailable for this build.” Check eligibility, the enabled
+flag and the configured worker URL first. Exercise both accounts without
+contacting X using `supabase/tests/0497_x_replay_tester_access_contract.sql`.
+The test rolls back its fixtures.
+
+## Private draft processing (0498)
+
+Migration 0498 adds a server record of the reviewed source, processor,
+retention period and expiry. It creates no offers or user decisions.
+The existing app connection and its import marker remain unchanged.
+An authenticated decision is tied to that account, connection and offer.
+Disconnecting deletes the decision. Test isolation and withdrawal with
+`supabase/tests/0498_private_draft_processing_contract.sql` in a transaction
+before activating any offers.
+
+The operator client in `tools/export_internal_recall.py` uses a dedicated
+`WRITTEN_DRAFT_OPENAI_PROJECT`, `WRITTEN_DRAFT_OPENAI_KEY` and
+`WRITTEN_DRAFT_RETENTION_HOURS` in the server environment. Verify the actual
+project terms and source permissions before registering an offer. Replace
+the offer with a new ID if the arrangement changes. The Responses API
+request uses `store=false`. [Provider retention](https://developers.openai.com/api/docs/guides/your-data)
+for abuse monitoring still depends on the project's approved controls.
+Keep keys out of the iOS app and the database offer.
 
 ## Internal Twitch replay pilot (0491)
 
@@ -454,10 +493,10 @@ of the requested workbook as CSV and select it in Written. For Xbox, import
 a gameplay-only CSV when the user has one. Microsoft does not document a
 complete self-service Xbox play-history export.
 
-Lifestyle → Amazon in Debug builds opens Amazon.com in a temporary browser.
-Once Written verifies that Your Orders opened, it dismisses the sign-in sheet.
-It shows recent purchases and a running item count while reading Amazon's
-year filters and pagination. On iOS 26 and later, Written hands the temporary
+Lifestyle → Amazon in Debug builds opens the mobile Amazon.com sign-in in a
+temporary browser. Once Written verifies that Your Orders opened, it dismisses
+the sheet and continues reading Amazon's year filters and pagination. On iOS
+26 and later, Written hands the temporary
 Amazon session to an on-device HTML reader and requests continued execution
 from iOS. This allows the scan to progress when Written is backgrounded or
 the device is locked. Pages that need WebKit render when Written is active.

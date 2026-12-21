@@ -171,6 +171,19 @@ actor RawArchive {
         return finishRun(run, shortfalls: []) && saved
     }
 
+    func captureStreamingActivity(_ run: CaptureRun, path: String, text: String) -> Bool {
+        guard ReplayArchiveSource.streamingActivity.contains(run.source) else { return false }
+        let data = Data(text.utf8)
+        let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        return recordReplayPage(run, endpoint: path, envelope: [
+            "schema": "written-raw-capture-v1",
+            "kind": "web_activity_markup",
+            "body_utf8": text,
+            "body_bytes": data.count,
+            "body_sha256": hash,
+        ], details: ["body_bytes": data.count, "body_sha256": hash])
+    }
+
     /// Stages a page of framework objects encoded where the framework was queried.
     func captureFrameworkPage(_ run: CaptureRun, endpoint: String, data: Data) -> Bool {
         guard let envelope = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -298,6 +311,8 @@ actor RawArchive {
         let coverage: AmazonOrderSnapshot.Coverage
         var saved = false
         var petCount: Int? = nil
+        var portraitCount: Int? = nil
+        var portraitFailures: Int? = nil
 
         func isForRun(_ id: UUID, source: OrderHistorySource) -> Bool {
             let runKey = ReplayArchiveFormat.runKey(source: source.archiveSource, id: id, startedAt: .now)
@@ -311,6 +326,15 @@ actor RawArchive {
         var bytes: UInt64
         var coverage: AmazonOrderSnapshot.Coverage?
         var petCount: Int? = nil
+        var portraits: [OrderPortrait]? = nil
+        var portraitFailures: Int? = nil
+    }
+
+    private struct OrderPortrait: Codable {
+        let filename: String
+        let petRecordID: [String]
+        let petName: String
+        let contentType: String
     }
 
     private struct OrderCaptureKey: Hashable {
@@ -327,17 +351,20 @@ actor RawArchive {
         let csv: URL
         let checkpoint: URL
         let status: URL
+        let portraits: URL
 
         init?(owner: String, source: OrderHistorySource) {
             guard let directory = RawArchive.directory(for: owner) else { return nil }
             csv = directory.appendingPathComponent("\(source.rawValue)-pending.csv")
             checkpoint = directory.appendingPathComponent("\(source.rawValue)-checkpoint.json")
             status = directory.appendingPathComponent("\(source.rawValue)-latest.json")
+            portraits = directory.appendingPathComponent("\(source.rawValue)-pending-portraits", isDirectory: true)
         }
 
         func removeCheckpoint() {
             try? FileManager.default.removeItem(at: checkpoint)
             try? FileManager.default.removeItem(at: csv)
+            try? FileManager.default.removeItem(at: portraits)
         }
     }
 
@@ -384,12 +411,27 @@ actor RawArchive {
         try file.synchronize()
 
         var updated = checkpoint
+        if source.includesPetProfiles {
+            for (index, pet) in fresh.enumerated() where pet.isPet && pet.portraitURL != nil {
+                guard let portrait = pet.portrait else {
+                    updated.portraitFailures = (updated.portraitFailures ?? 0) + 1
+                    continue
+                }
+                let filename = "\(checkpoint.count + index + 1).image"
+                try FileManager.default.createDirectory(at: files.portraits, withIntermediateDirectories: true)
+                try portrait.bytes.write(to: files.portraits.appendingPathComponent(filename),
+                                         options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                updated.portraits = (updated.portraits ?? []) + [
+                    OrderPortrait(filename: filename, petRecordID: pet.id, petName: pet.title, contentType: portrait.contentType)
+                ]
+            }
+        }
         updated.count += fresh.count
         if source.includesPetProfiles { updated.petCount = (updated.petCount ?? 0) + fresh.filter(\.isPet).count }
         updated.bytes += UInt64(bytes.count)
         try writeArchiveMetadata(updated, to: files.checkpoint)
         orderCaptures[OrderCaptureKey(owner: owner, source: source)] = active
-        return fresh
+        return fresh.map(\.withoutPortrait)
     }
 
     func finishOrders(
@@ -444,11 +486,15 @@ actor RawArchive {
             // Drop a write interrupted before committing its checkpoint.
             guard try file.seekToEnd() >= checkpoint.bytes else { throw ActivityExportError.unavailable }
             try file.truncate(atOffset: checkpoint.bytes)
+            let portraits = (checkpoint.portraits ?? []).map { ($0, files.portraits.appendingPathComponent($0.filename)) }
             _ = try stageActivityCSV(files.csv, source: source.archiveSource, owner: owner,
-                                     coverage: coverage.rawValue, runID: checkpoint.id)
+                                     coverage: coverage.rawValue, runID: checkpoint.id,
+                                     portraits: portraits, portraitFailures: checkpoint.portraitFailures ?? 0)
         }
-        try writeArchiveMetadata(OrderArchiveStatus(manifest: manifest, count: checkpoint.count, coverage: coverage, petCount: checkpoint.petCount),
-                                to: files.status)
+        let status = OrderArchiveStatus(manifest: manifest, count: checkpoint.count, coverage: coverage,
+                                        petCount: checkpoint.petCount, portraitCount: checkpoint.portraits?.count,
+                                        portraitFailures: checkpoint.portraitFailures)
+        try writeArchiveMetadata(status, to: files.status)
         files.removeCheckpoint()
         NotificationCenter.default.post(name: Self.orderArchiveChanged, object: nil)
     }
@@ -589,6 +635,14 @@ actor RawArchive {
     func stageActivityCSV(
         _ url: URL, source: ReplayArchiveSource, owner: String, coverage: String? = nil, runID: UUID = UUID()
     ) throws -> ActivityReceipt {
+        try stageActivityCSV(url, source: source, owner: owner, coverage: coverage, runID: runID,
+                             portraits: [], portraitFailures: 0)
+    }
+
+    private func stageActivityCSV(
+        _ url: URL, source: ReplayArchiveSource, owner: String, coverage: String?, runID: UUID,
+        portraits: [(OrderPortrait, URL)], portraitFailures: Int
+    ) throws -> ActivityReceipt {
         guard url.pathExtension.lowercased() == "csv" else { throw ActivityExportError.chooseCSV }
         try Task.checkCancellation()
         guard source.isActivityExport, AppConfig.rawArchiveEnabled, AppConfig.internalAPIReplayEnabled,
@@ -645,12 +699,49 @@ actor RawArchive {
         if let orderSource = OrderHistorySource.allCases.first(where: { $0.archiveSource == source }) {
             manifest["provenance"] = orderSource.archiveProvenance
             manifest["history_coverage"] = coverage
+            if orderSource.includesPetProfiles {
+                var portraitMetadata: [[String: Any]] = []
+                for (portrait, url) in portraits {
+                    portraitMetadata.append(try stagePortrait(portrait, file: url, run: run, pageCount: &pageCount))
+                }
+                manifest["pet_portraits"] = portraitMetadata
+                manifest["pet_portrait_failures"] = portraitFailures
+            }
         }
         guard stageReplay(manifest, filename: manifestName, source: source, owner: owner) else {
             throw ActivityExportError.unavailable
         }
         complete = true
         return ActivityReceipt(owner: owner, manifest: manifestName)
+    }
+
+    private func stagePortrait(_ portrait: OrderPortrait, file url: URL, run: CaptureRun,
+                               pageCount: inout Int) throws -> [String: Any] {
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        let firstPage = pageCount + 1
+        var bytes: Int64 = 0
+        var digest = SHA256()
+        while let part = try file.read(upToCount: 1024 * 1024), !part.isEmpty {
+            try Task.checkCancellation()
+            pageCount += 1
+            let page: [String: Any] = [
+                "kind": "pet_portrait_part", "source": run.source.rawValue,
+                "capture_run_id": run.id.uuidString, "page_number": pageCount, "offset": bytes,
+                "body_bytes": part.count, "body_sha256": Self.activityChecksum(SHA256.hash(data: part)),
+                "body_base64": part.base64EncodedString(),
+            ]
+            guard stageReplay(page, filename: ReplayArchiveFormat.pageName(runKey: run.key, number: pageCount),
+                              source: run.source, owner: run.owner) else { throw ActivityExportError.unavailable }
+            digest.update(data: part)
+            bytes += Int64(part.count)
+        }
+        guard bytes > 0 else { throw ActivityExportError.unavailable }
+        return [
+            "pet_record_id": portrait.petRecordID, "pet_name": portrait.petName, "content_type": portrait.contentType,
+            "first_page": firstPage, "page_count": pageCount - firstPage + 1,
+            "bytes": bytes, "sha256": Self.activityChecksum(digest.finalize()),
+        ]
     }
 
     private static func activityChecksum(_ digest: SHA256.Digest) -> String {
@@ -895,6 +986,19 @@ actor RawArchive {
         return (sent, staged.count - sent)
     }
 
+    #if WRITTEN_INTERNAL_RECALL
+    /// The source summary can arrive before its replay pages and manifest.
+    func finishImports(owner: String) async -> Bool {
+        guard AppConfig.rawArchiveEnabled else { return true }
+        guard AccountScope.current == owner, !erasingOwners.contains(owner),
+              !flushingReplayArchives.contains(owner) else { return false }
+        await flushReplayArchives()
+        return !Task.isCancelled && AccountScope.current == owner && !erasingOwners.contains(owner)
+            && !flushingReplayArchives.contains(owner)
+            && !staged(for: owner).contains(where: { permittedReplaySource(for: $0) != nil })
+    }
+    #endif
+
     /// Retry from disk on launch, after collection, and when the network returns.
     /// A manifest follows every acknowledged page, including pages sent in an earlier session.
     func flushReplayArchives() async {
@@ -983,6 +1087,9 @@ actor RawArchive {
         if ReplayArchiveFormat.isRunObject(name, source: .googleCalendar) { return .googleCalendar }
         if ReplayArchiveFormat.isRunObject(name, source: .outlookCalendar) { return .outlookCalendar }
         if ReplayArchiveFormat.isRunObject(name, source: .duolingo) { return .duolingo }
+        if let source = ReplayArchiveSource.streamingActivity.first(where: { ReplayArchiveFormat.isRunObject(name, source: $0) }) {
+            return source
+        }
         return ReplayArchiveSource(filename: name) == .youtube ? .youtube : nil
     }
 
@@ -1027,13 +1134,17 @@ actor RawArchive {
             // Wait for it to settle before listing the server's objects.
             _ = await task.value
         }
+        return await Self.eraseStorageObjects(owner: owner, bucket: Self.bucket, filenamePrefix: source?.filenamePrefix)
+    }
+
+    static func eraseStorageObjects(owner: String, bucket: String, filenamePrefix: String? = nil) async -> String? {
         guard await SupabaseAuth.shared.currentUserID() == owner,
               let token = await SupabaseAuth.shared.validAccessToken(), AccountScope.current == owner
         else { return "Could not authenticate the archive erasure." }
 
         let base = AppConfig.supabaseURL.appendingPathComponent("storage/v1/object")
-        let listURL = base.appendingPathComponent("list").appendingPathComponent(Self.bucket)
-        let deleteURL = base.appendingPathComponent(Self.bucket)
+        let listURL = base.appendingPathComponent("list").appendingPathComponent(bucket)
+        let deleteURL = base.appendingPathComponent(bucket)
         var previous: Set<String> = []
         var offset = 0
         while AccountScope.current == owner {
@@ -1054,8 +1165,8 @@ actor RawArchive {
                 guard keys.count == objects.count else {
                     return "Could not verify the archived object list."
                 }
-                let matchingKeys = source.map { source in
-                    keys.filter { $0.hasPrefix("\(owner)/\(source.filenamePrefix)") }
+                let matchingKeys = filenamePrefix.map { prefix in
+                    keys.filter { $0.hasPrefix("\(owner)/\(prefix)") }
                 } ?? keys
                 if matchingKeys.isEmpty {
                     if objects.count < 100 { return nil }
@@ -1075,7 +1186,7 @@ actor RawArchive {
         return "The account changed while the cloud archive was being erased."
     }
 
-    private func storageJSON(url: URL, method: String, token: String, payload: [String: Any]) async throws -> Data {
+    private static func storageJSON(url: URL, method: String, token: String, payload: [String: Any]) async throws -> Data {
         var request = URLRequest(url: url, timeoutInterval: 30)
         request.httpMethod = method
         request.setValue(AppConfig.supabaseAnonKey, forHTTPHeaderField: "apikey")

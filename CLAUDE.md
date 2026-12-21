@@ -161,10 +161,9 @@ said not to work around its absence.
 - **Google user data never travels to RIS (owner, 2026-11-21).** `youtube` and
   `google_calendar` are absent from `SOURCE_PROFILE` in
   `tools/ris_build_items.py` and from `tools/ris_calendar_sample.py`'s query,
-  because the published privacy policy names our host as the only party that
-  receives Google user data — which is what Google's OAuth verification
-  checked. Absence from that map *is* the exclusion; adding either back means
-  `web/en-us/privacy/` and the verification move in the same commit.
+  because university benchmarking is outside the private profile use.
+  The optional OpenAI disclosure does not authorize RIS processing. See
+  `docs/GOOGLE-VERIFICATION.md` for the current scope and notice.
 
 **How to run the lane is not here.** `docs/RIS-DEPLOYMENT.md` holds the access,
 the workflow, the scopes and the troubleshooting. What stays below is only what

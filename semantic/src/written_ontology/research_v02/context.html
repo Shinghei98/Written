@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Written · In your own words</title>
+<style>
+:root {
+  --pine: #204c40; --ink: #173c33; --muted: #60665c; --gold: #80601e;
+  --paper: #f7f4ed; --page: #fffefa; --line: #d8d6c9;
+  --serif: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif;
+  background: var(--paper); color: var(--ink);
+  font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+* {box-sizing: border-box}
+body, h1, p {margin: 0}
+[hidden] {display: none !important}
+header {position: sticky; top: 0; background: var(--paper); z-index: 1}
+.row {display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap}
+header .row {max-width: 1040px; margin: auto; padding: 16px 0; border-bottom: 1px solid var(--line)}
+header, main, footer {padding-inline: clamp(16px, 4vw, 48px)}
+.brand {font: italic 2rem/1 var(--serif); letter-spacing: -.055em}
+main, footer {max-width: 780px; margin: clamp(22px, 4vw, 46px) auto 0}
+footer {font-size: .85rem; margin: 22px auto 44px}
+.note, footer, details {color: var(--muted)}
+.note, details {font-size: .91rem}
+.meta {font-size: .82rem; color: var(--muted); gap: 4px 14px; overflow-wrap: anywhere}
+.tag {color: var(--gold); font-size: .75rem; letter-spacing: .12em; font-weight: 650; text-transform: uppercase}
+.tagline {margin-top: 28px}
+h1 {font: 400 clamp(2.12rem, 5vw, 3rem)/1.12 var(--serif); letter-spacing: -.032em; text-wrap: balance; margin: 10px 0 14px}
+h1:focus {outline: none}
+button, textarea, select {font: inherit; color: inherit; border: 1px solid var(--line); background: var(--page); border-radius: 10px}
+button, select, summary {cursor: pointer}
+button, select {min-height: 44px; padding: 10px 16px; max-width: 100%}
+button {font-weight: 550; display: inline-flex; align-items: center; justify-content: center; gap: 9px}
+button.primary {background: var(--pine); color: white; border-color: var(--pine)}
+button:hover, select:hover {border-color: var(--gold)}
+button:focus-visible, summary:focus-visible, select:focus, textarea:focus {outline: 3px solid #b48229; outline-offset: 3px}
+svg {width: 18px; height: 18px; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; fill: none}
+progress {width: 100%; display: block; height: 4px; margin-top: 12px; appearance: none; border: none; border-radius: 8px; overflow: hidden; background: var(--line); color: var(--pine)}
+progress::-webkit-progress-bar {background: var(--line)}
+progress::-webkit-progress-value {background: var(--pine)}
+progress::-moz-progress-bar {background: var(--pine)}
+textarea {display: block; resize: vertical; width: 100%; padding: 14px 17px; margin-top: 10px; line-height: 1.65; scroll-margin-top: 104px}
+#original, #topics {padding: clamp(16px, 3vw, 24px); border-radius: 16px; margin-top: 22px; font: 1.17rem/1.65 var(--serif); box-shadow: 0 12px 36px -24px #46330a60}
+label {display: block; font-weight: 550; text-wrap: pretty}
+#guided label {margin-top: 26px}
+details {margin-top: 20px}
+summary {color: var(--pine); font-weight: 550}
+#first {white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 12px; padding-inline-start: 14px; border-inline-start: 2px solid var(--line)}
+#timingRow {margin-top: 22px; padding-block: 20px; border-block: 1px solid var(--line); font-size: .94rem}
+#lock {margin: 18px 0}
+#actions {margin-top: 20px}
+#actions .primary {margin-left: auto}
+#download {font-size: .93rem}
+#warning {background: #fff1d5; color: #673d04; padding: 12px 16px; border-radius: 10px; margin: 14px 0}
+#status {overflow-wrap: anywhere; color: var(--pine); margin-bottom: 8px}
+@media (max-width: 560px) {
+  header .row {padding: 12px 0}
+  .brand {font-size: 1.76rem}
+  #download {font-size: .86rem; padding-inline: 10px}
+  button, select {font-size: 1rem}
+  #timingRow select {width: 100%}
+  #actions {gap: 10px}
+  #actions button {padding-inline: 12px}
+  #next {flex: 1}
+  .tagline {margin-top: 22px}
+}
+@media (max-height: 440px) {header {position: static}}
+</style>
+</head>
+<body>
+<header>
+  <div class="row">
+    <span class="brand">Written</span>
+    <button id="download">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
+      Download answers
+    </button>
+  </div>
+</header>
+<main>
+  <div class="row meta">
+    <span id="participant"></span>
+    <span id="saved"></span>
+  </div>
+  <p id="warning" role="alert" hidden></p>
+  <div class="row tagline">
+    <span class="tag" id="stage"></span>
+    <span class="note" id="count"></span>
+  </div>
+  <progress id="progress" aria-label="Page" max="5" value="1"></progress>
+  <h1 id="title" tabindex="-1"></h1>
+  <p id="hint"></p>
+  <section id="intro">
+    <textarea id="original" rows="7" aria-labelledby="title" aria-describedby="hint" dir="auto" autocomplete="off" spellcheck="false"></textarea>
+  </section>
+  <details id="read" hidden>
+    <summary>Read your first answer</summary>
+    <p id="first" dir="auto"></p>
+  </details>
+  <section id="guided" hidden></section>
+  <section id="specific" hidden>
+    <textarea id="topics" rows="6" aria-labelledby="title" aria-describedby="hint" dir="auto" autocomplete="off" spellcheck="false"></textarea>
+  </section>
+  <div class="row" id="timingRow">
+    <label for="timing">Had you seen Written’s suggested profile for this visit when you wrote your first answer?</label>
+    <select id="timing" autocomplete="off">
+      <option value="unknown">Leave unspecified</option>
+      <option value="before">No, I wrote it first</option>
+      <option value="after">Yes, I’d seen the profile</option>
+    </select>
+  </div>
+  <p id="lock" class="note">Continuing locks your first answer as written. You can stop here and download it, or continue to optional questions.</p>
+  <div class="row" id="actions">
+    <button id="back" hidden>Back</button>
+    <button id="next" class="primary">
+      <span id="nextText">Keep answer &amp; continue</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true" id="arrow"><path d="M4 12h16m-6-6 6 6-6 6"/></svg>
+    </button>
+  </div>
+</main>
+<footer>
+  <p id="status" role="status"></p>
+  <p>This private form works offline. Download your answers before closing and keep the file private.</p>
+</footer>
+<script type="application/json" id="context">__CONTEXT__</script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const {participant_id, wave} = JSON.parse($("context").textContent);
+const waveName = {baseline: "First visit", month1: "One month", month3: "Three months"}[wave];
+const followup = wave !== "baseline";
+const since = wave === "month1" ? "over the past month" : "since your last visit";
+const opening = followup ? "How would you describe yourself today?" : "How would you describe yourself?";
+const guidance = "Write in any language. Type or use your keyboard’s dictation. Take as much space as you like.";
+const pages = [
+  {title: "What matters to you?", fields: [
+    ["importance", followup ? "Which parts of your life feel most important today?" : "Which three to five things matter most to you right now?"],
+    ["history", followup ? "What has changed or stayed with you " + since + "?" : "What used to matter to you? Which one-time experiences have stayed with you?"],
+    ["motivation", "What draws you to the things you enjoy?"]
+  ]},
+  {title: "How does it fit into your life?", fields: [
+    ["expertise", "What do you know well, and what are you just starting to explore?"],
+    ["participation", "What do you like doing yourself? What do you prefer to watch or follow?"],
+    ["social", "What could you happily talk about with someone new?"],
+    ["influence", "Who or what helped shape your interests?"]
+  ]},
+  {title: "What’s harder to see?", fields: [
+    ["distortion", "Where might your activity in apps give a misleading impression?"],
+    ["missing", "What matters to you that barely shows up in your apps?"],
+    ["connections", "Which interests feel connected to you? What links them?"]
+  ]}
+];
+const names = pages.flatMap(page => page.fields.map(([name]) => name));
+const schema = "written-context-v2";
+const key = JSON.stringify([schema, participant_id, wave]);
+const savedMessage = "Saved in this browser";
+let page = 0;
+let first = null;
+let reflection = Object.fromEntries(names.map(name => [name, ""]));
+let lastSaved = null;
+let canSave = true;
+$("participant").textContent = waveName + " · " + participant_id;
+
+function stopSaving(message) {
+  canSave = false;
+  $("saved").textContent = "Saving paused";
+  $("warning").hidden = false;
+  $("warning").textContent = message + " Download your answers from this tab before closing.";
+}
+function checkStorage() {
+  if (!canSave) return false;
+  try {
+    if (localStorage.getItem(key) !== lastSaved) stopSaving("Progress changed in another tab.");
+  } catch { stopSaving("This browser can’t save your progress."); }
+  return canSave;
+}
+function snapshot() {
+  return {schema, participant_id, wave, timing: $("timing").value,
+    original: first ?? $("original").value, reflection, topics: $("topics").value};
+}
+function save() {
+  $("status").textContent = "";
+  if (!checkStorage()) return;
+  try {
+    const text = JSON.stringify({...snapshot(), page});
+    localStorage.setItem(key, text);
+    lastSaved = text;
+    $("saved").textContent = savedMessage;
+  } catch { stopSaving("This browser can’t save your progress."); }
+}
+function restore() {
+  try {
+    lastSaved = localStorage.getItem(key);
+    if (lastSaved === null) return;
+    const s = JSON.parse(lastSaved);
+    if (s.schema !== schema || s.participant_id !== participant_id || s.wave !== wave ||
+        !Number.isInteger(s.page) || s.page < 0 || s.page > 4 ||
+        typeof s.original !== "string" || typeof s.topics !== "string" ||
+        !["unknown", "before", "after"].includes(s.timing) ||
+        !names.every(name => typeof s.reflection[name] === "string")) {
+      throw new Error("Incompatible draft");
+    }
+    page = s.page;
+    if (page === 0) $("original").value = s.original;
+    else first = s.original;
+    $("timing").value = s.timing;
+    $("topics").value = s.topics;
+    for (const name of names) reflection[name] = s.reflection[name];
+    $("saved").textContent = "Resumed in this browser";
+  } catch { stopSaving("This browser can’t restore your progress."); }
+}
+function render() {
+  const group = pages[page - 1];
+  const last = page === 4;
+  $("progress").value = page + 1;
+  $("stage").textContent = !page ? "In your own words" : last ? "Optional topics" : "Optional reflections";
+  $("count").textContent = (page + 1) + " of 5";
+  $("intro").hidden = $("lock").hidden = page > 0;
+  $("specific").hidden = !last;
+  $("read").hidden = !page;
+  $("read").open = false;
+  $("first").textContent = first || "You left your first answer blank.";
+  $("timingRow").hidden = page > 0 && !last;
+  $("back").hidden = page < 2;
+  $("arrow").hidden = last;
+  $("nextText").textContent = !page ? "Keep answer & continue" : last ? "Download answers" : "Continue";
+  $("title").textContent = !page ? opening : last ? "Which topics belong on your list?" : group.title;
+  $("hint").textContent = !page
+    ? (followup ? "Think about your life " + since + ". " : "") + guidance
+    : last
+      ? "List specific interests or experiences you’d like Written to pick up, one per line. You can leave this blank."
+      : "Answer any questions you like. Skip the rest. Your first answer stays separate.";
+  $("guided").replaceChildren();
+  $("guided").hidden = !group;
+  if (group) {
+    for (const [name, question] of group.fields) {
+      const label = document.createElement("label");
+      label.htmlFor = name;
+      label.textContent = question;
+      const box = document.createElement("textarea");
+      Object.assign(box, {id: name, dir: "auto", rows: 3, autocomplete: "off", spellcheck: false, value: reflection[name]});
+      $("guided").append(label, box);
+    }
+  }
+}
+function move(step) {
+  if (page === 0) first = $("original").value;
+  page += step;
+  save();
+  render();
+  $("title").focus({preventScroll: true});
+  window.scrollTo(0, 0);
+}
+function download() {
+  const data = {...snapshot(), at: new Date().toISOString()};
+  const file = new Blob(["\uFEFF", JSON.stringify(data, null, 2)], {type: "application/json;charset=utf-8"});
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(file);
+  link.download = "written-reference-" + participant_id + "-" + wave + ".json";
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+  $("status").textContent = "Check your downloads for " + link.download;
+}
+$("back").onclick = () => { if (page > 1) move(-1); };
+$("next").onclick = () => { if (page === 4) download(); else move(1); };
+$("download").onclick = download;
+document.addEventListener("input", event => {
+  const {id, value} = event.target;
+  if (names.includes(id)) reflection[id] = value;
+  save();
+});
+$("timing").onchange = save;
+window.addEventListener("storage", event => {
+  if (event.key === key || event.key === null) checkStorage();
+});
+restore();
+render();
+</script>
+</body>
+</html>

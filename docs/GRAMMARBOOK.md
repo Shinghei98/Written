@@ -1,5 +1,8 @@
 # The grammarbook
 
+For ontology design, use the [Written Ontology handbook](WRITTEN-ONTOLOGY.md).
+The migration-backed grammar below governs the current database and wire format.
+
 **The ontology grammar: what it is, what each iteration taught, and what
 validates it.** This file is the reference for the semantic lane the way
 `CLAUDE.md` is the reference for the app. Where the two disagree about the

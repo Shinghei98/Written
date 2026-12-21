@@ -9,6 +9,8 @@ enum ReplayArchiveSource: String, CaseIterable, Sendable {
     case outlookCalendar = "outlook_calendar"
     case youtube
     case duolingo
+    case hulu
+    case disneyPlus = "disney_plus"
     case netflixExport = "netflix_export"
     case amazonOrders = "amazon_orders"
     case chewyOrders = "chewy_orders"
@@ -17,6 +19,7 @@ enum ReplayArchiveSource: String, CaseIterable, Sendable {
     case xboxExport = "xbox_export"
 
     static let activityExports: [Self] = [.netflixExport, .playStationExport, .xboxExport, .amazonOrders, .chewyOrders, .petSmartOrders]
+    static let streamingActivity: [Self] = [.hulu, .disneyPlus]
 
     var isActivityExport: Bool { Self.activityExports.contains(self) }
 

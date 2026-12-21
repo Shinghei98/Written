@@ -110,7 +110,7 @@ struct SaplingArt: View {
     /// young pair at the top of the leader, **pets** beside the new upper leaves
     /// of the right-hand cluster; the four others beside the growth they had
     /// at the canopy: the cotyledon (events), the upper-left cluster
-    /// (lifestyle), the lower-left (music) and the lower right (media).
+    /// (Interests), the lower-left (Lifestyle) and the lower right (Media).
     ///
     /// The three on the right came in 50 art units (owner, 2026-11-28): at
     /// x 1090–1110 they reached the edge of the screen.
@@ -119,12 +119,13 @@ struct SaplingArt: View {
         switch modality {
         // Moved straight left to sit just right of the top sprout (owner,
         // 2026-11-27); it was at x 945.
+        case .personality: return nil // The flower occupies the tip.
         case .games: art = CGPoint(x: 800, y: 45)
         case .plans: art = CGPoint(x: 1060, y: 225)
         case .pets: art = CGPoint(x: 1040, y: 480)
         case .media: art = CGPoint(x: 1040, y: 775)
-        case .lifestyle: art = CGPoint(x: 120, y: 400)
-        case .music: art = CGPoint(x: 140, y: 800)
+        case .music: art = CGPoint(x: 120, y: 400)
+        case .lifestyle: art = CGPoint(x: 140, y: 800)
         }
         return canvasFraction(art)
     }

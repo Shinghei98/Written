@@ -132,6 +132,8 @@ unsupervised model to invent semantic truth or identity claims.
 - A runnable, dependency-free synthetic mechanics demo with source-aware mapping,
   saturation, missing-aware late fusion, typed graph convergence,
   leave-one-source-out stability, and a sensitive-inference firewall.
+- A local [private profile inference demo](#private-profile-inference-prototype)
+  with structured claims and inspectable evidence.
 - A Wikidata adapter behind a provider interface. Online knowledge can propose
   candidate entities and relations, but cannot publish a user assertion.
 - A separate feedback learner for semantic validity versus surfacing
@@ -483,6 +485,154 @@ the predicate wording, active ontology revisions supply canonical target/place
 labels, and Memories copies that controlled payload from the current typed
 candidate. Connector titles, locations, and client-authored labels cannot become
 display text.
+
+## Private profile inference prototype
+
+Run from `semantic/` with Python 3.11 or newer. The demo and its focused tests
+use the standard library.
+
+```bash
+PYTHONPATH=src python3 -m written_ontology.cli profile-demo
+PYTHONPATH=src python3 -m unittest discover -s tests -p test_profile_inference.py -v
+```
+
+The default [synthetic fixture](fixtures/profile_inference/early_feedback.json)
+produces a short private draft with three kinds of claims. The person says they
+prefer testing ideas early. A work discussion and a shared draft support an
+inference about how they seek feedback. Separate media actions support a
+tentative claim about Italian cinema. A watch records engagement, a save
+records intent, and a screenshot can indicate possible interest. A watchlist
+removal qualifies the claim with its reason unknown. Three camera records from
+one hiking outing form one event with a date range.
+
+`infer_profile` consumes `PreparedRecord` values after evidence preparation.
+Qwen continues to recognize terms and propose contextual mentions through the
+existing lane. The caller supplies accepted concept keys, permitted context
+excerpts, source actions, observed dates when known, and stable opaque record
+and event keys. An event key is shared by related photos or mirrored records
+from the same real-world occasion. Independent occasions receive different
+keys. This prototype relies on that upstream grouping. The work signals are
+fixture annotations for a private synthesis rule. Shared ontology validation
+and the source scorer apply to the supported evidence.
+
+Each claim has a kind, confidence, cited evidence IDs, and a source index.
+Follow an ID into `evidence` to see its action, date or range, context, role
+in the claim, and event ID. The model receives up to four supporting examples
+and one example of each kind of uncertainty per candidate. The local score
+and total supporting event count use all eligible support, with at most one
+contribution per event. `cited_event_count` counts the distinct events in the
+examples, including qualifying evidence. Strength is a ranking score.
+
+`review_claims` contains the full list of rule-generated candidates and their
+citations. `claims` is the smaller selection used for the written profile.
+`swipe_claim_ids` includes every tentative candidate, ordered by whether it has
+direct support, whether it has qualifying evidence, and then by strength. The
+full review list stays available even if the model leaves a claim out of the
+summary. Both lists use the same `evidence` index.
+
+The caller supplies connection authorization separately from the prepared rows.
+The real-profile function requires usable coverage and an explicit private
+profile grant, and accepts only the listed direct-entry, Apple Music, and Apple
+Podcasts actions. It excludes synthetic rows and connections, excluded
+connections, and sources outside its allowlist. Cross-source combination needs
+a separate grant. Missing, revoked, and denied coverage remain unknown.
+The CLI accepts synthetic fixtures only. The prototype adds no app entry point
+or persisted profile.
+
+To compare a synthesis model on the same fixture, provide an executable adapter
+for an approved endpoint.
+
+```bash
+PYTHONPATH=src python3 -m written_ontology.cli profile-demo \
+  --synthesis-command /absolute/path/to/approved-adapter \
+  --synthesis-model "approved-model-id"
+```
+
+The executable receives one JSON request on stdin and returns JSON on stdout.
+The request provides the model identifier, instructions, bounded evidence, and
+claim candidates. The response is
+`{"claims":[{"candidate_id":"…","evidence_ids":["…"]}]}`. The adapter can select
+and order candidates. Written renders their controlled wording and requires
+each candidate's complete citation bundle, including qualifying evidence.
+
+Compare GPT-6.2 Sol with the deterministic selector once an approved endpoint
+is available. Use identical synthetic packets and review usefulness, ordering,
+coverage of distinctive weaker signals, and whether selected claims reflect
+mixed evidence. The executable adapter tests the protocol locally.
+
+## Written Model v0
+
+The [local ranking and feedback guide](docs/WRITTEN_MODEL_V0.md) covers the
+synthetic example, replaying frozen reader results, collecting private reviews,
+and comparing rankings without feeding participant answers into discovery.
+
+[Research v0.2](docs/WRITTEN_RESEARCH_V02.md) adds guided descriptions, follow-up
+interviews, participant explanations, connection judgments and repeat visits.
+
+## Direct Sol evaluation
+
+The [internal profile worker](docs/INTERNAL_RECALL_TESTFLIGHT.md) uses
+`tools/run_sol_analysis.py` for model requests. The same direct reader
+validates source, visual and cross-source findings. Each finding refers only
+to observations in its own request. A malformed reply envelope fails the request.
+A rejected finding leaves valid siblings available. Missing photo notes and
+music affiliations remain gaps in coverage.
+
+The worker checks the owner and current source permissions before sending evidence.
+Keep private snapshots, signed outputs, model caches and evaluation answers
+outside Git. Exclude answers and prior reports from discovery. Treat missing
+coverage as unknown and count repeated observations from one event once.
+
+Run the synthetic checks from the semantic directory.
+
+```bash
+PYTHONPATH=src python3.12 -m unittest discover -s tests -p 'test_sol*.py' -v
+PYTHONPATH=src:../tools python3.12 -m unittest test_direct_claims test_direct_pooling test_composition_contract
+```
+
+The library in `sol_pipeline.py` provides shared model identification,
+serialization and display ranking. Frozen output comparisons are documented
+in [Offline profile comparisons](../docs/four-stage-replay.md).
+
+### Local photo coverage and location checks
+
+For an authorized local coverage check on macOS, the first command below
+prints only counts. The optional review uses the same owner-verified
+manifest and matching private JPEG directory. Use a new owner-only output
+directory. This review can contain private screen text and place names.
+Keep it out of model requests. Remove the review after the test.
+
+```bash
+swift ../tools/owner_photo_check.swift "$TESTER_MANIFEST" "$MATCHING_JPEG_DIRECTORY"
+(
+  umask 077
+  scratch=$(mktemp -d) || exit 1
+  trap 'rm -f "$scratch/observations.json" && rmdir "$scratch"' EXIT
+  swift ../tools/owner_photo_check.swift "$TESTER_MANIFEST" "$MATCHING_JPEG_DIRECTORY" \
+    --private-review "$scratch/observations.json" &&
+  python3.12 ../tools/owner_photo_review.py "$TESTER_MANIFEST" "$scratch/observations.json" "$PRIVATE_OUTPUT/photos.html"
+)
+```
+
+For the location test, build the Written Debug scheme and launch it with
+`-owner-photo-locations <signed-in UUID>`. Add `-owner-all-locations` to
+enumerate the whole accessible library and the PhotoKit location of videos.
+The default checks only recent stills. ImageIO checks original still files.
+Cloud download is off unless `-owner-photo-icloud` is supplied. The protected
+file is `Library/Caches/owner-photo-locations-<lowercase UUID>.json` in the
+app container. Check `complete`, counts and original statuses. The older
+library total counts every nonempty PhotoKit location, including invalid
+fixes. Join by manifest file hash only. Never silently add older device
+locations to the Supabase benchmark. Launch normally to end the diagnostic.
+
+Run the synthetic location checks from the repository root.
+
+```bash
+scratch=$(mktemp -d)
+xcrun swiftc -D DEBUG Written/Services/OwnerPhotoLocation.swift tools/test_owner_photo_location.swift -o "$scratch/locations"
+"$scratch/locations"
+PYTHONPATH=semantic/src python3.12 -m unittest discover -s semantic/tests -p 'test_sol*.py'
+```
 
 ## Cross-source scoring
 

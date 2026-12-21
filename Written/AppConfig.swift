@@ -67,13 +67,13 @@ enum AppConfig {
     /// was pasted into a working session.
     static let supabaseAnonKey = "sb_publishable_rKIU-q6beAiLawLkjEiMYA_vZNmC2aT"
 
-    static var internalAPIReplayEnabled: Bool {
-        #if DEBUG
-        return true
-        #else
-        return false
-        #endif
-    }
+    // Fixed for the entire internal archive. A fresh install and a returning
+    // tester get the same connectors before any account requests finish.
+    #if DEBUG || WRITTEN_INTERNAL_RECALL
+    static let internalAPIReplayEnabled = true
+    #else
+    static let internalAPIReplayEnabled = false
+    #endif
 
     // MARK: X internal OAuth pilot
 
@@ -83,11 +83,8 @@ enum AppConfig {
     }
 
     static var xReplayEnabled: Bool {
-        #if DEBUG
-        return !xNativeClientID.isEmpty && !xNativeClientID.hasPrefix("$(")
-        #else
-        return false
-        #endif
+        // Sign-in uses the public OAuth client bundled with this archive.
+        internalAPIReplayEnabled && !xNativeClientID.isEmpty && !xNativeClientID.hasPrefix("$(")
     }
 
     static let xRedirectScheme = "com.written.datingapp.x"
@@ -447,22 +444,11 @@ enum AppConfig {
 
     // MARK: Distillation limits (MVP guardrails so a distill finishes quickly)
 
-    /// How many of the most recent photos Apple Photos looks at, on the phone,
-    /// per distillation (`PhotosDistiller`). A sample, not the library:
-    /// classifying tens of thousands of images would hold the phone for
-    /// minutes, and the newest photos are the life being lived now.
-    static let maxPhotosAnalyzed = 1500
-
     /// Maximum pages for connectors that intentionally collect a sample.
     static let maxPagesPerEndpoint = 10
 
     /// Maximum playlists whose individual tracks are expanded.
     static let maxPlaylistsExpanded = 15
-
-    /// Ceiling on songs read from the *device* library — see
-    /// `MusicLibraryDistiller`, which is what covers people with no Apple Music
-    /// subscription. This is a local query rather than a network request.
-    static let maxLibrarySongs = 3_000
 
     /// Ceiling on Spotify tracks looked up in Apple Music's catalog for a
     /// composer — see `ComposerService`.

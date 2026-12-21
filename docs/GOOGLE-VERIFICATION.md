@@ -1,5 +1,35 @@
 # Google OAuth verification — submission pack
 
+## Optional AI processing, 16 December 2026
+
+The [published advance notice](https://written-stl.com/en-us/privacy/#optional-ai)
+describes optional OpenAI processing for a person's own private draft. Existing
+OAuth connections and internal import markers do not authorize that transfer.
+The approved scopes are unchanged. The submission quoted below describes the
+earlier Supabase-only flow. Do not reuse it as a current declaration.
+
+Internal testers may give explicit permission for a private evaluation directly
+to the team. The internal operator can prepare all active evidence together
+without an additional setting or processor offer. Preparing a local packet does
+not contact an AI provider. This is separate from the optional live API feature.
+
+For a change-of-use review, show the actual disclosure, what happens
+when the person declines, the exact fields and retention period offered,
+the private output, and how to withdraw. Verify the processor arrangement
+and any applicable Google or YouTube approvals before enabling that source.
+The topic tagging flags are independent of external processing permission.
+No updated submission or additional YouTube authorization is recorded here.
+
+Suggested wording for the updated description once the feature is available
+
+> Written uses Google Calendar and YouTube only for the account holder's
+> private profile. Supabase hosts the imports. Where permitted, people can
+> opt in to having OpenAI process selected events or YouTube activity for
+> their draft. The prompt describes the fields and retention period. Existing
+> connections continue to work if the person declines. Written excludes
+> Google credentials, does not sell this data or use it for ads or model
+> training, and does not show Google-derived information to other users.
+
 Paste-ready text for Google Cloud → Google Auth Platform (project
 `phrasal-crowbar-502606-e7`, number 672788849005) → **Data access** and
 **Verification centre**, plus the demo-video script.

@@ -1,6 +1,7 @@
 import Foundation
 
-/// Queues the existing HealthKit cloud rows until Supabase acknowledges them.
+/// The account's protected replay directory. Health captures are FIFO.
+/// Other source summaries use one replaceable file per connection.
 struct PendingHealthReplayStore {
     struct Batch {
         let file: URL
@@ -45,24 +46,27 @@ struct PendingHealthReplayStore {
     ) throws -> Bool {
         let rows = Self.cloudRecords(in: records)
         guard !rows.isEmpty else { return false }
+        let milliseconds = Int64(now.timeIntervalSince1970 * 1000)
+        let file = directory.appendingPathComponent(String(format: "%020lld", milliseconds) + "-\(UUID()).json")
+        try save(Payload(records: rows, updatesSignals: updatesSignals), to: file)
+        return true
+    }
 
-        var directory = directory
+    private func save(_ payload: Payload, to file: URL) throws {
+        var directory = file.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         var protection = URLResourceValues()
         protection.isExcludedFromBackup = true
         try directory.setResourceValues(protection)
-        let milliseconds = Int64(now.timeIntervalSince1970 * 1000)
-        let file = directory.appendingPathComponent(String(format: "%020lld", milliseconds) + "-\(UUID()).json")
 #if os(iOS)
         let options: Data.WritingOptions = [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
 #else
         let options: Data.WritingOptions = .atomic
 #endif
-        try JSONEncoder().encode(Payload(records: rows, updatesSignals: updatesSignals)).write(to: file, options: options)
-        return true
+        try JSONEncoder().encode(payload).write(to: file, options: options)
     }
 
-    func next() throws -> Batch? {
+    private func firstFile(in directory: URL) throws -> URL? {
         let files: [URL]
         do {
             files = try FileManager.default.contentsOfDirectory(
@@ -71,9 +75,13 @@ struct PendingHealthReplayStore {
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
             return nil
         }
-        guard let file = files.filter({ $0.pathExtension == "json" }).min(by: {
+        return files.filter({ $0.pathExtension == "json" }).min(by: {
             $0.lastPathComponent < $1.lastPathComponent
-        }) else { return nil }
+        })
+    }
+
+    func next() throws -> Batch? {
+        guard let file = try firstFile(in: directory) else { return nil }
         let payload = try JSONDecoder().decode(Payload.self, from: Data(contentsOf: file))
         return Batch(file: file, records: Self.cloudRecords(in: payload.records), updatesSignals: payload.updatesSignals)
     }
@@ -87,4 +95,33 @@ struct PendingHealthReplayStore {
     func clear() {
         try? FileManager.default.removeItem(at: directory)
     }
+
+    #if WRITTEN_INTERNAL_RECALL
+    private var summaries: URL { directory.appendingPathComponent("summaries", isDirectory: true) }
+
+    private func summaryURL(_ source: String) throws -> URL {
+        guard !source.isEmpty, source.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" }),
+              !["user", "chatgpt", "health"].contains(source) else { throw URLError(.badURL) }
+        return summaries.appendingPathComponent(source + ".json")
+    }
+
+    /// A source may deliberately upload an empty summary to register a connection.
+    func stageSummary(_ rows: [DistilledRecord], source: String) throws {
+        try save(Payload(records: rows, updatesSignals: false), to: summaryURL(source))
+    }
+
+    func nextSummary() throws -> (source: String, records: [DistilledRecord])? {
+        guard let file = try firstFile(in: summaries) else { return nil }
+        let source = file.deletingPathExtension().lastPathComponent
+        let data = try Data(contentsOf: summaryURL(source))
+        return (source, try JSONDecoder().decode(Payload.self, from: data).records)
+    }
+
+    func removeSummary(_ source: String) throws {
+        let file = try summaryURL(source)
+        if FileManager.default.fileExists(atPath: file.path) {
+            try FileManager.default.removeItem(at: file)
+        }
+    }
+    #endif
 }

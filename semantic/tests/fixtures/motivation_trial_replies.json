@@ -1,0 +1,211 @@
+{
+  "ticket": {
+    "proposals": [
+      {
+        "term": "whitewater rafting",
+        "type": "activity",
+        "relationship": "intention",
+        "action": "",
+        "basis": "inferred",
+        "evidence": [
+          {
+            "id": "r1",
+            "role": "diagnostic"
+          }
+        ],
+        "reason": "Paying for one beginner place in their own name indicates a plan to try rafting on that outing.",
+        "rival": ""
+      },
+      {
+        "term": "whitewater rafting",
+        "type": "activity",
+        "relationship": "experience",
+        "action": "tried",
+        "basis": "inferred",
+        "evidence": [
+          {
+            "id": "r1",
+            "role": "indirect"
+          }
+        ],
+        "reason": "A paid place in their own name makes participation plausible.",
+        "rival": "They may have missed or cancelled the outing."
+      },
+      {
+        "term": "whitewater rafting",
+        "type": "activity",
+        "relationship": "interest",
+        "action": "",
+        "basis": "inferred",
+        "evidence": [
+          {
+            "id": "r1",
+            "role": "targeted"
+          }
+        ],
+        "reason": "The personal beginner booking suggests some willingness to try rafting once.",
+        "rival": "They may have booked primarily to accompany someone."
+      }
+    ]
+  },
+  "outing": {
+    "proposals": [
+      {
+        "term": "whitewater rafting",
+        "type": "activity",
+        "relationship": "experience",
+        "action": "tried",
+        "basis": "reported",
+        "evidence": [
+          {
+            "id": "r2",
+            "role": "diagnostic"
+          },
+          {
+            "id": "r1",
+            "role": "targeted"
+          },
+          {
+            "id": "r3",
+            "role": "context"
+          }
+        ],
+        "reason": "They explicitly said they rafted for the first time, and the reservation and its screenshot describe the same outing.",
+        "rival": ""
+      },
+      {
+        "term": "whitewater rafting",
+        "type": "activity",
+        "relationship": "intention",
+        "action": "",
+        "basis": "inferred",
+        "evidence": [
+          {
+            "id": "r1",
+            "role": "diagnostic"
+          },
+          {
+            "id": "r2",
+            "role": "context"
+          },
+          {
+            "id": "r3",
+            "role": "context"
+          }
+        ],
+        "reason": "The booking indicates they planned to join that April outing, which they later said they took with friends.",
+        "rival": ""
+      },
+      {
+        "term": "repeating whitewater rafting",
+        "type": "activity",
+        "relationship": "dislike",
+        "action": "",
+        "basis": "inferred",
+        "evidence": [
+          {
+            "id": "r2",
+            "role": "targeted"
+          }
+        ],
+        "reason": "After trying rafting with friends, they said once was enough.",
+        "rival": "They may have enjoyed the first trip while having little desire for another."
+      }
+    ]
+  },
+  "listening": {
+    "proposals": [
+      {
+        "term": "Mira Vale",
+        "type": "person",
+        "relationship": "interest",
+        "action": "",
+        "basis": "inferred",
+        "evidence": [
+          {
+            "id": "m1",
+            "role": "targeted"
+          },
+          {
+            "id": "m2",
+            "role": "diagnostic"
+          },
+          {
+            "id": "m3",
+            "role": "diagnostic"
+          }
+        ],
+        "reason": "Saving one performance, subscribing to the performer’s channel and later searching for a live encore were three separate choices directed toward the same artist.",
+        "rival": ""
+      },
+      {
+        "term": "Mira Vale",
+        "type": "person",
+        "relationship": "familiarity",
+        "action": "",
+        "basis": "inferred",
+        "evidence": [
+          {
+            "id": "m3",
+            "role": "diagnostic"
+          },
+          {
+            "id": "m2",
+            "role": "targeted"
+          },
+          {
+            "id": "m1",
+            "role": "indirect"
+          }
+        ],
+        "reason": "The later typed search uses the performer’s name after a subscription and a saved track, supporting recognition of the artist.",
+        "rival": ""
+      },
+      {
+        "term": "Glass Canal",
+        "type": "work",
+        "relationship": "intention",
+        "action": "",
+        "basis": "inferred",
+        "evidence": [
+          {
+            "id": "m1",
+            "role": "targeted"
+          }
+        ],
+        "reason": "Saving this track to a personal library suggests an intention to keep it available for later listening.",
+        "rival": ""
+      },
+      {
+        "term": "Glass Canal",
+        "type": "work",
+        "relationship": "interest",
+        "action": "",
+        "basis": "inferred",
+        "evidence": [
+          {
+            "id": "m1",
+            "role": "targeted"
+          }
+        ],
+        "reason": "The person chose this specific performance for their library.",
+        "rival": "They may have saved it for a first listen before forming a preference."
+      },
+      {
+        "term": "Drift Bridge",
+        "type": "work",
+        "relationship": "experience",
+        "action": "listened_to",
+        "basis": "inferred",
+        "evidence": [
+          {
+            "id": "m4",
+            "role": "indirect"
+          }
+        ],
+        "reason": "Playback history puts the recording in a listening session through autoplay.",
+        "rival": "The recording may have started without the person hearing it."
+      }
+    ]
+  }
+}

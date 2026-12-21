@@ -414,10 +414,9 @@
 		     in it can reach.
 
 		     **And a third, internal testers only (owner, 2026-11-28):**
-		     downscaled copies of a collaborator's most recent Apple Photos, in
-		     the private `library-photos` bucket (`0488`), for the team's
-		     analysis. Writes are refused for any account not in
-		     `private.collaborators`; no location, no face recognition.
+		     downscaled copies of all permitted Apple Photos, including
+		     available place names, in the private `library-photos` bucket
+		     for internal analysis. No face recognition.
 
 		     **A dating app not declaring photographs is the omission a reviewer
 		     finds first**, and this one had gone unnoticed since `0015` because

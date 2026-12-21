@@ -1,0 +1,82 @@
+{
+  "model": "synthetic-reader",
+  "snapshot": "2026-05-30",
+  "versions": {"prompt": "demo-1"},
+  "connections": [
+    {"source": "photos", "active": true},
+    {"source": "apple_calendar", "active": true},
+    {"source": "youtube", "active": true}
+  ],
+  "evidence": [
+    {
+      "id": "E1", "stable_id": "demo-calendar-01", "source": "apple_calendar",
+      "action": "Booking recorded", "context": "One place reserved for an introductory linocut workshop.",
+      "date": "2026-04-12", "event": "linocut-workshop"
+    },
+    {
+      "id": "E2", "stable_id": "demo-photo-01", "source": "photos",
+      "action": "Camera capture", "context": "Ink roller and carved block on a workshop table.",
+      "date": "2026-04-12", "event": "linocut-workshop"
+    },
+    {
+      "id": "E3", "stable_id": "demo-photo-02", "source": "photos",
+      "action": "Camera capture", "context": "Next frame in the same burst showing the same ink roller and block.",
+      "date": "2026-04-12", "event": "linocut-workshop"
+    },
+    {
+      "id": "E4", "stable_id": "demo-video-01", "source": "youtube",
+      "action": "Liked video", "context": "A demonstration of lining up two carved blocks to print a pattern in two colors.",
+      "date": "2026-04-17", "event": "two-color-demonstration"
+    },
+    {
+      "id": "E5", "stable_id": "demo-photo-03", "source": "photos",
+      "action": "Saved image", "context": "A diagram showing how registration pins keep successive layers of ink aligned.",
+      "date": "2026-04-24", "event": "registration-diagram"
+    },
+    {
+      "id": "E6", "stable_id": "demo-photo-04", "source": "photos",
+      "action": "Screenshot", "context": "A flyer for an evening moth count.",
+      "date": "2026-04-26", "event": "moth-count"
+    },
+    {
+      "id": "E7", "stable_id": "demo-calendar-02", "source": "apple_calendar",
+      "action": "Declined invitation", "context": "Invitation to the evening moth count declined.",
+      "date": "2026-04-27", "event": "moth-count"
+    }
+  ],
+  "packets": [
+    {
+      "packet_id": "A",
+      "evidence_ids": ["E1", "E2", "E3"],
+      "claims": [
+        {
+          "kind": "experience",
+          "label": "You had a booking for a linocut workshop.",
+          "reason": "The calendar records a reservation. Two photos from the same burst show printing tools. All three records refer to one workshop.",
+          "confidence": "supported",
+          "ids": ["E1", "E2", "E3"]
+        }
+      ]
+    },
+    {
+      "packet_id": "B",
+      "evidence_ids": ["E4", "E5", "E6", "E7"],
+      "claims": [
+        {
+          "kind": "interest",
+          "label": "You’re interested in how printers line up layers of color.",
+          "reason": "You liked a demonstration of two-color printing on YouTube. A week later, you saved a diagram of a different way to align the layers.",
+          "confidence": "supported",
+          "ids": ["E4", "E5"]
+        },
+        {
+          "kind": "interest",
+          "label": "You may be curious about observing moths.",
+          "reason": "The screenshot suggests the event caught your eye. You declined the calendar invitation for that same count, so your interest remains uncertain.",
+          "confidence": "tentative",
+          "ids": ["E6", "E7"]
+        }
+      ]
+    }
+  ]
+}

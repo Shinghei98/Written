@@ -1,5 +1,18 @@
 import Foundation
 
+enum PersonalityProvider: String, CaseIterable, Codable, Sendable {
+    case chatGPT = "chatgpt"
+    case claude, gemini
+
+    var name: String {
+        switch self {
+        case .chatGPT: return "ChatGPT"
+        case .claude: return "Claude"
+        case .gemini: return "Gemini"
+        }
+    }
+}
+
 /// One branch of the profile tree: a facet of the user's digital footprint.
 ///
 /// `rawValue` is the invasiveness order, lowest first — asking what someone
@@ -24,12 +37,10 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
     case media
     case lifestyle
     case plans
-    /// Games (Apple Games, Steam later) and pets (PetSmart, Chewy later). After
-    /// the four so no existing raw value moves. **Not offered yet** — no
-    /// integration exists — so they reach nobody's plant except through the
-    /// `-stage 5` preview, which is how the sapling and its two badges are seen.
+    // These two branches share the sapling. Either unlocks the final flower.
     case games
     case pets
+    case personality
 
     var id: Int { rawValue }
 
@@ -45,7 +56,7 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
     /// move the branches — and the plant is supposed to look exactly as it did.
     /// Reordering the *sequence* changes which badge stands for what; reordering
     /// the *cases* would change the drawing.
-    static let allCases: [Modality] = [.plans, .media, .music, .lifestyle, .games, .pets]
+    static let allCases: [Modality] = [.plans, .media, .lifestyle, .music, .games, .pets, .personality]
 
     /// The modalities actually put in front of somebody, in order.
     ///
@@ -61,32 +72,11 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
     /// connected user's branch away.
     static let offered: [Modality] = allCases.filter(\.isOffered)
 
-    /// Whether this modality can be offered at all.
-    ///
-    /// **Everything is offered, and the hook is kept for the shape of the
-    /// problem rather than for a current user.** Archiving normally happens in
-    /// `sources` below — take a source out and it is never drawn, never
-    /// connected, never distilled. That is the wrong lever when *every* source
-    /// in a modality is gone, because the branch survives as a prompt for
-    /// something with nothing behind it, and this is where that is answered.
-    ///
-    /// Media was archived here for build 25 and un-archived on 2026-08-07. The
-    /// argument for hiding it was that YouTube's removal left Apple Podcasts
-    /// alone standing for a whole branch; the argument against, which won, is
-    /// that Podcasts is a live source and a branch with one source is still a
-    /// branch. **Note what it costs**: the unresolved question on Podcasts is
-    /// whether Apple auto-downloads episodes of followed shows, and if it does
-    /// not, this branch is empty for nearly everybody who taps it.
-    ///
-    /// A hidden modality's shoot is drawn either way — it always had a bud at
-    /// its tip and no app behind it — so hiding one takes the badge and leaves
-    /// the stem, which reads as the drawing breaking rather than as growth
-    /// being withheld.
+    // Only the four linear stages are tied to shoots. The two parallel
+    // options and the flower have their own placement and prerequisites.
     var isOffered: Bool {
-        // Games and pets exist for the drawing — the sapling and its badges —
-        // and are asked for by nobody until their integrations do.
         switch self {
-        case .games, .pets: return false
+        case .games, .pets, .personality: return false
         default: return true
         }
     }
@@ -170,9 +160,10 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         // follow costs.
         // Apple TV is deliberately absent: no API reaches its history, and the
         // only route is an Apple ID password in a web view (owner, 2026-11-28).
+        // ARCHIVED-STREAMING: Disney+, Hulu, and HBO Max are paused.
         case .media:
-            return ["apple_music" /* , "spotify" */, "apple_podcasts", "youtube", "crunchyroll", "disney_plus", "hulu",
-                    "prime_video", "hbo_max"] + (AppConfig.internalAPIReplayEnabled ? ["netflix"] : [])
+            return ["apple_music" /* , "spotify" */, "apple_podcasts", "youtube", "crunchyroll", "prime_video"]
+                + (AppConfig.internalAPIReplayEnabled ? ["netflix"] : [])
         // Not in `written_api.xlsx` — the first source that isn't. A calendar
         // is where a bought ticket lands by itself: Eventbrite, Ticketmaster
         // and Dice all write the booking straight in, so an event someone paid
@@ -210,8 +201,8 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         // title and start, in `ListeningHighlights.personalEvents`; not deduped
         // in the vault, which is the known gap Google Calendar already has.
         case .plans: return ["apple_calendar", "google_calendar", "outlook_calendar"]
-        // Apple Photos beside Health (owner, 2026-11-28): read on the phone,
-        // summaries only — see `PhotosDistiller`.
+        // Apple Photos beside Health. Local summaries and the eligible
+        // account's image uploads progress independently.
         // ARCHIVED-SAFARI (owner, 2026-11-28: "hide safari for now"): not one
         // tap. BrowserKit's transfer is refused to non-browser apps
         // (browserkitd rejects the connection without the web-browser
@@ -231,6 +222,7 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         case .games: return ["steam", "twitch"]
         // Retail account connections for saved pets and purchased products.
         case .pets: return ["chewy", "petsmart", "petco"]
+        case .personality: return PersonalityProvider.allCases.map(\.rawValue)
         }
     }
 
@@ -258,6 +250,7 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         case .plans: return "Events"
         case .games: return "Games"
         case .pets: return "Pets"
+        case .personality: return "Personality"
         }
     }
 
@@ -269,6 +262,7 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         case .plans: return "calendar"
         case .games: return "gamecontroller"
         case .pets: return "pawprint"
+        case .personality: return "brain.head.profile"
         }
     }
 
@@ -298,8 +292,8 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
     /// artist's locally-held songs untouched.
     var recordSources: [String] {
         switch self {
-        // The device library follows Apple Music into Media.
-        case .media: return sources + ["music_library"]
+        // Keep the device library and previously imported streaming activity in Media.
+        case .media: return sources + ["music_library", "disney_plus", "hulu", "hbo_max"]
         case .games: return sources + ["playstation", "xbox"]
         default: return sources
         }
@@ -311,6 +305,7 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
     }
 
     static func displayName(forSource source: String) -> String {
+        if let provider = PersonalityProvider(rawValue: source) { return provider.name }
         switch source {
         case "youtube": return "YouTube"
         case "apple_music": return "Apple Music"
@@ -369,6 +364,7 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         case "chewy": return "pawprint.fill"
         case "petsmart": return "cart.fill"
         case "petco": return "cart.fill"
+        case "chatgpt", "claude", "gemini": return Modality.personality.systemImage
         case "reddit": return "bubble.left.and.bubble.right"
         case "duolingo": return "character.book.closed"
         case "twitter": return "bird"

@@ -12,6 +12,7 @@ from typing import Any
 
 from .demo import run_demo
 from .export_adapter import WrittenExportAdapter
+from .profile_demo import DEFAULT_FIXTURE, run_profile_demo
 from .repository import PostgresJobQueue
 from .worker import SemanticWorker
 
@@ -25,6 +26,13 @@ def _parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     subparsers.add_parser("demo", help="run the deterministic offline Italy convergence demo")
+
+    profile_parser = subparsers.add_parser(
+        "profile-demo", help="draft a private profile from synthetic prepared evidence"
+    )
+    profile_parser.add_argument("--fixture", type=Path, default=DEFAULT_FIXTURE)
+    profile_parser.add_argument("--synthesis-command", type=Path, help="executable JSON adapter")
+    profile_parser.add_argument("--synthesis-model", help="model identifier for the adapter")
 
     inspect_parser = subparsers.add_parser(
         "inspect-export", help="inspect an eight-column Written CSV without printing row content"
@@ -42,9 +50,22 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = _parser().parse_args(argv)
+    parser = _parser()
+    args = parser.parse_args(argv)
     if args.command == "demo":
         _print(run_demo())
+        return 0
+    if args.command == "profile-demo":
+        if bool(args.synthesis_command) != bool(args.synthesis_model):
+            parser.error("--synthesis-command and --synthesis-model must be supplied together")
+        try:
+            result = run_profile_demo(
+                args.fixture, command=args.synthesis_command,
+                model_name=args.synthesis_model or "deterministic",
+            )
+        except (OSError, ValueError) as error:
+            parser.error(str(error))
+        _print(result)
         return 0
     if args.command == "inspect-export":
         _print(WrittenExportAdapter().inspect(args.path).as_dict())

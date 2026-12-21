@@ -75,7 +75,7 @@ struct TreeSkeleton: Equatable {
         // first app grows the plant the user is already looking at. Generated
         // geometry takes over once there is more than one branch to place,
         // which is more than the drawing has room to say.
-        switch state.connectedModalities.count {
+        switch state.plant.connectedModalities.count {
         case 0: return illustrated(.sprout, rng: &rng)
         case 1: return illustrated(.shoot, rng: &rng)
         case 2: return illustrated(.branch, rng: &rng)
@@ -327,6 +327,7 @@ struct TreeSkeleton: Equatable {
         // of the switch — games left of centre, pets right, as on the sapling.
         case .games: return -0.25
         case .pets: return 0.25
+        case .personality: return 0
         }
     }
 

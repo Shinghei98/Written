@@ -1,0 +1,140 @@
+{
+  "default_action": 0.35,
+  "display_actions": {
+    "Account status": 0,
+    "Active course": 0.9,
+    "Album": 0.3,
+    "Authored post": 0.75,
+    "Booking recorded": 0.9,
+    "Calendar time block": 0.25,
+    "Camera capture": 0.65,
+    "Cancelled entry": 0,
+    "Course progress": 0.7,
+    "Declined invitation": 0,
+    "Explicit like": 0.88,
+    "Followed artist": 0.55,
+    "Future plan": 0.25,
+    "Game in library": 0.45,
+    "Heavy rotation": 0.75,
+    "Library album": 0.55,
+    "Library artist": 0.45,
+    "Library playlist": 0.6,
+    "Library summary": 0,
+    "Library track": 0.48,
+    "Liked video": 0.8,
+    "On-device aggregate animal label": 0.25,
+    "On-device aggregate image label": 0.25,
+    "Order line": 0.85,
+    "Ordered": 0.85,
+    "Playlist addition": 0.6,
+    "Playlist in library": 0.4,
+    "Playlist item": 0.7,
+    "Provider suggestion only": 0,
+    "Recently added": 0.55,
+    "Recently played": 0.78,
+    "Recorded day": 0.45,
+    "Recurring calendar series": 0.4,
+    "Saved album": 0.55,
+    "Saved image": 0.6,
+    "Saved pet profile": 0.55,
+    "Saved to list": 0.6,
+    "Saved track": 0.6,
+    "Scheduled entry": 0.45,
+    "Scheduled flight journey": 0.9,
+    "Scheduled flight leg": 0.9,
+    "Screenshot": 0.35,
+    "Searched": 0.75,
+    "Selected profile photo": 0.7,
+    "Subscribed": 0.7,
+    "Subscribed calendar entry": 0,
+    "Top artist": 0.55,
+    "Top track": 0.78,
+    "Watched": 0.45,
+    "Watchlist entry": 0.6,
+    "authored": 0.75,
+    "bookmarks": 0.7,
+    "following": 0.5,
+    "likes": 0.65
+  },
+  "fusion": {
+    "breadth_threshold": 0.12,
+    "convergence_path_attenuation": 0.82,
+    "cross_source_gamma": 0.16,
+    "minimum_convergence_groups": 2,
+    "minimum_convergence_strength": 0.38,
+    "minimum_evidence_quality": 0.45,
+    "minimum_stability": 0.08,
+    "per_lineage_cap": 0.75,
+    "source_alpha": 0.72
+  },
+  "importance": {
+    "action_rarity": 5,
+    "experience": 10,
+    "rarity_min_events": 3,
+    "strongest_action": 30,
+    "support": 0.55
+  },
+  "max_display_discount": 0.4,
+  "model_version": "written-model-v0.1",
+  "origin": "hand-set",
+  "recency": {
+    "floor": 0.6,
+    "half_life_months": 36,
+    "unknown": 0.8
+  },
+  "schema": "written-ranking-weights-v1",
+  "source_actions": {
+    "apple_calendar": {
+      "scheduled": 0.9
+    },
+    "apple_music": {
+      "followed_artist": 0.55,
+      "library_album": 0.55,
+      "library_artist": 0.45,
+      "library_playlist": 0.6,
+      "library_song": 0.48,
+      "playlist_item": 0.7,
+      "rating": 0.88,
+      "recently_added": 0.55,
+      "recently_played": 0.78,
+      "saved_album": 0.55,
+      "saved_track": 0.6
+    },
+    "apple_podcasts": {
+      "followed": 0.7,
+      "played": 0.75,
+      "saved": 0.82
+    },
+    "google_calendar": {
+      "scheduled": 0.9
+    },
+    "healthkit": {
+      "routine": 0.85
+    },
+    "music_library": {
+      "library_song": 0.48
+    },
+    "podcast": {
+      "followed": 0.7,
+      "played": 0.75,
+      "saved": 0.82
+    },
+    "spotify": {
+      "followed_artist": 0.55,
+      "recently_played": 0.78,
+      "saved_album": 0.55,
+      "saved_track": 0.6,
+      "top_artist": 0.55,
+      "top_track": 0.78
+    },
+    "youtube": {
+      "liked": 0.9,
+      "liked_video": 0.9,
+      "shared": 0.92,
+      "subscription": 0.55,
+      "video": 0.65,
+      "watched": 0.72
+    }
+  },
+  "tentative_factor": 0.72
+}

@@ -310,7 +310,7 @@ struct SettingsView: View {
                 Button("Disconnect all", role: .destructive) { viewModel.disconnectAll() }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("Every connected app is disconnected and everything read from them is deleted. Your plant goes back to the beginning. Your account, your photographs and your conversations stay.")
+                Text("Disconnect every app and delete its imported data, including uploaded library photos. Your plant goes back to the beginning. Your account, profile photos and conversations stay.")
             }
 
             Button("Sign out") { isConfirmingSignOut = true }

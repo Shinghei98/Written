@@ -32,37 +32,35 @@ struct TreeState: Equatable {
     /// Nothing connected yet — renders as the two-leaf shoot.
     var isSeedling: Bool { branches.isEmpty }
 
-    /// Connected modalities in the order they were offered.
-    ///
-    /// **Read off `allCases`, never off `rawValue`.** Sorting by the raw value
-    /// was the same thing right up until the unlock sequence was given
-    /// explicitly — `Modality.allCases` is `[.plans, .music, .lifestyle,
-    /// .plans]` while `music` is still case zero, because `TreeSkeleton` derives
-    /// each branch's attachment height from the raw value and renumbering the
-    /// cases would move the drawing. So connecting music sent it to the top of
-    /// the stack, above branches that had been there for days.
-    ///
-    /// This is the offer order rather than a record of when each was actually
-    /// connected, and the two agree for anyone following the prompts, which take
-    /// one modality at a time. They can disagree now that badges are tappable —
-    /// connect music first and media second and media still draws above it.
-    /// Fixing *that* means ordering by `source_connections.connected_at`, which
-    /// exists and is never overwritten (`SyncService` upserts only
-    /// `last_distilled_at` and `record_count`), cached locally so the first
-    /// frame needs no network call.
+    /// Existing branches follow the current unlock order, even when a
+    /// returning user connected them in an earlier version of the app.
     var connectedModalities: [Modality] {
         Modality.allCases.filter { branches[$0] != nil }
     }
 
-    /// The next branch to offer. Every declared modality takes its turn, even
-    /// one with no distiller behind it yet — its bar appears with the button
-    /// disabled. `nil` only once they have all been offered.
+    /// Restored branches can expose extra badges before the user reaches
+    /// Lifestyle. Keep a previously connected Interests branch accessible.
+    func canOpen(_ modality: Modality) -> Bool {
+        switch modality {
+        case .music: return branches[.lifestyle] != nil || branches[.music] != nil
+        case .personality:
+            return Modality.offered.allSatisfy { branches[$0] != nil }
+                && (branches[.games] != nil || branches[.pets] != nil)
+        default: return true
+        }
+    }
+
+    // Personality grows at the tip of the sapling. It never adds a shoot
+    // or counts towards reaching the sapling in a partial restore.
+    var plant: TreeState {
+        var state = self
+        state.branches.removeValue(forKey: .personality)
+        return state
+    }
+
     var nextModality: Modality? {
-        // `offered`, not `allCases`: a hidden modality has no branch either, and
-        // reading every case here would offer it forever — the flow would stop
-        // one short of the end and keep asking for something that cannot be
-        // connected.
-        Modality.offered.first { branches[$0] == nil }
+        if let branch = Modality.offered.first(where: { branches[$0] == nil }) { return branch }
+        return canOpen(.personality) && branches[.personality] == nil ? .personality : nil
     }
 
     /// Average diversity across connected branches, for the trunk's own vigour.

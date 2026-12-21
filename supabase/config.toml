@@ -419,3 +419,7 @@ verify_jwt = false
 
 [functions.steam]
 verify_jwt = false
+
+# The scheduled database request uses the worker's constant-time secret check.
+[functions.x-replay-compliance]
+verify_jwt = false

@@ -121,16 +121,14 @@ apply() {
   rm -f "$err"
 }
 
-# Everything *after* `$1`, in order. The staged lanes above name their
-# migrations one by one because each is followed by a contract that asserts the
-# state at exactly that point; the tail has no such staging and only needs to
-# arrive, so listing 69 more filenames by hand would be 69 more chances to
-# forget one.
+# Everything after `$1`, optionally through `$2`. Staging a contract
+# should not require maintaining a second list of all migrations.
 apply_after() {
   local from="$1" f known unexpected=0
   known="$ROOT/tools/ci/unreplayable_migrations.txt"
   for f in $(cd "$MIGRATIONS" && ls ./*.sql | sed 's|^\./||' | sort); do
     [[ "$f" > "$from" ]] || continue
+    if [[ -n "${2:-}" && "$f" > "${2:-}" ]]; then break; fi
     # **Keep the error.** This read `2>&1` and threw psql's reason away, so a
     # failing replay said only *that* five migrations failed — and diagnosing
     # them meant guessing one per push. The reason a migration refuses is the
@@ -259,7 +257,27 @@ run_contract 0047_current_state_and_surface_hardening_contract
 # about a database nobody meant to be testing against.
 echo
 echo "==> applying the rest of the chain"
-apply_after "0064_z"
+apply_after "0064_z" "0509_z"
+# Run the original delivery contracts while the legacy worker wire
+# format is still supported. 0510 rejects every unversioned card.
+run_contract 0500_personality_analysis_contract
+run_contract 0502_progressive_personality_questions_contract
+run_contract 0504_nonphoto_preview_questions_contract
+run_contract 0505_personality_preview_delivery_contract
+run_contract 0506_adaptive_personality_questions_contract
+run_contract 0507_personality_history_contract
+run_contract 0508_personality_card_receipts_contract
+run_contract 0509_personality_claim_review_contract
+apply_twice 0510_personality_card_policy.sql && run_contract 0510_personality_card_policy_contract
+apply_twice 0511_personality_game_preferences.sql && run_contract 0511_personality_game_preferences_contract
+apply_twice 0512_personality_preview_evidence.sql && run_contract 0512_personality_preview_evidence_contract
+apply_after "0512_z" "0514_z"
+apply_twice 0515_cold_start_claims.sql && run_contract 0515_cold_start_claims_contract
+apply_after "0515_z" "0523_z"
+apply_twice 0524_sealed_personality_deck.sql && run_contract 0524_sealed_personality_deck_contract
+# Same publication contract, new generation stamp and rejected predecessor.
+apply_twice 0525_two_stage_investigation.sql && run_contract 0524_sealed_personality_deck_contract
+apply_after "0525_z"
 
 # **The calibration and erasure lifecycle, once the whole chain exists.** It
 # seeds its own users and candidates, exercises the three client verbs through

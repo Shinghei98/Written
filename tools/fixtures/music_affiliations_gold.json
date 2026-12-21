@@ -1,0 +1,37 @@
+{
+  "m01": {
+    "work": "Portal", "medium": "game", "relation": "ending",
+    "sources": ["https://www.jonathancoulton.com/2007/10/15/portal-the-skinny/"]
+  },
+  "m02": {
+    "work": "Demon Slayer", "medium": "anime", "relation": "opening",
+    "aliases": ["Demon Slayer: Kimetsu no Yaiba", "Kimetsu no Yaiba", "鬼滅の刃"],
+    "sources": ["https://kimetsu.com/anime/yukakuhen/music/"]
+  },
+  "m03": {
+    "work": "Cats", "medium": "musical", "relation": "musical_number",
+    "sources": ["https://www.andrewlloydwebber.com/show/cats", "https://store.andrewlloydwebber.com/products/cats-original-london-cast-recording-yellow-vinyl"]
+  },
+  "m04": {
+    "work": "Scream", "medium": "movie", "aliases": ["Scream VI", "Scream 6"],
+    "sources": ["https://www.universalmusic.ca/2023/03/03/demi-lovato-releases-still-alive/"]
+  },
+  "m05": {
+    "work": "The Witcher", "medium": "tv",
+    "sources": ["https://www.netflix.com/tudum/articles/popular-songs-from-movies-shows"]
+  },
+  "m06": {
+    "work": "Cats", "medium": "musical", "relation": "musical_number", "equivalent_to": "m03",
+    "sources": ["https://www.andrewlloydwebber.com/show/cats?tab=timeline"]
+  },
+  "m07": {
+    "work": "Barbie", "medium": "movie",
+    "sources": ["https://www.oscars.org/oscars/ceremonies/2024"]
+  },
+  "m08": {
+    "work": "Portal", "medium": "game", "relation": "ending", "equivalent_to": "m01",
+    "sources": ["https://jonathancoulton.bandcamp.com/album/best-concert-ever", "https://www.jonathancoulton.com/2007/10/15/portal-the-skinny/"]
+  },
+  "m09": {"work": null, "synthetic": "Unrelated song with a title shared by two real works."},
+  "m10": {"work": null, "synthetic": "Fictional track without a work affiliation."}
+}

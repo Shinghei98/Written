@@ -1592,7 +1592,6 @@ struct VectorStemShape: Shape {
         // - It ends at exactly the midrib's starting width.
         if progress > 0.9 {
             for mirrored in [false, true] {
-                let side: CGFloat = mirrored ? 1 : -1
                 let stalk = SeedlingArt.stalkPoint(mirrored: mirrored, extended: extended)
                 let tip = CGPoint(x: rect.minX + w * stalk.x, y: rect.minY + h * stalk.y)
                 // Rooted on the fork itself, where the tube's flat top is: root

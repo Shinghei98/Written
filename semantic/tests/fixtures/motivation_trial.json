@@ -1,0 +1,16 @@
+{
+  "ticket": [
+    ["r1", "Calendar", "Booking recorded", "2024-04-14", "Paid reservation in the account holder's name for one adult on a beginner whitewater rafting outing.", "outing-a"]
+  ],
+  "outing": [
+    ["r1", "Calendar", "Booking recorded", "2024-04-14", "Paid reservation in the account holder's name for one adult on a beginner whitewater rafting outing.", "outing-a"],
+    ["r2", "Conversation", "Said", "2024-04-15", "I went rafting yesterday for the first time. I went along with friends. Once was enough for me.", "outing-a"],
+    ["r3", "Photos", "Screenshot", "2024-04-14", "Screenshot of the same one-adult rafting booking confirmation.", "outing-a"]
+  ],
+  "listening": [
+    ["m1", "Music", "Saved track", "2024-05-03", "Added Glass Canal, performed by cellist Mira Vale, to a personal library.", "choice-a"],
+    ["m2", "Video", "Subscribed", "2024-06-09", "Subscribed to cellist Mira Vale's own artist channel.", "choice-b"],
+    ["m3", "Video", "Searched", "2024-07-11", "Typed search for Mira Vale live encore.", "choice-c"],
+    ["m4", "Music", "Recently played", "2024-07-12", "Playback history lists Drift Bridge by Rowan Pike. It started via autoplay after an unrelated playlist.", "play-d"]
+  ]
+}

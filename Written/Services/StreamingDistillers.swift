@@ -10,6 +10,11 @@ import UIKit
 struct StreamingDistiller {
     let service: String
 
+    struct Report {
+        let records: [DistilledRecord]
+        let missing: [String]
+    }
+
     var displayName: String {
         switch service {
         case "netflix": return "Netflix"
@@ -32,34 +37,77 @@ struct StreamingDistiller {
     /// filled from a stored login, unless `askAgain`). What they typed is kept
     /// **only after the read succeeded** — a login that failed is never stored.
     @MainActor
-    func distill(askAgain: Bool = false) async throws -> [DistilledRecord] {
+    func distill(askAgain: Bool = false) async throws -> Report {
         guard var config = self.config else { throw WebHistoryImporter.ImportError.failed("This connection is unavailable.") }
+        let owner = AccountScope.current
+        if let activity = StreamingWebActivity(rawValue: service) {
+            try await activity.checkAvailability()
+            guard AccountScope.current == owner else { throw CancellationError() }
+        }
         // Prime Video signs in with the Amazon account: a stored Amazon login
         // fills it, so connecting both is one sign-in.
-        config.login = askAgain ? nil : (StreamingCredentials.read(service)
+        config.login = askAgain || !config.capturesLogin ? nil : (StreamingCredentials.read(service)
             ?? (service == "prime_video" ? StreamingCredentials.read("amazon") : nil))
         let outcome = try await WebHistoryImporter.runCapturing(config)
-        let records = try parse(outcome.text, collectedAt: Date())
+        guard AccountScope.current == owner else { throw CancellationError() }
+        let report = try await report(for: outcome.text, owner: owner)
+        guard AccountScope.current == owner, !Task.isCancelled else { throw CancellationError() }
         if let typed = outcome.typedLogin { StreamingCredentials.save(typed, for: service) }
         StreamingCredentials.markRefreshed(service)
-        return records
+        return report
     }
+
+#if DEBUG
+    @MainActor
+    func distillDisneyDesktop(owner: String, browser: DisneyDesktopBrowserModel) async throws -> Report {
+        let session = DisneyDesktopSession(configuration: try .load(owner: owner))
+        return try await session.stageSnapshot(owner: owner, browser: browser) { data in
+            guard SupabaseAuth.storedUserID == owner, !Task.isCancelled else { throw CancellationError() }
+            let activity = StreamingWebActivity.disneyPlus
+            let snapshot = try activity.decodeBrowserSnapshot(data)
+            let missing = try activity.missingData(in: snapshot.text)
+            let records = try parse(snapshot.text, collectedAt: snapshot.capturedAt)
+            guard await activity.archive(snapshot.text, owner: owner) else {
+                throw WebHistoryImporter.ImportError.failed("Written couldn’t save the Disney+ activity yet. Tap Try Again to retry this desktop session.")
+            }
+            return Report(records: records, missing: missing)
+        }
+    }
+#endif
 
     /// The weekly refresh: off screen, stored login only, nil on any failure.
     @MainActor
-    func refresh() async -> [DistilledRecord]? {
-        guard var config = self.config, let login = StreamingCredentials.read(service) else { return nil }
+    func refresh() async -> Report? {
+        guard var config = self.config, config.capturesLogin, let login = StreamingCredentials.read(service) else { return nil }
         config.login = login
         config.presentsUI = false
+        let owner = AccountScope.current
         guard let text = try? await WebHistoryImporter.run(config),
-              let records = try? parse(text, collectedAt: Date()) else { return nil }
+              AccountScope.current == owner,
+              let report = try? await report(for: text, owner: owner),
+              AccountScope.current == owner, !Task.isCancelled else { return nil }
         StreamingCredentials.markRefreshed(service)
-        return records
+        return report
+    }
+
+    @MainActor
+    private func report(for text: String, owner: String, collectedAt: Date = Date()) async throws -> Report {
+        var missing: [String] = []
+        if let activity = StreamingWebActivity(rawValue: service) {
+            var archiveStaged = true
+            if AppConfig.internalAPIReplayEnabled { archiveStaged = await activity.archive(text, owner: owner) }
+            missing = try activity.missingData(in: text)
+            if !archiveStaged { missing.append("raw_archive") }
+        }
+        return Report(records: try parse(text, collectedAt: collectedAt), missing: missing)
     }
 
     // MARK: - Pages and scripts
 
     private var config: WebHistoryImporter.Config? {
+        if let activity = StreamingWebActivity(rawValue: service) {
+            return activity.configuration(userAgent: Self.desktopSafari)
+        }
         switch service {
         case "netflix":
             var c = Self.netflix
@@ -70,8 +118,6 @@ struct StreamingDistiller {
         case "playstation": return Self.playstation
         case "amazon": return Self.amazon
         case "petco": return Self.petco
-        case "disney_plus": return Self.disneyPlus
-        case "hulu": return Self.hulu
         case "prime_video": return Self.primeVideo
         case "hbo_max": return Self.hboMax
         case "reddit": return Self.reddit
@@ -548,21 +594,25 @@ struct StreamingDistiller {
         case .amazon:
             var amazonConfig = amazon
             amazonConfig.allowsMainFrameURL = isAmazonUS
+            amazonConfig.contentMode = .mobile
+            amazonConfig.readingContentMode = .desktop
             amazonConfig.scriptArguments = ["fullAmazonOrderSnapshot": true]
             amazonConfig.usesNativeAmazonReader = true
             config = amazonConfig
         case .chewy, .petsmart:
-            config = PetRetailAccountHistory.configuration(for: source)
+            var retailConfig = PetRetailAccountHistory.configuration(for: source)
+            retailConfig.contentMode = .desktop
+            config = retailConfig
         }
         var browser = config
         browser.oneTimeImport = true
-        browser.contentMode = .desktop
+        if source.includesPetProfiles { browser.petPortraitSource = source }
         var captured: [AmazonOrderSnapshot.Purchase] = []
         var capturedIDs: Set<[String]> = []
         browser.orderProgress = { event in
             try await onProgress(event)
             if let orders = event.orders {
-                captured.append(contentsOf: orders.filter { capturedIDs.insert($0.id).inserted })
+                captured.append(contentsOf: orders.filter { capturedIDs.insert($0.id).inserted }.map(\.withoutPortrait))
             }
         }
         let text = try await WebHistoryImporter.run(browser, in: container)
@@ -596,7 +646,9 @@ struct StreamingDistiller {
             guard let pet = entry.petProfile else { return nil }
             let species = pet.species ?? ""
             let fields = ["birthday": pet.birthday, "age": pet.age, "sex": pet.sex, "weight": pet.weight,
-                          "weightUnit": pet.weightUnit, "gotchaDay": pet.gotchaDay].compactMapValues { $0 }
+                          "weightUnit": pet.weightUnit, "gotchaDay": pet.gotchaDay, "color": pet.color,
+                          "mixedBreed": pet.mixedBreed.map(String.init),
+                          "spayedOrNeutered": pet.spayedOrNeutered.map(String.init)].compactMapValues { $0 }
             return DistilledRecord(
                 source: source.rawValue, dataType: "pet", itemID: pet.id ?? "\(entry.title)|\(species)",
                 name: entry.title, creator: species,
@@ -726,20 +778,8 @@ struct StreamingDistiller {
 
     // MARK: Video services (owner, 2026-11-28)
     //
-    // Disney+, Hulu, Prime Video and HBO Max: no public API or OAuth for watch
-    // history, so the Netflix flow, built with every lesson the earlier sources
-    // taught — sign-in detected broadly and never redirected away, the address
-    // watched (single-page sites), the sheet closed once signed in, each page
-    // rendered in a hidden frame with "more" pressed in any language, titles
-    // read layout-free with any-locale dates, and a scan row saved even when
-    // nothing is read. The desktop identity is for the three whose phone sites
-    // send a browser to the app instead of the account; Prime Video stays on
-    // Amazon's phone pages, which Amazon's own source already reads.
-    // **Disney+ and HBO Max show no full history to their own users** — what is
-    // reachable is Continue Watching and the watchlist, and that is what these
-    // read. **Apple TV is not built**: its history has no API, and the only
-    // route is an Apple ID password in a web view, which Apple forbids apps to
-    // ask for.
+    // Prime Video and HBO Max use the provider's account pages. Hulu and Disney+
+    // use StreamingWebActivity to capture the signed-in activity collections.
 
     private static let desktopSafari = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
 
@@ -747,69 +787,98 @@ struct StreamingDistiller {
         "const PATHS = \(jsArray(paths));\nconst TITLE = new RegExp(\(jsString(titleLink)));\n" + videoBody
     }
 
-    private static let disneyPlus: WebHistoryImporter.Config = {
-        var c = WebHistoryImporter.Config(
-            title: "Disney+",
-            startURL: URL(string: "https://www.disneyplus.com/home")!,
-            isLoginPage: { url in
-                url.path.lowercased().range(of: #"login|sign-?in|identity|enter-email|password"#, options: .regularExpression) != nil
-                    || url.host?.hasPrefix("auth.") == true || url.host?.hasPrefix("login.") == true
-            },
-            isReady: { url in
-                url.host?.contains("disneyplus.com") == true
-                    && (url.path.hasPrefix("/home") || url.path.hasPrefix("/watchlist") || url.path.hasPrefix("/browse"))
-            },
-            redirect: { url in
-                guard url.host?.contains("disneyplus.com") == true, url.path == "/" else { return nil }
-                return URL(string: "https://www.disneyplus.com/home")
-            },
-            script: videoScript(paths: ["/home", "/watchlist"],
-                                titleLink: #"\/(browse\/entity-|series\/|movies\/|video\/)[\w-]+"#))
-        c.userAgent = desktopSafari
-        c.capturesResponses = true
-        return c
-    }()
-
-    private static let hulu: WebHistoryImporter.Config = {
-        var c = WebHistoryImporter.Config(
-            title: "Hulu",
-            startURL: URL(string: "https://www.hulu.com/hub/home")!,
-            isLoginPage: { url in
-                url.host?.hasPrefix("auth.") == true
-                    || url.path.lowercased().range(of: #"login|sign-?in|welcome"#, options: .regularExpression) != nil
-            },
-            isReady: { url in url.host == "www.hulu.com" && url.path.hasPrefix("/hub/") },
-            redirect: { url in
-                guard url.host?.contains("hulu.com") == true, url.path == "/" || url.path == "/profiles" else { return nil }
-                return URL(string: "https://www.hulu.com/hub/home")
-            },
-            script: videoScript(paths: ["/hub/home", "/hub/keep-watching", "/hub/watch-history", "/my-stuff"],
-                                titleLink: #"\/(series|movie|watch)\/[\w-]+"#))
-        c.userAgent = desktopSafari
-        c.capturesResponses = true
-        return c
-    }()
-
     private static let primeVideo: WebHistoryImporter.Config = {
-        var c = primeVideoPage
-        c.capturesResponses = true
-        return c
+        let history = URL(string: "https://www.amazon.com/gp/video/settings/watch-history")!
+        let watchlist = URL(string: "https://www.amazon.com/gp/video/mystuff/watchlist")!
+        func allows(_ url: URL) -> Bool {
+            url.scheme == "https" && (url.host == "www.amazon.com" || url.host == "amazon.com")
+                && url.user == nil && url.password == nil && (url.port == nil || url.port == 443)
+        }
+        var config = WebHistoryImporter.Config(
+            title: "Prime Video", startURL: history,
+            isLoginPage: { url in allows(url) && (url.path.hasPrefix("/ap/") || url.path.hasPrefix("/ax/")) },
+            isReady: { url in allows(url) && (url.path == history.path || url.path == watchlist.path) },
+            redirect: { url in
+                allows(url) && (url.path == "/" || url.path == "/gp/video/storefront") ? history : nil
+            },
+            script: primeVideoScript,
+            allowsMainFrameURL: allows
+        )
+        config.readyDocument = #"""
+        (() => {
+          const watchlist = location.pathname.replace(/\/$/, '').endsWith('/mystuff/watchlist');
+          return [...document.querySelectorAll('h1, h2')].some(heading =>
+            heading.textContent.trim() === (watchlist ? 'Watchlist' : 'Watch History'));
+        })()
+        """#
+        config.followUpPage = (watchlist, { historyText, watchlistText in
+            guard let history = try JSONSerialization.jsonObject(with: Data(historyText.utf8)) as? [[String: Any]],
+                  let saved = try JSONSerialization.jsonObject(with: Data(watchlistText.utf8)) as? [[String: Any]] else {
+                throw WebHistoryImporter.ImportError.failed("Couldn't read Prime Video history and Watchlist.")
+            }
+            let data = try JSONSerialization.data(withJSONObject: ["kind": "prime_video", "items": history, "watchlist": saved])
+            return String(decoding: data, as: UTF8.self)
+        })
+        return config
     }()
 
-    private static let primeVideoPage = WebHistoryImporter.Config(
-        title: "Prime Video",
-        startURL: URL(string: "https://www.amazon.com/gp/video/settings/watch-history")!,
-        isLoginPage: { url in
-            url.host?.contains("amazon.com") == true
-                && (url.path.hasPrefix("/ap/") || url.path.hasPrefix("/ax/") || url.path.contains("signin"))
-        },
-        isReady: { url in url.host?.contains("amazon.com") == true && url.path.hasPrefix("/gp/video") },
-        redirect: { url in
-            guard url.host?.contains("amazon.com") == true, url.path == "/" else { return nil }
-            return URL(string: "https://www.amazon.com/gp/video/settings/watch-history")
-        },
-        script: videoScript(paths: ["/gp/video/settings/watch-history", "/gp/video/mystuff/watchlist"],
-                            titleLink: #"\/(gp\/video\/detail|dp)\/[A-Z0-9]{10}"#))
+    private static let primeVideoScript = #"""
+    const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const detail = /^\/(?:gp\/video\/detail|detail|dp)\/([a-z0-9]+)(?:\/|$)/i;
+
+    function titleLink(link) {
+      const url = new URL(link.href, location.href);
+      const id = url.pathname.match(detail)?.[1];
+      const heading = link.querySelector('[data-testid="card-title"], h2, h3, h4, [role="heading"]');
+      const title = heading?.textContent.trim() || link.innerText.trim().split('\n')[0].trim()
+        || link.querySelector('img[alt]')?.alt?.trim() || link.ariaLabel?.trim();
+      return id && title && url.origin === location.origin ? {id, title, href:url.origin + url.pathname} : null;
+    }
+
+    if (location.pathname.replace(/\/$/, '').endsWith('/settings/watch-history')) {
+      const viewings = [...document.querySelectorAll('[data-testid="activity-history-item"]')].map(card => {
+        const title = [...card.querySelectorAll('a[href]')].map(titleLink).find(Boolean);
+        if (!title) throw new Error('Prime Video Watch History has a row without a title link');
+        const group = card.closest('li')?.parentElement?.closest('li');
+        const date = group?.innerText?.match(/[A-Z][a-z]+ \d{1,2}, \d{4}/)?.[0] ?? '';
+        return {...title, date, from:location.pathname};
+      });
+      return JSON.stringify(viewings);
+    }
+
+    const listSelector = '[aria-label*="My Watchlist" i]';
+    const empty = /(?:your watchlist is empty|no (?:titles|items) (?:in|on) your watchlist|you (?:haven.t|have not) added anything to your watchlist|nothing (?:in|on) your watchlist)/i;
+    const saved = new Map();
+    function collectWatchlist() {
+      for (const list of document.querySelectorAll(listSelector)) {
+        for (const link of list.querySelectorAll('a[href]')) {
+          const title = titleLink(link);
+          if (title && !saved.has(title.id)) saved.set(title.id, {...title, url:title.href});
+        }
+      }
+    }
+    for (let attempt = 0; attempt < 30; attempt++) {
+      collectWatchlist();
+      if (saved.size) break;
+      if (empty.test(document.body.innerText)) return '[]';
+      await sleep(400);
+    }
+    if (!saved.size) {
+      const lists = [...document.querySelectorAll(listSelector)];
+      throw new Error(`Prime Video did not show Watchlist titles or an empty message (${lists.length} lists, ${lists.flatMap(list => [...list.querySelectorAll('a[href]')]).length} list links, ${document.querySelectorAll('[data-testid="card"]').length} cards on page)`);
+    }
+
+    let previousHeight = 0;
+    for (;;) {
+      const height = document.documentElement.scrollHeight;
+      if (height === previousHeight) break;
+      previousHeight = height;
+      window.scrollTo(0, height);
+      await sleep(750);
+      collectWatchlist();
+    }
+    return JSON.stringify([...saved.values()]);
+    """#
 
     private static let hboMax: WebHistoryImporter.Config = {
         var c = WebHistoryImporter.Config(
@@ -855,6 +924,8 @@ struct StreamingDistiller {
             var extra: [String: Any] = ["url": href, "date_raw": raw, "page": from]
             if let progress = item["progress"] as? Double { extra["progress"] = Int(progress.rounded()) }
             if let watched = item["watched"] as? Bool { extra["watched"] = watched }
+            if let episode = item["episode"] as? String { extra["episode"] = episode }
+            if let remaining = item["remaining"] as? String { extra["remaining"] = remaining }
             return ("\(href.isEmpty ? title : href)|\(raw)", title, parts.count >= 2 ? parts[0] : "", date(raw),
                     ExtraFields.make(extra))
         }
@@ -1731,69 +1802,158 @@ struct StreamingDistiller {
         """
     )
 
-    private static let crunchyroll = WebHistoryImporter.Config(
-        title: "Crunchyroll",
-        startURL: URL(string: "https://www.crunchyroll.com/login")!,
-        isLoginPage: { url in
-            (url.host?.hasPrefix("sso.crunchyroll.com") == true) || url.path.contains("/login")
-        },
-        isReady: { $0.host?.contains("crunchyroll.com") == true && $0.path.contains("/history") },
-        redirect: { url in
-            guard url.host == "www.crunchyroll.com", !url.path.contains("/login"),
-                  !url.path.contains("/history") else { return nil }
-            return URL(string: "https://www.crunchyroll.com/history")
-        },
-        script: """
+    private static let crunchyroll: WebHistoryImporter.Config = {
+        let history = URL(string: "https://www.crunchyroll.com/history")!
+        let watchlist = URL(string: "https://www.crunchyroll.com/watchlist")!
+        var config = WebHistoryImporter.Config(
+            title: "Crunchyroll",
+            startURL: URL(string: "https://www.crunchyroll.com/login")!,
+            isLoginPage: { url in
+                url.host == "sso.crunchyroll.com" || (url.host == history.host && url.path == "/login")
+            },
+            isReady: { url in
+                url.scheme == "https" && url.host == history.host && (url.path == history.path || url.path == watchlist.path)
+            },
+            redirect: { url in
+                guard url.scheme == "https", url.host == history.host,
+                      url.path == "/" || url.path == "/discover" else { return nil }
+                return history
+            },
+            script: crunchyrollScript
+        )
+        config.readyDocument = #"!!document.querySelector('[aria-label="User Menu"]') && !!document.querySelector('[role="tab"][aria-selected="true"]')"#
+        config.dismissWhileSettling = true
+        config.followUpPage = (watchlist, { historyText, watchlistText in
+            guard var activity = try JSONSerialization.jsonObject(with: Data(historyText.utf8)) as? [String: Any],
+                  let saved = try JSONSerialization.jsonObject(with: Data(watchlistText.utf8)) as? [[String: Any]] else {
+                throw WebHistoryImporter.ImportError.failed("Couldn't read Crunchyroll History and Watchlist.")
+            }
+            if activity["kind"] as? String == "error" { return historyText }
+            activity["watchlist"] = saved
+            return String(decoding: try JSONSerialization.data(withJSONObject: activity), as: UTF8.self)
+        })
+        return config
+    }()
+
+    private static let crunchyrollScript = #"""
         const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-        await sleep(1500);
+        const emptyList = '.erc-empty-list-info-box h4';
+
+        async function collectCards(selector, readCard) {
+          const records = new Map();
+          window.scrollTo(0, 0);
+          await sleep(250);
+          for (;;) {
+            for (const card of document.querySelectorAll(selector)) {
+              const entry = readCard(card);
+              if (entry) records.set(entry[0], entry[1]);
+            }
+            const top = window.scrollY;
+            window.scrollBy(0, Math.max(window.innerHeight / 2, 1));
+            await sleep(450);
+            if (window.scrollY === top) break;
+          }
+          return [...records.values()];
+        }
+
+        if (location.pathname === '/watchlist') {
+          const cardSelector = '[data-t="watch-list-card"]';
+          for (let attempt = 0; !document.querySelector(cardSelector) && attempt < 24; attempt++) {
+            if (document.querySelector(emptyList)) return '[]';
+            await sleep(500);
+          }
+          const saved = await collectCards(cardSelector, card => {
+            const heading = card.querySelector('h3');
+            const link = heading?.closest('a[href]');
+            const id = link?.pathname.match(/^\/series\/([a-z0-9]+)(?:\/|$)/i)?.[1];
+            const title = heading?.textContent.trim();
+            return id && title && link.origin === location.origin ? [id, {id, title, url: link.origin + link.pathname}] : null;
+          });
+          if (!saved.length) throw new Error('Crunchyroll did not show recognizable Watchlist entries or an empty list');
+          return JSON.stringify(saved);
+        }
+
+        const historySelector = '.erc-history-virtual-list-row .erc-my-lists-item';
+        let historyIsEmpty = false;
+        for (let attempt = 0; attempt < 24; attempt++) {
+          const empty = document.querySelector(emptyList);
+          if (/start watching to fill this feed/i.test(empty?.textContent ?? '')) {
+            historyIsEmpty = true;
+            break;
+          }
+          if (document.querySelector(historySelector)) break;
+          await sleep(500);
+        }
+        let pageItems = [];
+        if (document.querySelector(historySelector)) {
+          const pageLanguage = document.documentElement.lang;
+          const preferredLanguage = navigator.language;
+          const locale = preferredLanguage.split('-')[0] === pageLanguage ? preferredLanguage : pageLanguage;
+          pageItems = await collectCards(historySelector, card => {
+            const link = card.querySelector('h3 a[href*="/watch/"]');
+            const id = link?.pathname.match(/^\/watch\/([a-z0-9]+)(?:\/|$)/i)?.[1];
+            const title = link?.textContent.trim();
+            if (!id || !title || link.origin !== location.origin) return null;
+            const show = card.querySelector('a[href^="/series/"]')?.textContent.trim() ?? '';
+            const date = card.querySelector('[class*="history-playable-card__footer-meta"]')?.textContent.trim() ?? '';
+            const remaining = card.querySelector('[data-t="duration-info"]')?.textContent.trim() ?? '';
+            return [`${id}|${date}`, {
+              panel: {id, title, episode_metadata: {series_title: show}},
+              url: link.origin + link.pathname, page_date: date, page_locale: locale, remaining
+            }];
+          });
+        }
+        function readFromPage(step) {
+          return JSON.stringify(historyIsEmpty || pageItems.length
+            ? {kind: 'json', items: pageItems}
+            : {kind: 'error', step});
+        }
+        if (historyIsEmpty && document.querySelector('a[aria-label="Try free Premium"]')) return readFromPage('history');
+
         // A token the way the site's own web app gets one: from the signed-in
         // session's refresh cookie, with the client id the page itself carries.
-        const ids = [window.__APP_CONFIG__?.cxApiParams?.accountAuthClientId, 'noaihdevm_6iyg0a8l0q', 'cr_web']
-          .filter(Boolean);
-        let token = null;
-        for (const id of ids) {
-          const r = await fetch('/auth/v1/token', {
-            method: 'POST', credentials: 'include',
-            headers: { 'Authorization': 'Basic ' + btoa(id + ':'), 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: 'grant_type=etp_rt_cookie',
-          });
-          if (r.ok) { token = await r.json(); break; }
-        }
-        if (!token) return JSON.stringify({ kind: 'error', step: 'token' });
-        const auth = { 'Authorization': 'Bearer ' + token.access_token };
-        let account = token.account_id;
-        if (!account) {
-          const me = await fetch('/accounts/v1/me', { headers: auth });
-          if (me.ok) account = (await me.json()).account_id;
-        }
-        if (!account) return JSON.stringify({ kind: 'error', step: 'account' });
-        let items = [];
-        for (let page = 1; page <= 60; page++) {
-          const r = await fetch(`/content/v2/${account}/watch-history?page_size=100&page=${page}&locale=en-US`, { headers: auth });
-          if (!r.ok) { if (page === 1) return JSON.stringify({ kind: 'error', step: 'history', status: r.status }); break; }
-          const data = (await r.json()).data || [];
-          items = items.concat(data);
-          if (data.length < 100) break;
-        }
-        // The watchlist and Crunchylists: what somebody means to watch, a
-        // different signal from what they watched. Same token, same API.
-        const tried = [];
-        let watchlist = [], lists = [];
         try {
-          const w = await fetch(`/content/v2/discover/${account}/watchlist?order=desc&n=500&locale=en-US`, { headers: auth });
-          if (w.ok) watchlist = ((await w.json()).data || []).map(x => ({ title: x.panel?.title || x.title || '', id: x.panel?.id || x.id || '', series: x.panel?.episode_metadata?.series_title || '' }));
-          tried.push('watchlist ' + w.status);
-          const l = await fetch(`/content/v2/${account}/custom-lists?locale=en-US`, { headers: auth });
-          tried.push('lists ' + l.status);
-          if (l.ok) for (const list of ((await l.json()).data || []).slice(0, 10)) {
-            const r = await fetch(`/content/v2/${account}/custom-lists/${list.list_id}?locale=en-US`, { headers: auth });
-            if (!r.ok) continue;
-            for (const x of ((await r.json()).data || [])) lists.push({ title: x.panel?.title || x.title || '', id: x.panel?.id || x.id || '', list: list.title || '' });
+          const ids = [window.__APP_CONFIG__?.cxApiParams?.accountAuthClientId, 'noaihdevm_6iyg0a8l0q', 'cr_web'].filter(Boolean);
+          let token = null;
+          for (const id of ids) {
+            const r = await fetch('/auth/v1/token', {
+              method: 'POST', credentials: 'include',
+              headers: { 'Authorization': 'Basic ' + btoa(id + ':'), 'Content-Type': 'application/x-www-form-urlencoded' },
+              body: 'grant_type=etp_rt_cookie',
+            });
+            if (r.ok) { token = await r.json(); break; }
           }
-        } catch (e) { tried.push('lists error'); }
-        return JSON.stringify({ kind: 'json', items, watchlist, lists, tried });
-        """
-    )
+          if (!token) return readFromPage('token');
+          const auth = { 'Authorization': 'Bearer ' + token.access_token };
+          let account = token.account_id;
+          if (!account) {
+            const me = await fetch('/accounts/v1/me', { headers: auth });
+            if (me.ok) account = (await me.json()).account_id;
+          }
+          if (!account) return readFromPage('account');
+          const items = [];
+          for (let page = 1; !historyIsEmpty && page <= 60; page++) {
+            const r = await fetch(`/content/v2/${account}/watch-history?page_size=100&page=${page}&locale=en-US`, { headers: auth });
+            if (!r.ok) return readFromPage('history');
+            const data = (await r.json()).data || [];
+            items.push(...data);
+            if (data.length < 100) break;
+          }
+          // Crunchylists are a separate feature for Premium members.
+          const lists = [];
+          try {
+            const l = await fetch(`/content/v2/${account}/custom-lists?locale=en-US`, { headers: auth });
+            if (l.ok) for (const list of ((await l.json()).data || []).slice(0, 10)) {
+              const r = await fetch(`/content/v2/${account}/custom-lists/${list.list_id}?locale=en-US`, { headers: auth });
+              if (!r.ok) continue;
+              for (const x of ((await r.json()).data || [])) lists.push({ title: x.panel?.title || x.title || '', id: x.panel?.id || x.id || '', list: list.title || '' });
+            }
+          } catch {}
+          return JSON.stringify({kind: 'json', items: items.length ? items : pageItems, lists});
+        } catch {
+          return readFromPage('history');
+        }
+        """#
 
     // MARK: - Rows
 
@@ -1830,6 +1990,9 @@ struct StreamingDistiller {
             return try Self.socialRows(source: service, displayName: displayName, body, collectedAt: collectedAt)
         case "history":
             return try Self.videoRows(source: service, displayName: displayName, body, collectedAt: collectedAt)
+        case "prime_video", "streaming_activity":
+            return try Self.videoRows(source: service, displayName: displayName, body, collectedAt: collectedAt)
+                + extraRows(body, collectedAt: collectedAt)
         case "retail":
             return try Self.retailRows(source: service, displayName: displayName, body, collectedAt: collectedAt)
         case "error":
@@ -1963,6 +2126,7 @@ struct StreamingDistiller {
     }
 
     static func crunchyrollRows(_ items: [[String: Any]], collectedAt: Date) throws -> [DistilledRecord] {
+        guard !items.isEmpty else { return [] }
         let iso = ISO8601DateFormatter()
         iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let plain = ISO8601DateFormatter()
@@ -1970,14 +2134,22 @@ struct StreamingDistiller {
             let panel = item["panel"] as? [String: Any] ?? [:]
             let episode = panel["episode_metadata"] as? [String: Any] ?? [:]
             let played = item["date_played"] as? String ?? ""
-            let date = iso.date(from: played) ?? plain.date(from: played)
+            let pageDate = item["page_date"] as? String ?? ""
+            let date = iso.date(from: played) ?? plain.date(from: played) ?? {
+                guard !pageDate.isEmpty else { return nil }
+                let formatter = DateFormatter()
+                formatter.locale = (item["page_locale"] as? String).flatMap { $0.isEmpty ? nil : Locale(identifier: $0) } ?? .current
+                formatter.setLocalizedDateFormatFromTemplate("yMd")
+                return formatter.date(from: pageDate)
+            }()
             let title = panel["title"] as? String ?? "Untitled"
             let show = episode["series_title"] as? String ?? ""
             var fields = item
             fields.removeValue(forKey: "panel")
             for (k, v) in episode { fields["episode_\(k)"] = v }
             for k in ["id", "type", "slug_title", "description"] { fields["panel_\(k)"] = panel[k] }
-            let id = (panel["id"] as? String ?? title) + "-" + played
+            let dateKey = played.isEmpty ? date.map { day.string(from: $0) } ?? pageDate : played
+            let id = (panel["id"] as? String ?? title) + "-" + dateKey
             return (id, title, show, date, ExtraFields.make(fields))
         }
         return try rows(source: "crunchyroll", viewings: viewings, collectedAt: collectedAt)

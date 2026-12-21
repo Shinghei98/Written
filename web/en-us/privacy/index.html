@@ -29,10 +29,20 @@
     <div class="doc-head">
       <p class="eyebrow">Written</p>
       <h1>Privacy Policy</h1>
-      <p class="doc-dates">Effective 5 August 2026 · Last updated 28 November 2026</p>
+      <p class="doc-dates">Effective 5 August 2026 · Last updated 16 December 2026</p>
     </div>
 
     <div class="doc-body">
+
+      <div class="callout">
+        <p style="margin:0">
+          <strong>Private profile testing.</strong>
+          Written can use OpenAI to help draft a private profile from
+          connected apps with your permission. Internal testers can give
+          that permission directly to the testing team.
+          <a href="#optional-ai">See what you can choose to share</a>.
+        </p>
+      </div>
 
       <p>
         Written is an iPhone dating app. It builds your profile out of what you
@@ -139,8 +149,11 @@
           the tracks you have marked liked or disliked.</li>
         <li><strong>X (internal pilot)</strong> — with your permission, Written
           reads a small sample of accounts you follow, liked posts, bookmarks,
-          and your own posts and replies. The snapshot is stored by Supabase for
-          your own analysis and expires within 23 hours. Disconnecting X removes
+          and your own posts and replies. Written keeps the latest snapshot
+          privately in Supabase for your analysis. A new import replaces it.
+          Written updates the snapshot when X sends removal notices. The
+          <a href="#optional-ai">optional AI draft</a> requires separate
+          permission and is subject to X's terms. Disconnecting X removes
           the snapshot and ends Written’s access.</li>
         <li><strong>Apple Podcasts</strong> — the episodes held on your device
           and the shows they belong to.</li>
@@ -251,8 +264,8 @@
           and Steam only shares a library whose game details you have made
           public. It is read once, when you connect, and stored with the rest of
           your account by Supabase in the United States.</li>
-        <li><strong>Apple Photos</strong> — your most recent photos (up to
-          1,500). For each photo Written works out three things: <strong>what kind
+        <li><strong>Apple Photos</strong> — all photos you allow Written to access.
+          Full access includes your entire camera roll. For each photo Written works out <strong>what kind
           of photo it is</strong> — taken with your camera, saved from somewhere
           else, or a screenshot; <strong>where it was taken</strong>, if it
           carries a location; and <strong>what it shows</strong>, such as a
@@ -267,9 +280,8 @@
           your photos to recognise or identify people, and does not create face
           templates or any other biometric identifier from them.
           <strong>Internal testers only:</strong> while Written is in internal
-          testing, members of the development team who connect Apple Photos also
-          have a reduced-size copy (1,024 pixels) of each of their most recent
-          photos, up to 1,500, stored in a private storage area on Written's
+          testing, Written also stores a reduced-size copy (up to 1,024 pixels)
+          of each permitted photo in a private storage area on Written's
           servers in the United States, with each photo's date, kind (taken,
           saved or screenshot) and size, and where it was taken <em>as names</em>:
           the city, neighbourhood, region and country, and the nearest named
@@ -277,11 +289,10 @@
           far away it is). Those names are looked up on the phone through
           Apple's maps service; the nearest place is an estimate, and the exact
           coordinates are never stored — the copies carry no location data of
-          their own. This is so the team can study the photographs themselves. These copies are only ever made for
-          accounts on the development team's list — never for anyone else — are
-          visible only to their owner and to the team, are never shown to other
-          users or given to anyone else, and are never used to recognise
-          people.</li>
+          their own. The team can study these photos and read visible text
+          in them. With your permission, OpenAI can also process these copies
+          for your <a href="#optional-ai">private draft</a>. We never show
+          the copies to other users or use them to identify people.</li>
         <li><strong>Amazon</strong> — the products you have ordered from
           amazon.com and when, read from your own order history after you sign
           in on Amazon's own page inside Written. Amazon offers no way for apps
@@ -424,14 +435,16 @@
         for advertising, never transferred to anyone except as needed to provide
         the app, and never read by a person except where you have asked us to
         look at something or where we are investigating a report of abuse.
-        The same applies to anything aggregated or anonymised from it: counts
-        and the subjects worked out from your data are used only for your own
-        profile and are never sold, shared or used for advertising.
+        These limits also apply to counts, summaries and other information
+        derived from your data. We do not show Google data or the conclusions
+        drawn from it to other users.
       </p>
       <p>
-        <strong>Who it is shared with.</strong> Only our hosting provider,
-        Supabase (United States), which stores it on our behalf. No other party
-        receives raw, aggregated or anonymised Google user data.
+        <strong>Who receives it.</strong> Supabase stores Google data for us
+        in the United States. With your explicit permission, OpenAI may also
+        process selected YouTube and Google Calendar information for your
+        <a href="#optional-ai">private profile draft</a>. This choice does
+        not cover the name or email address used to sign in with Google.
       </p>
       <p>
         <strong>How it is protected.</strong> It travels only over encrypted
@@ -441,10 +454,59 @@
         when you disconnect.
       </p>
       <p>
-        <strong>No AI training.</strong> Google user data, raw or aggregated, is
-        not used to develop, improve or train any AI or machine-learning model
-        beyond your own profile, and is never sent to a third-party AI
-        service.
+        <strong>No AI training.</strong> Neither Written nor its processors
+        may use Google data or information derived from it to train or
+        fine-tune AI models.
+      </p>
+
+      <h3 id="optional-ai">Optional AI assistance for your private profile</h3>
+      <p>
+        When this feature is available, you can ask Written to use OpenAI,
+        a third-party AI provider, to help describe your interests and
+        experiences. You choose whether to share data for that purpose.
+        Connecting an app, joining a test or reading this policy does not
+        give us that permission. You can keep using your connections without
+        choosing AI assistance.
+      </p>
+      <p>
+        Before sharing data, Written explains which sources and information
+        OpenAI will receive. Internal testers may agree directly with the
+        testing team outside the app. They do not need to change a setting.
+        Your choice can include existing imports from the connections named
+        in that request. We share only the fields needed for the feature
+        and only when the source's rules permit it.
+      </p>
+      <ul>
+        <li><strong>Connected calendars</strong> can contribute event titles,
+          dates, times, notes, place names and indications of a booking or recurring
+          event. The same choice covers events synced from Google through
+          Apple Calendar. We exclude guest lists, contact fields, meeting
+          links and booking codes.</li>
+        <li><strong>Amazon</strong> can contribute product names, descriptions,
+          product identifiers and order dates.</li>
+        <li><strong>Apple Photos</strong> can contribute uploaded images,
+          screenshots, visible text, dates and estimated places, including
+          nearby venues and neighbourhoods.</li>
+        <li><strong>YouTube</strong> can contribute subscriptions, likes
+          and playlist activity with relevant titles, channel names, dates
+          and labels supplied by YouTube or the uploader. This does not
+          include watch history.</li>
+        <li><strong>X</strong> can contribute follows, likes, bookmarks
+          and posts or replies, including permitted account names and text
+          excerpts. Direct messages are excluded.</li>
+      </ul>
+      <p>
+        OpenAI may process these details only on our behalf to prepare your
+        draft. We exclude sign-in credentials and access tokens. We do not
+        sell these records or use them for advertising or model training.
+        The draft can be wrong. You can review and correct it before using it.
+      </p>
+      <p>
+        We will disclose the processor's retention period before you choose.
+        The storage limits for each source still apply. To stop future
+        sharing, use <strong>Disconnect all</strong> in Settings or contact
+        <a href="mailto:hello@written-stl.com">hello@written-stl.com</a>.
+        Withdrawing permission cannot undo processing that already occurred.
       </p>
 
       <h3>YouTube</h3>
@@ -455,13 +517,10 @@
         not attempt to reconstruct.
       </p>
       <p>
-        <strong>What Written does with it is deliberately narrow.</strong> The
-        subject of a video is taken from the labels YouTube itself returns —
-        its own topic categories, the category a video is filed under, and the
-        tags the uploader wrote. Written does not read a title or a channel name
-        and decide for itself what a video is about. That is a rule YouTube sets
-        for every developer, and it is why a channel YouTube has not labelled
-        stays unlabelled here rather than being guessed at.
+        Written uses topic categories returned by YouTube and tags provided
+        by uploaders. Permission to process your data with AI does not give
+        Written permission to invent categories for videos or channels or
+        to replace YouTube's labels.
       </p>
       <p>
         Written also uses YouTube API Services in one place unconnected to your
@@ -564,8 +623,8 @@
       <p>
         Your data is stored in a Postgres database and file storage operated by
         <a href="https://supabase.com/privacy" rel="noopener" target="_blank">Supabase</a>,
-        on servers in the United States. These are everyone who handles any part
-        of it:
+        on servers in the United States. The table lists our providers and
+        describes what each receives.
       </p>
 
       <div class="doc-table">
@@ -581,6 +640,14 @@
               <td>Supabase</td>
               <td>Everything stored: the account, the profile, the snapshots,
                 photographs and conversations. United States.</td>
+            </tr>
+            <tr>
+              <td>OpenAI</td>
+              <td>Only with your explicit permission and where permitted by
+                the source, selected activity from YouTube, calendars, X,
+                Amazon and Apple Photos for the
+                <a href="#optional-ai">optional private draft</a>.
+                This permission does not cover health records.</td>
             </tr>
             <tr>
               <td>Apple</td>
@@ -601,7 +668,7 @@
             <tr>
               <td>Written's own analysis servers</td>
               <td>Only for members of the development team during internal
-                testing: reduced-size copies of their recent Apple Photos, kept
+                testing: reduced-size copies of all permitted Apple Photos, kept
                 in private storage for the team's analysis. Everyone else's
                 photos are analysed on their own phone and never sent. No other
                 company analyses your photos. United States.</td>

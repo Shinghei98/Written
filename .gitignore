@@ -11,6 +11,7 @@
 
 # Distillation exports (personal data — never commit)
 written-distillation-*.csv
+music-affiliations.sqlite3*
 # The term-labelling sheet: one person's whole music library in plain text,
 # the same class as an export and equally unwelcome in history.
 ontology-terms.csv
@@ -59,6 +60,34 @@ tools/out/
 # `.xcresult` bundles, tens of thousands of files a run. The line above covers a
 # path the script does not use.
 out/
+
+# Private Written review runs, frozen reader inputs and participant downloads.
+# Keep the two unpopulated templates in the model package.
+/outputs/
+.written-overview
+case.sqlite3*
+private-draft.json
+benchmark.json
+predictions.json
+freeze.json
+written-feedback-*.json
+written-reference-*.json
+review.html
+context.html
+*-context.html
+!/semantic/src/written_ontology/model_v0/review.html
+!/semantic/src/written_ontology/model_v0/context.html
+# Local longitudinal research. Only the unfilled form templates belong here.
+.written-research
+responses.sqlite3*
+study-summary.json
+evaluation-lock.json
+written-interview-*.json
+*.card-learning.json
+notebook.html
+interview.html
+!/semantic/src/written_ontology/research_v02/context.html
+!/semantic/src/written_ontology/research_v02/interview.html
 
 # The ingestion Lambda builds locally; neither the tree nor the zip belongs in git.
 aws/ingestion/node_modules/

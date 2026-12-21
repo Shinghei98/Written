@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Written · In your own words</title>
+<style>
+:root {
+  --pine: #204c40; --ink: #183b32; --muted: #60665c; --gold: #85631b;
+  --paper: #f7f4ed; --page: #fffefa; --line: #d8d6c9;
+  --serif: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif;
+  background: var(--paper); color: var(--ink);
+  font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+* {box-sizing: border-box}
+body, h1, p {margin: 0}
+body {padding: 0 clamp(16px, 4vw, 48px) 24px}
+[hidden] {display: none !important}
+header, .row {display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap}
+header {max-width: 1080px; margin: auto; padding: 22px 0; border-bottom: 1px solid var(--line)}
+.brand {font: italic 2rem/1 var(--serif); letter-spacing: -.055em}
+.note, footer, details {font-size: .9rem; color: var(--muted)}
+main, footer {max-width: 680px; margin: clamp(26px, 5vw, 56px) auto 0}
+.tag {font-size: .73rem; color: var(--gold); font-weight: 650; text-transform: uppercase; letter-spacing: .13em}
+h1 {font: 400 clamp(2rem, 5vw, 2.75rem)/1.13 var(--serif); letter-spacing: -.03em; text-wrap: balance; margin: 10px 0 14px}
+h1:focus {outline: none}
+button, textarea, select {font: inherit; color: inherit; border: 1px solid var(--line); background: var(--page); border-radius: 10px}
+button, select, summary {cursor: pointer}
+button, select {min-height: 44px; padding: 10px 16px; max-width: 100%; font-size: .94rem}
+button {font-weight: 550; display: inline-flex; align-items: center; justify-content: center; gap: 10px}
+button.primary {background: var(--pine); color: white; border-color: var(--pine)}
+button:hover, select:hover {border-color: var(--gold)}
+button:focus-visible, summary:focus-visible, select:focus, textarea:focus {outline: 3px solid #b48229; outline-offset: 3px}
+svg {width: 18px; height: 18px; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; fill: none}
+textarea {display: block; resize: vertical; width: 100%; padding: 14px 18px; margin-top: 10px; line-height: 1.65}
+#original {padding: 22px; border-radius: 16px; margin-top: 24px; font: 1.2rem/1.65 var(--serif); box-shadow: 0 12px 36px -24px #46330a60}
+label {display: block; font-weight: 550}
+#reflection label, details {margin-top: 26px}
+summary {color: var(--pine); font-weight: 550}
+#firstAnswer {white-space: pre-wrap; overflow-wrap: anywhere; margin: 12px 0 0; padding-left: 14px; border-left: 2px solid var(--line)}
+.timing {margin: 26px 0; padding: 20px 0; border-block: 1px solid var(--line); font-size: .93rem}
+#status {margin-top: 16px; overflow-wrap: anywhere}
+footer {margin-top: 28px; font-size: .84rem}
+@media (max-width: 560px) {
+  header {padding: 18px 0}
+  .row {gap: 10px}
+  button, select {width: 100%; font-size: 1rem}
+  #original {padding: 16px}
+}
+</style>
+</head>
+<body>
+<header>
+  <span class="brand">Written</span>
+  <span class="note">Private notes · <span id="participant"></span></span>
+</header>
+<main>
+  <section id="intro" aria-labelledby="opening">
+    <p class="tag">In your own words</p>
+    <h1 id="opening">How would you describe yourself?</h1>
+    <p id="hint">Type or use your device’s dictation. Write as much or as little as you like.</p>
+    <textarea id="original" rows="7" aria-labelledby="opening" aria-describedby="hint" dir="auto" autocomplete="off" spellcheck="false"></textarea>
+  </section>
+  <section id="reflection" aria-labelledby="followup" hidden>
+    <p class="tag">Optional reflections</p>
+    <h1 id="followup" tabindex="-1">Anything to add?</h1>
+    <p>Your first answer stays separate. Skip any questions you like.</p>
+    <details>
+      <summary>Read your first answer</summary>
+      <p id="firstAnswer" dir="auto"></p>
+    </details>
+    <label for="priorities">Which three to five things best represent who you are today?</label>
+    <textarea id="priorities" rows="3" dir="auto" autocomplete="off" spellcheck="false"></textarea>
+    <label for="history">What used to matter to you? What was just a one-off?</label>
+    <textarea id="history" rows="3" dir="auto" autocomplete="off" spellcheck="false"></textarea>
+    <label for="misleading">Where might your activity in apps give the wrong impression?</label>
+    <textarea id="misleading" rows="3" dir="auto" autocomplete="off" spellcheck="false"></textarea>
+    <label for="missing">Which interests might be missing from your app activity?</label>
+    <textarea id="missing" rows="3" dir="auto" autocomplete="off" spellcheck="false"></textarea>
+    <label for="connections">What connects your interests in unexpected ways? What draws you to them?</label>
+    <textarea id="connections" rows="3" dir="auto" autocomplete="off" spellcheck="false"></textarea>
+  </section>
+  <div class="row timing">
+    <label for="timing">When did you write this?</label>
+    <select id="timing" autocomplete="off">
+      <option value="unknown" selected>Leave unspecified</option>
+      <option value="before">Before seeing Written’s draft</option>
+      <option value="after">After seeing Written’s draft</option>
+    </select>
+  </div>
+  <div class="row">
+    <button id="download">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
+      Download answers
+    </button>
+    <button id="next" class="primary" aria-describedby="notice">
+      Optional questions
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg>
+    </button>
+  </div>
+  <p id="status" role="status"></p>
+  <p class="note" id="notice">Download now, or keep your first answer as written and continue to the questions.</p>
+</main>
+<footer>This page works offline. Download your answers before closing the tab and keep the file private.</footer>
+<script type="application/json" id="context">__CONTEXT_ID__</script>
+<script>
+"use strict";
+const byId = id => document.getElementById(id);
+const {participant_id} = JSON.parse(byId("context").textContent);
+byId("participant").textContent = participant_id;
+let first = null;
+byId("next").onclick = () => {
+  first = byId("original").value;
+  byId("firstAnswer").textContent = first || "You left your first answer blank.";
+  byId("intro").hidden = byId("next").hidden = byId("notice").hidden = true;
+  byId("status").textContent = "";
+  byId("reflection").hidden = false;
+  byId("download").classList.add("primary");
+  byId("followup").focus({preventScroll: true});
+  window.scrollTo(0, 0);
+};
+byId("download").onclick = () => {
+  const reflection = {};
+  for (const field of byId("reflection").querySelectorAll("textarea")) {
+    reflection[field.id] = first === null ? "" : field.value;
+  }
+  const answers = {
+    schema: "written-reference-v1", participant_id, timing: byId("timing").value,
+    original: first ?? byId("original").value, reflection, at: new Date().toISOString()
+  };
+  const file = new Blob(["\uFEFF", JSON.stringify(answers, null, 2)], {type: "application/json;charset=utf-8"});
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(file);
+  link.download = "written-reference-" + participant_id + ".json";
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+  byId("status").textContent = "Check your downloads for " + link.download;
+};
+document.addEventListener("input", () => { byId("status").textContent = ""; });
+</script>
+</body>
+</html>

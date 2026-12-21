@@ -36,8 +36,8 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
         let isLoginPage: (URL) -> Bool
         /// True on the history page — where the read runs.
         let isReady: (URL) -> Bool
-        /// Where to send a signed-in person who lands somewhere else, or nil.
-        let redirect: (URL) -> URL?
+        /// Where to send someone who lands elsewhere. Throws if the provider blocks the import.
+        let redirect: (URL) throws -> URL?
         /// An async function body, run on the ready page; returns the history.
         let script: String
         /// The login to type in, if one is stored.
@@ -62,6 +62,8 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
         var capturesResponses = false
         /// Temporary, visible sign-in and read without login capture or tracing.
         var oneTimeImport = false
+        /// Some providers use only browser-session authentication. Keep their form values out of Written.
+        var capturesLogin = true
         var allowsMainFrameURL: ((URL) -> Bool)?
         var alternateActionTitle: String?
         /// Keep the signed-in browser visible if the site needs another navigation step.
@@ -69,10 +71,22 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
         var emptyReadRedirect: ((URL) -> URL?)?
         /// Scripts that wait for their own content can start as soon as navigation completes.
         var settleBeforeReading = true
+        /// Verify the signed-in document before dismissing the sign-in sheet.
+        var readyDocument: String?
+        /// Let a verified page close the sheet while the reader waits for the page to settle.
+        var dismissWhileSettling = false
+        var followUpPage: (url: URL, combine: (String, String) throws -> String)?
+        var followUpURLForPage: ((URL) -> URL)?
+        var followUpFallback: ((String) throws -> String)?
         var contentMode: WKWebpagePreferences.ContentMode = .recommended
+        /// Optional layout for reloading the signed-in history before reading it.
+        var readingContentMode: WKWebpagePreferences.ContentMode?
         var scriptArguments: [String: Bool] = [:]
         var usesNativeAmazonReader = false
         var orderProgress: ((AmazonOrderSnapshot.Event) async throws -> Void)?
+        var petPortraitSource: OrderHistorySource?
+        var orderHistoryPage: URL?
+        var petProfilesPage: URL?
     }
 
     /// What the read returned, and the login the person typed on the page, if
@@ -101,12 +115,16 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
     private weak var host: UIViewController?
     private var webView: WKWebView?
     private var running = false
+    private var scannedPetProfiles: Bool?
+    private var readingPetProfiles = false
+    private var initialRead: String?
     private var readTask: Task<Void, Never>?
     private var finished = false
     private var embedded = false
     private var fills = 0
     /// True once the sheet has closed and the read carries on out of sight.
     private var readingHidden = false
+    private var readingInAlternateContentMode = false
     private var probing = false
     /// Windows a sign-in page opened (Google's pop-up), laid over it.
     private var popups: [WKWebView] = []
@@ -220,7 +238,7 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
                 source: Self.responseCaptureScript, injectionTime: .atDocumentStart,
                 forMainFrameOnly: false, in: .page))
         }
-        if config.presentsUI && !config.oneTimeImport {
+        if config.presentsUI && !config.oneTimeImport && config.capturesLogin {
             let controller = configuration.userContentController
             controller.add(LoginMessageProxy(self), contentWorld: Self.captureWorld, name: "writtenLogin")
             controller.addUserScript(WKUserScript(
@@ -236,7 +254,7 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
         webView.navigationDelegate = self
         webView.uiDelegate = self
 #if DEBUG
-        if !config.oneTimeImport {
+        if !config.oneTimeImport && config.capturesLogin {
             if #available(iOS 16.4, *) { webView.isInspectable = true }
             configuration.userContentController.addUserScript(WKUserScript(source: """
               (function(){ const send = (k, a) => { try { window.webkit.messageHandlers.writtenTrace.postMessage(k + ' ' + Array.from(a).map(String).join(' ').slice(0, 300)); } catch (e) {} };
@@ -305,12 +323,25 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
     /// page and pop-ups alike, plus the page's own console errors — so a stuck
     /// sign-in is read off the log rather than guessed at.
     private func trace(_ event: @autoclosure () -> String, _ webView: WKWebView?) {
-        if !config.oneTimeImport { Self.trace(event(), webView) }
+        guard !config.oneTimeImport else { return }
+        if config.capturesLogin {
+            Self.trace(event(), webView)
+        } else if let url = webView?.url, let safeEvent = ["start", "redirect", "finish", "address changed", "hand-off"].first(where: { event().hasPrefix($0) }) {
+            let route: String
+            if url.path.hasPrefix("/identity/login") || url.path == "/login" { route = "sign-in" }
+            else if ["/", "/welcome", "/get-app", "/profiles", "/profiles/loading", "/home", "/browse", "/browse/watchlist"].contains(url.path) { route = url.path }
+            else { route = "other" }
+            Self.recordTrace("\(config.title) \(safeEvent) \(route)")
+        }
     }
 
     static func trace(_ what: String, _ webView: WKWebView?) {
         let who = webView.map { $0.superview is WKWebView ? "popup" : "main" } ?? "-"
         let line = "\(who) \(what) \(webView?.url?.absoluteString.prefix(220).description ?? "")"
+        recordTrace(line)
+    }
+
+    private static func recordTrace(_ line: String) {
         NSLog("[importer] %@", line)
         // Also to a file in the app's caches, so a trace from a device can be
         // copied off it (`devicectl … copy from --domain-type appDataContainer`).
@@ -329,16 +360,21 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
 #endif
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
-                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+                 preferences: WKWebpagePreferences,
+                 decisionHandler: @escaping (WKNavigationActionPolicy, WKWebpagePreferences) -> Void) {
 #if DEBUG
         trace("navigate[\(navigationAction.navigationType.rawValue) main=\(navigationAction.targetFrame?.isMainFrame ?? false)] -> \(navigationAction.request.url?.absoluteString.prefix(220) ?? "")", webView)
 #endif
         if let allows = config.allowsMainFrameURL, navigationAction.targetFrame?.isMainFrame != false,
            navigationAction.request.url.map(allows) != true {
-            decisionHandler(.cancel)
+            decisionHandler(.cancel, preferences)
             return
         }
-        decisionHandler(.allow)
+        if readingInAlternateContentMode, let mode = config.readingContentMode,
+           navigationAction.targetFrame?.isMainFrame == true, navigationAction.request.url.map(config.isReady) == true {
+            preferences.preferredContentMode = mode
+        }
+        decisionHandler(.allow, preferences)
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
@@ -395,6 +431,11 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
         if config.isReady(url) {
             startReading(webView)
         } else if config.isLoginPage(url) {
+            if initialRead != nil {
+                if finishAvailableFollowUp() { return }
+                finish(.failure(ImportError.failed("\(config.title) signed out before the import finished. Please try again.")))
+                return
+            }
             // **A sign-in page is where the flow waits** — for the stored login
             // to be typed, or for the person to type it. Never redirected:
             // falling through to `redirect` with no stored login sent Chewy's
@@ -418,8 +459,14 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
                     self?.probing = false
                 }
             }
-        } else if let next = config.redirect(url) {
-            webView.load(URLRequest(url: next))
+        } else {
+            do {
+                if let next = try config.redirect(url) {
+                    webView.load(URLRequest(url: next))
+                }
+            } catch {
+                if !finishAvailableFollowUp() { finish(.failure(error)) }
+            }
         }
     }
 
@@ -441,7 +488,7 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
                   let now = webView.url, self.config.isReady(now) else { return }
             // A full navigation will call didFinish. The shorter delay is for
             // client-side URL changes, where that callback does not arrive.
-            guard self.config.settleBeforeReading || !webView.isLoading else { return }
+            guard (!webView.isLoading || (self.config.settleBeforeReading && self.config.readyDocument == nil)) else { return }
             self.startReading(webView)
         }
     }
@@ -460,7 +507,7 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
 
     private func startReading(_ webView: WKWebView) {
         running = true
-        handOffToBackground(webView)
+        if config.readyDocument == nil { handOffToBackground(webView) }
         readTask = Task { await read(in: webView) }
     }
 
@@ -479,12 +526,46 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
                 await settle(webView)
             }
             guard !finished else { return }
+            if let probe = config.readyDocument {
+                if let url = webView.url, config.isLoginPage(url) {
+                    guard initialRead == nil else {
+                        if finishAvailableFollowUp() { return }
+                        finish(.failure(ImportError.failed("\(config.title) signed out before the import finished. Please try again.")))
+                        return
+                    }
+                    running = false
+                    if let login = config.login, fills < 3 {
+                        fills += 1
+                        await fill(in: webView, login: login)
+                    }
+                    return
+                }
+                if config.dismissWhileSettling, !readingHidden, initialRead == nil,
+                   let url = webView.url, !config.isReady(url) {
+                    running = false
+                    return
+                }
+                guard await isReadyDocument(in: webView, probe: probe) else {
+                    if finishAvailableFollowUp() { return }
+                    finish(.failure(ImportError.failed("\(config.title) did not open the signed-in \(initialRead == nil ? "history" : "follow-up") page.")))
+                    return
+                }
+                if !readingHidden { handOffToBackground(webView) }
+            }
             if config.oneTimeImport, webView.url.map(config.isReady) != true {
                 if readingHidden {
                     finish(.failure(ImportError.failed("\(config.title) ended the order session before the scan finished.")))
                     return
                 }
                 running = false
+                return
+            }
+            if config.readingContentMode != nil, !readingInAlternateContentMode,
+               let url = webView.url, config.isReady(url) {
+                // Keep the signed-in cookies and request the layout the reader expects.
+                readingInAlternateContentMode = true
+                running = false
+                webView.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData))
                 return
             }
             do {
@@ -496,8 +577,14 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
                     }
                 }
                 try Task.checkCancellation()
+                var arguments = config.scriptArguments
+                arguments["readingPetProfiles"] = readingPetProfiles
+                if let verified = scannedPetProfiles {
+                    arguments["ordersOnly"] = true
+                    arguments["verifiedPetProfiles"] = verified
+                }
                 let result = try await webView.callAsyncJavaScript(
-                    config.script, arguments: config.scriptArguments, in: nil,
+                    config.script, arguments: arguments, in: nil,
                     contentWorld: config.orderProgress == nil ? .page : Self.orderProgressWorld
                 )
                 if let text = result as? String, text.isEmpty, let prompt = config.emptyReadPrompt {
@@ -511,6 +598,41 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
                 }
                 guard let text = result as? String, !text.isEmpty else {
                     throw ImportError.failed("Nothing came back from that page. Please try again.")
+                }
+                if (config.petProfilesPage != nil || config.orderHistoryPage != nil),
+                   let step = try? JSONDecoder().decode(RetailScanStep.self, from: Data(text.utf8)) {
+                    if step.openPetProfiles == true, let page = config.petProfilesPage,
+                       !readingPetProfiles, scannedPetProfiles == nil {
+                        readingPetProfiles = true
+                        running = false
+                        webView.load(URLRequest(url: page))
+                        return
+                    }
+                    if let verified = step.openOrderHistory, let page = config.orderHistoryPage,
+                       scannedPetProfiles == nil {
+                        scannedPetProfiles = verified
+                        readingPetProfiles = false
+                        running = false
+                        webView.load(URLRequest(url: page))
+                        return
+                    }
+                }
+                if let followUp = config.followUpPage {
+                    if let initialRead {
+                        finish(.success(try followUp.combine(initialRead, text)))
+                    } else {
+                        initialRead = text
+                        running = false
+                        let next = webView.url.flatMap { config.followUpURLForPage?($0) } ?? followUp.url
+                        webView.load(URLRequest(url: next))
+                        if config.followUpFallback != nil {
+                            Task { [weak self] in
+                                try? await Task.sleep(for: .seconds(35))
+                                _ = self?.finishAvailableFollowUp()
+                            }
+                        }
+                    }
+                    return
                 }
                 finish(.success(text))
                 return
@@ -583,15 +705,36 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
         }
     }
 
+    private func isReadyDocument(in webView: WKWebView, probe: String) async -> Bool {
+        guard let url = webView.url, config.isReady(url),
+              (try? await webView.evaluateJavaScript(probe)) as? Bool == true else { return false }
+        return !finished && webView.url == url
+    }
+
+    private func finishAvailableFollowUp() -> Bool {
+        guard !finished, let initialRead, let fallback = config.followUpFallback else { return false }
+        finish(Result { try fallback(initialRead) })
+        return true
+    }
+
     /// Nothing loading and the same address for two seconds running (bounded).
     private func settle(_ webView: WKWebView) async {
         var stable = 0, last = webView.url
         for _ in 0..<40 {
+            if config.dismissWhileSettling, host != nil, !readingHidden, !webView.isLoading,
+               let probe = config.readyDocument, await isReadyDocument(in: webView, probe: probe) {
+                handOffToBackground(webView)
+            }
             try? await Task.sleep(nanoseconds: 500_000_000)
             guard !Task.isCancelled else { return }
             if !webView.isLoading && webView.url == last { stable += 1 } else { stable = 0 }
             last = webView.url
-            if stable >= 4 { return }
+            if stable >= 4 {
+                if config.dismissWhileSettling, let probe = config.readyDocument,
+                   let url = webView.url, config.isReady(url),
+                   !(await isReadyDocument(in: webView, probe: probe)) { continue }
+                return
+            }
         }
     }
 
@@ -653,8 +796,21 @@ final class WebHistoryImporter: NSObject, WKNavigationDelegate {
             throw ImportError.failed("The \(config.title) order page stopped responding.")
         }
         let data = try JSONSerialization.data(withJSONObject: message.body)
-        let event = try JSONDecoder().decode(AmazonOrderSnapshot.Event.self, from: data)
+        var event = try JSONDecoder().decode(AmazonOrderSnapshot.Event.self, from: data)
+        if let source = config.petPortraitSource, var orders = event.orders {
+            for index in orders.indices {
+                guard orders[index].isPet, let url = orders[index].portraitURL else { continue }
+                orders[index].portrait = await PetRetailAccountHistory.downloadPortrait(at: url, source: source)
+                try Task.checkCancellation()
+            }
+            event.orders = orders
+        }
         try await deliverOrderProgress(event, in: webView)
+    }
+
+    private struct RetailScanStep: Decodable {
+        let openPetProfiles: Bool?
+        let openOrderHistory: Bool?
     }
 
     private func deliverOrderProgress(_ event: AmazonOrderSnapshot.Event, in webView: WKWebView) async throws {

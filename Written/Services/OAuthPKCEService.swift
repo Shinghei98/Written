@@ -59,6 +59,7 @@ struct OAuthProvider {
     /// the client revokes something.
     var revocationURL: String? = nil
     var sendsClientIDOnRevocation: Bool = false
+    var requiresAuthorizationState: Bool = false
 
     var isConfigured: Bool { !clientID.isEmpty && !clientID.hasPrefix("YOUR_") }
 
@@ -225,7 +226,8 @@ struct OAuthProvider {
             extraAuthParameters: [:],
             configHint: "WRITTEN_X_NATIVE_CLIENT_ID",
             revocationURL: "https://api.x.com/2/oauth2/revoke",
-            sendsClientIDOnRevocation: true
+            sendsClientIDOnRevocation: true,
+            requiresAuthorizationState: true
         )
     }
 
@@ -453,6 +455,7 @@ final class OAuthPKCEService: NSObject {
         let owner = AccountScope.current
         let verifier = Self.randomURLSafeString(bytes: 48)
         let challenge = Self.codeChallenge(for: verifier)
+        let state = provider.requiresAuthorizationState ? Self.randomURLSafeString(bytes: 32) : nil
 
         var components = URLComponents(string: provider.authorizationURL)!
         var queryItems = [
@@ -464,6 +467,9 @@ final class OAuthPKCEService: NSObject {
             URLQueryItem(name: "code_challenge_method", value: "S256"),
         ]
         queryItems += provider.extraAuthParameters.map { URLQueryItem(name: $0.key, value: $0.value) }
+        if let state {
+            queryItems.append(URLQueryItem(name: "state", value: state))
+        }
         components.queryItems = queryItems
 
         let callbackURL: URL = try await withCheckedThrowingContinuation { continuation in
@@ -490,6 +496,9 @@ final class OAuthPKCEService: NSObject {
         let callback = URLComponents(url: callbackURL, resolvingAgainstBaseURL: false)
         func item(_ name: String) -> String? {
             callback?.queryItems?.first(where: { $0.name == name })?.value
+        }
+        if let state, item("state") != state {
+            throw OAuthError.badResponse("authorization response did not match the sign-in request")
         }
 
         // **The provider says why, and we were throwing it away.** A refusal

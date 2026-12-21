@@ -39,6 +39,14 @@ struct SavedPetProfile: Codable, Sendable {
     let weight: String?
     let weightUnit: String?
     var gotchaDay: String? = nil
+    var color: String? = nil
+    var mixedBreed: Bool? = nil
+    var spayedOrNeutered: Bool? = nil
+}
+
+struct SavedPetPortrait: Codable, Sendable {
+    let contentType: String
+    let bytes: Data
 }
 
 /// The purchase fields available on Amazon.com's order listings.
@@ -60,6 +68,15 @@ struct AmazonOrderSnapshot: Codable, Sendable {
         var productID: String? = nil
         var quantity: String? = nil
         var petProfile: SavedPetProfile? = nil
+        var portraitURL: URL? = nil
+        var portrait: SavedPetPortrait? = nil
+
+        var withoutPortrait: Self {
+            var copy = self
+            copy.portraitURL = nil
+            copy.portrait = nil
+            return copy
+        }
 
         var id: [String] {
             if let petProfile {
@@ -81,7 +98,8 @@ struct AmazonOrderSnapshot: Codable, Sendable {
                 fields = ["purchase", order, productID ?? "", title, date, quantity ?? ""]
                     + Array(repeating: "", count: 9)
             }
-            if source == .petsmart { fields.append(petProfile?.gotchaDay ?? "") }
+            fields += [petProfile?.gotchaDay, petProfile?.color, petProfile?.mixedBreed.map(String.init),
+                       petProfile?.spayedOrNeutered.map(String.init)].map { $0 ?? "" }
             return fields.map(CSVExporter.escape).joined(separator: ",") + "\r\n"
         }
 
@@ -96,7 +114,7 @@ struct AmazonOrderSnapshot: Codable, Sendable {
         }
 
         let kind: Kind
-        let orders: [Purchase]?
+        var orders: [Purchase]?
     }
 
     struct ScanPlan: Decodable, Sendable {
@@ -115,7 +133,7 @@ struct AmazonOrderSnapshot: Codable, Sendable {
     static func csvHeader(for source: OrderHistorySource) -> String {
         if source == .amazon { return csvHeader }
         let petFields = "record_type,order_id,product_id,product_title,order_date,quantity,pet_id,pet_name,species,breed,birthday,age,sex,weight,weight_unit"
-        return petFields + (source == .petsmart ? ",gotcha_day" : "") + "\r\n"
+        return petFields + ",gotcha_day,color,mixed_breed,spayed_or_neutered\r\n"
     }
 
     let orders: [Purchase]

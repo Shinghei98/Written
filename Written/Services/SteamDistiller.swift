@@ -39,8 +39,15 @@ struct SteamDistiller {
     }
 
     @MainActor
-    func distill(owner: String, archive: Bool) async throws -> Result {
-        let returnURL = try await Self.returnURL(owner: owner, archive: archive)
+    func distill(owner: String, archive: Bool = false) async throws -> Result {
+        let returnURL: URL
+        do {
+            returnURL = try await Self.returnURL(owner: owner, archive: archive)
+        } catch is ArchiveUnavailable {
+            // The preparation happens before OpenID. Still offer a single
+            // sign-in on servers that only support the normal Steam import.
+            return try await distill(owner: owner, archive: false)
+        }
         let payload = try await signIn(returnURL: returnURL, archive: archive)
         let library = try await Self.request(Self.functionURL, owner: owner, payload: payload)
         var missing = (library["missing"] as? [String] ?? []).map { "steam_\($0)" }
@@ -52,6 +59,8 @@ struct SteamDistiller {
         let rows = try Self.records(from: library, collectedAt: Date(), allowEmpty: archive || !missing.isEmpty)
         return Result(records: rows, missing: missing)
     }
+
+    private struct ArchiveUnavailable: Error {}
 
     private static func returnURL(owner: String, archive: Bool) async throws -> URL {
         if archive {
@@ -149,9 +158,14 @@ struct SteamDistiller {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
         guard (200..<300).contains(status) else {
+            if payload["mode"] == "prepare_archive",
+               status == 400 || body["error"] as? String == "archive_unavailable" {
+                throw ArchiveUnavailable()
+            }
             switch body["error"] as? String {
             case "steam_not_configured": throw SteamError.notConfigured
             case "link_expired", "bad_signature", "archive_account_mismatch": throw SteamError.notVerified
+            case "bad_request" where url == functionURL: throw SteamError.notVerified
             case "archive_unavailable": throw SteamError.server("Steam replay storage is unavailable.")
             case "archive_partial": throw SteamError.server("The Steam archive is incomplete. Responses already saved can still be analyzed.")
             default: throw SteamError.server("Couldn't reach Steam (\(status)). Please try again.")

@@ -49,24 +49,22 @@ import MediaPlayer
 /// make with both in front of it.
 struct MusicLibraryDistiller {
 
-    func distill() async throws -> [DistilledRecord] {
-        let status = await withCheckedContinuation { (continuation: CheckedContinuation<MPMediaLibraryAuthorizationStatus, Never>) in
-            MPMediaLibrary.requestAuthorization { continuation.resume(returning: $0) }
-        }
-        guard status == .authorized else { return [] }
+    func distill() async -> [DistilledRecord] {
+        // The Apple Music tap already asked for the shared media permission.
+        guard MPMediaLibrary.authorizationStatus() == .authorized,
+              let items = MPMediaQuery.songs().items, !items.isEmpty else { return [] }
 
         let now = Date()
-        let query = MPMediaQuery.songs()
         if let payload = RawArchiveSerialiser.envelope(
             source: "music_library", kind: "library_song",
-            objects: (query.items ?? []).map(RawArchiveSerialiser.mediaItem)
+            objects: items.map(RawArchiveSerialiser.mediaItem)
         ) {
             await RawArchive.shared.captureEncoded(
                 source: "music_library", endpoint: "library_song", payload: payload
             )
         }
 
-        return (query.items ?? []).prefix(AppConfig.maxLibrarySongs).compactMap { item in
+        return items.compactMap { item in
             guard let title = item.title else { return nil }
 
             var extra: [String] = []

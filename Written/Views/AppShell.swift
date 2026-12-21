@@ -26,6 +26,28 @@ struct AppShell: View {
     /// preview, or the bar.
     @State private var tab: MainTab = .distill
 
+    #if WRITTEN_INTERNAL_RECALL
+    @State private var draw: GardenDraw?
+    @ObservedObject private var gardenAuth = SupabaseAuth.shared
+
+    private var activeDraw: GardenDraw? {
+        guard let draw, tab == .distill, draw.owner == gardenAuth.userID,
+              draw.owner == AccountScope.current, !viewModel.isDisconnectingAll,
+              let profile = viewModel.personality, profile.importID == draw.importID,
+              profile.canReview(owner: draw.owner, tree: viewModel.treeState) else { return nil }
+        return draw
+    }
+    #endif
+
+    private func offerCard(owner: String, importID: UUID) {
+        #if WRITTEN_INTERNAL_RECALL
+        guard tab == .distill, scenePhase == .active else { return }
+        withAnimation(.easeInOut(duration: 0.4)) {
+            draw = GardenDraw(owner: owner, importID: importID)
+        }
+        #endif
+    }
+
     /// Which half of the app this is.
     ///
     /// Onboarding is a line, not a place you navigate: sign in, name, photos,
@@ -115,6 +137,11 @@ struct AppShell: View {
                     viewModel: viewModel,
                     isOnboarding: isOnboarding,
                     isVisible: tab == .distill,
+                    onReviewFinished: {
+                        guard tab == .distill, scenePhase == .active else { return }
+                        withAnimation(.easeInOut(duration: 0.32)) { tab = .dashboard }
+                    },
+                    onBloom: offerCard,
                     // Only ever used during onboarding — `canReveal` is false
                     // afterwards, so these are never called in regular use.
                     onRevealDrag: {
@@ -168,6 +195,35 @@ struct AppShell: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
+        #if WRITTEN_INTERNAL_RECALL
+        .accessibilityHidden(activeDraw != nil)
+        .allowsHitTesting(activeDraw == nil)
+        // Keep the live reader in Grow. The swipe surface sits above the tab
+        // bar and outside both the garden's scroll view and its pull-up gesture.
+        .overlayPreferenceValue(PersonalityReview.self) { review in
+            if let review, tab == .distill, scenePhase == .active, activeDraw == nil {
+                PersonalitySwipeView(review: review)
+                    .id(review.question.id)
+            }
+        }
+        .overlay {
+            if let request = activeDraw {
+                GardenCardReveal {
+                    try await InternalImport.shared.claimReview(owner: request.owner, importID: request.importID)
+                } onContinue: {
+                    guard request == activeDraw else { return }
+                    withAnimation(.easeInOut(duration: 0.32)) {
+                        draw = nil
+                        tab = .dashboard
+                    }
+                }
+                .id(request)
+                .transition(.opacity)
+            }
+        }
+        .onChange(of: activeDraw) { if $0 == nil { draw = nil } }
+        .onChange(of: scenePhase) { if $0 == .background { draw = nil } }
+        #endif
         // Measured, not guessed, and in a `background` so it costs no layout
         // height — the one rule the bottom of this screen cannot bend, since
         // `promptsReserve` is what the plant is positioned against. A constant
@@ -229,6 +285,15 @@ struct AppShell: View {
         // otherwise: onboarding's freshly-picked array would be overwritten by
         // the server's copy of the same photographs, and one removed while its
         // download was in flight would come back.
+        #if WRITTEN_INTERNAL_RECALL
+        .task(id: viewModel.knownConnections.contains(where: { $0 != "user" })) {
+            await resumeInternalImport()
+        }
+        .task(id: analysisRequest) {
+            guard let request = analysisRequest else { return }
+            await viewModel.requestProfileAnalysis(request, inBackground: scenePhase == .background)
+        }
+        #endif
         .task {
             await viewModel.refreshOrderArchives()
             await RawArchive.shared.flushReplayArchives()
@@ -240,6 +305,9 @@ struct AppShell: View {
         .onChange(of: reachability.isOnline) { online in
             if online {
                 Task(priority: .utility) {
+                    #if WRITTEN_INTERNAL_RECALL
+                    await resumeInternalImport()
+                    #endif
                     await RawArchive.shared.flushReplayArchives()
                     await viewModel.retryXArchive()
                 }
@@ -340,30 +408,18 @@ struct AppShell: View {
         .sheet(item: $viewModel.orderImportSheet, onDismiss: viewModel.closeOrderImport) { source in
             OrderHistoryImportSheet(source: source, viewModel: viewModel)
         }
-        .alert("Connect Steam", isPresented: $viewModel.showsSteamArchiveConsent) {
-            Button("Allow and connect") { viewModel.distillSteam(archive: true) }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Written saves the Steam API responses for your profile, level, owned games, playtime, and recent games in a private cloud archive for later analysis. Disconnect All deletes your saved Steam data.")
+#if DEBUG
+        .sheet(item: $viewModel.disneyDesktopBrowser) { browser in
+            DisneyDesktopBrowserSheet(model: browser, onCancel: viewModel.cancelDisneyDesktop)
+                .interactiveDismissDisabled()
         }
-        .alert("Connect Twitch", isPresented: $viewModel.showsTwitchArchiveConsent) {
-            Button("Allow and connect") { viewModel.distillTwitch(archive: true) }
+#endif
+        .confirmationDialog("Manage X", isPresented: $viewModel.showsXActions, titleVisibility: .visible) {
+            Button("Refresh X") { viewModel.refreshXArchive() }
+            Button("Disconnect and delete snapshot", role: .destructive) { viewModel.disconnectXArchive() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Written saves your Twitch profile, followed channels, channel details, and live-stream results in a private cloud archive for later analysis. Disconnect All deletes your saved Twitch data.")
-        }
-        .alert("Connect X", isPresented: $viewModel.showsXArchiveConsent) {
-            Button("Allow and connect") { viewModel.connectXArchive() }
-            if viewModel.knownConnections.contains("twitter") {
-                Button("Disconnect and delete snapshot", role: .destructive) { viewModel.disconnectXArchive() }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            if let handle = viewModel.xArchiveAccount {
-                Text("Connected as @\(handle). Allow Written to refresh your private snapshot of follows, likes, bookmarks, and timeline posts (including replies and reposts) for later analysis.")
-            } else {
-                Text("Allow Written to store a private snapshot of the followed accounts, likes, bookmarks, and timeline posts (including replies and reposts) that X makes available. Written keeps it for later analysis. You can delete it by disconnecting X.")
-            }
+            if let handle = viewModel.xArchiveAccount { Text("Connected as @\(handle)") }
         }
         .statusBanner(
             reachability.isOnline ? viewModel.saveError : "You're offline. Changes won't save.",
@@ -386,6 +442,9 @@ struct AppShell: View {
                 viewModel.refreshStreamingIfDue()
                 viewModel.importSafariIfDelivered()
                 Task(priority: .utility) {
+                    #if WRITTEN_INTERNAL_RECALL
+                    await resumeInternalImport()
+                    #endif
                     await RawArchive.shared.flushReplayArchives()
                     await viewModel.retryXArchive()
                 }
@@ -444,6 +503,27 @@ struct AppShell: View {
             }
         }
 #if DEBUG
+        .task {
+            let hulu = UserDefaults.standard.bool(forKey: "import-hulu-browser-snapshot")
+            let provider = hulu ? "hulu" : "disney"
+            let launchFlag = "import-\(provider)-browser-snapshot"
+            guard UserDefaults.standard.bool(forKey: launchFlag),
+                  let owner = SupabaseAuth.storedUserID,
+                  DebugLaunch.firesOnce(launchFlag),
+                  let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return }
+            let file = caches.appendingPathComponent("\(provider)-browser-snapshot.json")
+            let activity: StreamingWebActivity = hulu ? .hulu : .disneyPlus
+            do {
+                let staged = try await activity.archiveBrowserSnapshot(Data(contentsOf: file), owner: owner)
+                if staged {
+                    try? FileManager.default.removeItem(at: file)
+                    await RawArchive.shared.flushReplayArchives()
+                }
+                NSLog("[streaming-browser] %@", staged ? "Snapshot staged for upload." : "Snapshot staging failed.")
+            } catch {
+                NSLog("[streaming-browser] Snapshot rejected or unavailable.")
+            }
+        }
         // `-tab explore` on the launch line; see `DebugLaunch`.
         .onAppear {
             guard let name = DebugLaunch.forcedTab, DebugLaunch.firesOnce("tab") else { return }
@@ -510,6 +590,24 @@ struct AppShell: View {
         gardenLift = -height * CGFloat(fraction)
 #endif
     }
+
+    #if WRITTEN_INTERNAL_RECALL
+    private var analysisRequest: PersonalityImportWindow.Request? {
+        // Passing through inactive cancels foreground polling before any
+        // background handoff, then restarts a fresh check upon return.
+        guard scenePhase != .inactive, reachability.isOnline else { return nil }
+        return viewModel.pendingAnalysis
+    }
+
+    private func resumeInternalImport() async {
+        guard !viewModel.isDisconnectingAll, let owner = SupabaseAuth.storedUserID,
+              viewModel.knownConnections.contains(where: { $0 != "user" }),
+              await InternalImport.shared.record(owner: owner),
+              !Task.isCancelled, !viewModel.isDisconnectingAll,
+              AccountScope.current == owner else { return }
+        LibraryPhotoUploader.resumeIfOwed()
+    }
+    #endif
 
     @Environment(\.scenePhase) private var scenePhase
 
