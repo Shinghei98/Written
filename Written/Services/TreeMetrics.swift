@@ -25,7 +25,10 @@ enum TreeMetrics {
     /// doesn't exist rather than existing at zero size.
     static func metrics(for modality: Modality, in records: [DistilledRecord]) -> ModalityMetrics? {
         let sources = Set(modality.sources)
-        let owned = records.filter { sources.contains($0.source) }
+        // Older cloud snapshots can contain just the Apple Music account flag.
+        let owned = records.filter {
+            sources.contains($0.source) && $0.dataType != AppleMusicImport.subscriptionDataType
+        }
         guard !owned.isEmpty else { return nil }
 
         let counts = facetCounts(in: owned)

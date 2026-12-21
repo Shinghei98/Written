@@ -1,0 +1,233 @@
+# Written internal profile test
+
+The internal TestFlight group uses build 76 or later with the same internal import schema. Archive Release with `SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) WRITTEN_INTERNAL_RECALL'` and the configured public X native client ID. Verify the ID in the archive before uploading. Keep this condition off for public builds.
+
+## Tester
+
+Open **Grow** and choose the category for the app. X is under **Interests** and Apple Photos is under **Lifestyle**. Complete any Apple or provider prompts. Written saves connected imports privately in Supabase without a separate Settings step. Use **Disconnect all** to remove the imports.
+
+After connecting Games or Pets, open **Personality**. Copy the prompt to ChatGPT and paste its response into Written. A paragraph report counts as one unverified interpretation. Structured replies keep their individual observations. The rosebud means the import was saved. Written waits for all connected imports to finish, then investigates them and delivers one complete deck. A True answer can unlock a follow-up already in that deck. The rose opens when the round ends or when the completed deck is too short to open.
+
+## How imports work
+
+- Migration 0496 accepts an account-specific `internal-import.json` from build 76. Written writes it once a connection is present and retries on launch, foreground and network recovery. It records the build, owner and private evaluation purpose. It contains no answers or simulated user decisions.
+- The Photos queue starts after an Apple Photos import and resumes only for that account. Storage checks the owner path on every upload. Build 76 and later leave `recall-consent.json` untouched. The exported `consent.json` preserves the original bytes of the effective record.
+- For an authorized private Sol run, the full active build 75 preset can give way to the same owner's newer internal import when the owner has also submitted a newer Personality report. An app launch alone cannot trigger that change. Narrower decisions still limit the export and a withdrawal stops it. The export and signed completion proof track the superseded record's version so that a later change invalidates the run. The separate live draft service retains its own permissions.
+- The phone requests analysis only after Personality is connected and all imports finish. Each tester has a separate queue, key, evidence cache and private report. Pilot participation does not grant training access or publish a profile.
+- Apple Health activity is part of the internal packet. One day and one recorded workout have distinct actions. The hourly bins describe the entire measurement window and share one undated card. Age only contributes to the coverage count. Missing workouts cannot establish inactivity.
+
+## Automatic pilot on a Mac
+
+Stop the previous worker and apply migrations through **0525** in order. Use the matching internal build and worker. Verify that the worker and database both select `written-cards-12`. Migration 0525 rejects earlier writers, clears old pending cards and preserves past answers, receipts, edits and holds. An upgrade alone cannot generate a deck.
+
+The phone finishes outstanding summaries, retries, photo uploads and replay archives before calling `api.request_personality_analysis` for the current Personality import. Requests for the same revision reuse a pending job or valid completed result, including an empty deck. Reopen Written if the phone suspended a pending handoff. The worker needs permission to write the completion receipt, job, questions, evidence and claim report in one transaction.
+
+Use a private directory outside Git, mode 0700. The original operator account keeps its mode-0600 `scope.json` with `owner_id` (the verified UUID) and `project` (the Supabase project ref) and a mode-0600 random 32-byte `owner.key`. Keep that key across runs. The worker checks the project against the database connection in `WRITTEN_DATABASE_URL` or the existing private `~/.written/env`. Use a database role able to read the private job and create its completion marker. Sign in to the Supabase and Codex CLIs separately.
+
+Use Python 3.12 with Pillow, jsonschema and psycopg 3. The installed Codex CLI must support the configured Luna model, GPT-6.2 Sol, image inputs, ephemeral sessions and structured output. Run the following once per Mac from the repository root with the virtual environment active and `PRIVATE` set to that directory.
+
+```sh
+umask 077
+export PYTHONPATH=semantic/src
+python tools/internal_testers.py "$PRIVATE" --check
+agent="$HOME/Library/LaunchAgents/com.written.private-sol.plist"
+mkdir -p "$HOME/Library/LaunchAgents"
+python tools/internal_testers.py "$PRIVATE" --launch-agent > "$agent"
+plutil -lint "$agent"
+launchctl bootstrap "gui/$(id -u)" "$agent"
+```
+
+The service polls every two seconds for requested jobs while the Mac is awake and signed in. Only an eligible owner with a current Personality connection, matching import and pending job gets a watcher. The Storage owner, exact marker path and private evaluation marker must match. The marker alone neither authorizes a run nor proves consent or Apple group membership. Keep this service scoped to the agreed pilot. Source restrictions and withdrawals still apply.
+
+`--check` verifies the selector and requested jobs’ markers without calling Sol. Starting the watcher can immediately process a ready request. Only one watcher may own a participant directory at a time.
+
+To stop the service, run `launchctl bootout "gui/$(id -u)/com.written.private-sol"` and remove its plist to prevent relaunch at login. Keep all private files outside Git. For a single-owner maintenance check only, `python tools/personality_worker.py "$PRIVATE" --check` verifies an existing pending export. Do not run a second single-owner watcher alongside the tester service.
+
+### From a complete import to one sealed deck
+
+1. The worker checks the requested revision, permitted sources, completed X archive and photo inventory where applicable. It verifies the full export before any model request. Connecting a source starts no background Sol work.
+2. The worker copies structured actions, dates, event groups and credits directly. Luna describes visible images in batches of up to 25 and extracts exact passages from unstructured reports. Duplicate pixels share a description. Each occurrence retains its own metadata. A visual abstention leaves permitted OCR and named places available.
+3. Sol investigates one combined observation inventory and supplies supported findings with citations. Only this request can create claims. An invalid citation drops its finding. If the whole request fails or exceeds the context limit, no partial deck is published.
+4. Written pools the supported claims, applies prior answers and ranks questions locally. The worker checks the account and revision before committing the completion receipt, questions, evidence and Memories report together.
+
+The generation is `global-investigation-v2`. `WRITTEN_OBSERVATION_MODEL` defaults to `gpt-6-luna` and also supports `gpt-5.6-luna`. Use `WRITTEN_SOL_WORKERS` to bound concurrency across observation batches and users from 1 to 10. The default is nine. Extraction uses low reasoning effort. Each complete inventory has one global request using `gpt-6.2-sol` at high effort. A verified cache hit can reuse that request. The worker isolates cached replies by owner, generation, request and model. Download and preparation benchmarks and `--check` make no model requests.
+
+For music, the investigator receives supplied recording credits, playback information and separate actions. It checks associated works in the same response. No shared model-generated music catalogue is read or written.
+
+**Offline music evaluation.** With the worker environment active, export the blind ten-case request and score a separately saved response. Neither command contacts a model. Keep the gold file outside discovery inputs. The harness does not read or populate the worker cache.
+
+```sh
+PYTHONPATH=semantic/src python tools/evaluate_music_affiliations.py --request > /tmp/written-music-request.json
+PYTHONPATH=semantic/src python tools/evaluate_music_affiliations.py --reply /tmp/written-music-reply.json
+```
+
+Review precision, recall, equivalent-recording consistency, missing or uncertain decisions and mismatched credits together. This is a regression check. Estimating real-world accuracy requires a larger independent sample.
+
+### Testing downloads independently
+
+Run the following from the repository root with the same private worker folder and Supabase login. The benchmark uses an empty temporary directory and checks the current owner's active photo manifest. It deletes the temporary files when finished. It performs no OCR, inference or publication. Set the expected count to the manifest size and optionally pass a previous `--receipt /path/to/photo-receipt.json` to compare hashes after the download.
+
+```sh
+PYTHONPATH=semantic/src python3 tools/benchmark_photo_download.py "$PRIVATE"
+```
+
+The worker uses a single in-memory project credential and up to 24 HTTPS connections. Transient errors retry the affected GET with backoff. Setup overlaps login with the first read, downloads missing control documents in parallel and verifies their versions together. Each source check uses a fresh read-only transaction on a reusable connection. Supabase compares all object names, versions and sizes by prefix, returning details only for changed groups and marking deleted groups. Every check still reads current eligibility and source state or the active job revision.
+
+JPEGs stay private until a subsequent source check succeeds. During long transfers the worker rechecks the snapshot and pauses new requests if verification falls behind. A final check covers the last batch. Reuse requires the same owner, project, storage version, size and signed content. Unverified files and unlisted objects are ignored.
+
+For elapsed time add `setup_s`, `photo_phase_s` and `audit_s`. Setup includes local initialization, source discovery and a fresh preflight. The photo phase includes transfer and JPEG validation, any wait for the final live check and checkpoint completion. `recheck_s` measures all live verification work during that phase, including time overlapped with transfers. Do not add it again. The audit reads each verified file once and compares any supplied receipt only after download. The timer ends before temporary directory cleanup.
+
+Only byte-identical uploads share a visual read. The pre-EXIF-removal digest distinguishes inputs that normalize to the same pixels. Repeated copies with identical evidence are accounted for in the signed aliases. If an action, date or other permitted detail differs, the record retains its own evidence ID. A separate request interprets its metadata and OCR using the shared visual note. No claim is automatically copied. Unresolved observations stay in the inventory.
+
+### Choosing the subject of a card
+
+#### Inspecting frozen results
+
+Use [the read-only replay](SOL_RECALL_REPLAY.md) to verify a saved report. Historical reviewer judgments and earlier decks are for evaluation only. The live selector uses current authorized observations. A rewording that changes the relationship requires a separately supported claim and never inherits an earlier answer.
+
+For a private offline test, prepare a JSON array of numbered cards with
+`number`, `question` and `question_id`. Use the sealed predictions and
+reviewed deck for that same account. Keep all paths outside the repository.
+
+```sh
+PYTHONPATH=tools:semantic/src python3 tools/review_claim_deck.py freeze \
+  "$REVIEW" "$CARDS" "$REPORT" "$REVIEWED" --start "$FIRST" --end "$LAST" --count "$COUNT"
+```
+
+Give each isolated reviewer only their own `input.json`. Save each response
+as `decisions.json` beside its input. The packet includes earlier wording for
+overlap checks and the held-out cards' own observation excerpts. It excludes
+swipes, operator notes, model rationales and later cards. Reviewers assess
+question quality without deciding whether the person agrees. Compare with
+
+```sh
+PYTHONPATH=tools:semantic/src python3 tools/review_claim_deck.py compare "$REVIEW"
+```
+
+Reviewer A supplies the proposed actions. B supplies an independent comparison.
+Rank conflicts over retaining a card ahead of rewrite disagreements, then use
+reported uncertainty and avoid repeatedly sampling one merge group. Neither
+reviewer labels ground truth. This tests selection on existing candidates and
+cannot measure missing discoveries or generalization to a new account. Outputs
+are private proposals. They never publish a deck or modify answer history.
+
+After locking the results, `check-targets "$REVIEW" "$DECISIONS"` flags merges
+into earlier wordings lacking explicit approval. Supply a private JSON object
+of earlier question IDs and card-quality labels, using `Keep as a card` for
+approval. The check writes a separate file. A rejected target stays off the
+deck and its rejection says nothing about the truth of the underlying claim.
+
+The direct reader weighs the subject of the action against competing explanations. An incidental feature needs evidence of choosing that feature itself. Repeated exposure to a format can still be incidental. Preserve the specific creator, place, practice or work when it is what the person chose.
+
+For a preference, identify the personal motive. A task, routine purchase, problem or editing instruction alone stays off the deck. Personal interest in a professional subject needs a clue beyond an assignment. Research questions follow other personal choices. A single deliberate action can support an independently meaningful niche. Choosing a work and wanting to learn its craft can support separate questions.
+
+#### One policy for every live question
+
+`tools/card_delivery.py` validates the sealed report and review bindings. `tools/live_card_policy.py` and `tools/ontology_deck.py` pool, score and order the findings locally. The database checks the selection version and matching completion receipt even for an empty deck. The receipt schema version is separate from the selection version.
+
+For games, playing and liking have separate IDs, receipts and answers. A direct Yes to playing the same game opens a separately supported preference question. Check both paths with `PYTHONPATH=tools:semantic/src python3 -B -m unittest test_game_delivery` in the worker environment.
+
+General interest and participation are independent. The server requires a matching participation Yes only for the follow-up about enjoying the activity. A genre or broad topic can unlock a reviewed child. No answer confirms a different claim. The server applies the same visibility check to reads and taps. Historical answers, corrections and source withdrawals retain their original meaning.
+
+There is no operator command to regenerate a deck from old receipts. Use a new authorized import for new discovery. A historical swipe can still explain its original evidence.
+
+The question ID identifies wording. The card token authorizes a tap on one delivery. A separate concept key identifies a preference, visit or action across imports for one account. Shared evidence and a parent relationship alone cannot establish equivalence.
+
+Use `source_files.job_folder` to locate the private `sealed/profile.html`, `predictions.json` and `audit.json`. Check `run/.sol-jobs/timing.json` for observation, global investigation and local binding times, attempts, validated cache hits, unresolved records and findings. Concurrent work times can exceed elapsed time. A replay with no model calls measures reuse only. Include abandoned runs, images, OCR and cached model responses in participant retention and erasure procedures.
+
+After matching completion, the app loads `api.personality_questions` once for the current presentation. Opening a new deck requires 30 distinct, simultaneously playable cards. Locked follow-ups do not count. A shorter first deck proceeds to bloom and claim review, leaving its questions unanswered. An opened deck can resume with fewer cards.
+
+### Three private trial reports
+
+For a fresh phone trial, isolate the account and stop its previous worker. Run `before_start` from `tools/phone_trial_gate.py` with an empty trial cache. Require no pending jobs or unanswered rows, including hidden and locked cards. Preserve past answers and evidence. Use that same cache for one owner, worker and import. Before inviting anyone to swipe, run `before_handoff` with `fresh_reviews(session)` and the current and previous import IDs. Require a new import, one matching sealed deck, fresh review receipts for the same global investigation and at least 30 distinct playable cards. Report any failure before handoff.
+
+For timing, start the isolated worker with `WRITTEN_SOL_TRACE=1` before connecting any source. The instrumented iPhone build uses `DEBUG`, `WRITTEN_INTERNAL_RECALL` and `WRITTEN_PHONE_TIMING`. Copy its `Library/Caches/written-phone-timing.jsonl` after swiping and before the next Paste. Reconcile while the current import still exists. From the repository root, use the worker's Python environment.
+
+```sh
+PYTHONPATH=semantic/src python tools/trial_report.py "$CACHE" --phone "$PHONE_TRACE" --server
+```
+
+`$CACHE` is the isolated owner directory containing `sol-workload.jsonl`. Without `--server` the report works offline and leaves feedback unverified. With it the operator reads the current account's receipt and edit history in one read-only transaction. Add `--study "$STUDY"` to check separate grants and the fitted manifest described in [Card learning](../../docs/card-learning.md). Reporting never calls Sol or fits or publishes weights. Treat the reports as private participant data and keep them with the cache.
+
+* `trial-coverage.json` traces prepared observations through literal extraction, the global investigation, pooling and selected cards. Each supporting source receives credit once per claim. Source totals can overlap. An imported record can expand into multiple observations. The report counts rejected findings separately from unresolved observations.
+* `trial-learning.json` joins a phone delivery token to its accepted receipt and exact prediction version. It distinguishes seen, locally saved, acknowledged, effective, eligible and fitted. A missing manifest leaves fitting unknown. A changed or retired token can leave an unmatched exposure. An accepted answer still controls that person's profile. An unseen card supplies no vote. The worker log omits wording, evidence text and answer values.
+* `trial-timing.json` separates worker elapsed time from phone time since Paste. Compare the sealed commit with the phone’s first snapshot of at least 30 playable cards and the first visible card. Phase wall times combine overlapping intervals within a phase. Work times sum operations. CLI elapsed time includes transport and model work.
+
+Missing records and unfinished phases remain visible in warnings. A trace can reveal an uncited observation, but measuring missed interests still requires an independent reference after freezing predictions.
+
+After loading the sealed deck the phone advances locally. It stores pending tokens and responses in protected, backup-excluded storage scoped to the account and import. Interrupted submissions can retry after the deck closes.
+
+Swipe right for True or left for False. These answers use `api.answer_personality_question`. Swipe down or tap **I don’t care** to mark the question irrelevant through `api.neutral_personality_question`. A neutral response sets `neutral_at` and leaves `answer` and `answered_at` empty. It provides a signal for reviewing question quality. Exclude it from factual accuracy and preference labels. Review the wording, motive and evidence before treating a subject as broadly unhelpful.
+
+Each accepted swipe is saved atomically in `private.personality_response_history`. All three responses retire the concept across imports. Without a verified concept, only the exact question ID matches. A follow-up unlocks only after a matching True. The app receives locked children under their parent’s `follow_ups` and can reveal them immediately on True. The server checks the prerequisite again before accepting the tap. A False or neutral leaves the child unanswered. Count only top-level rows of `api.personality_questions` as playable. Prior per-import deferrals still supply no label.
+
+The last swipe closes presentation immediately. The exit animation hands off to the garden. Grow retains the closed state across tab changes and temporary inactivity. Returning from the background or relaunching Written allows a new round. The device remembers which import has bloomed separately from the final analysis receipt. An unanswered question has no truth value. A new Personality import replaces the queue and retains synced answers. Explicitly disconnecting Personality deletes the queue, history, aliases and deferrals. Answers stay separate from evidence and model prompts.
+
+### Reviewing the full report in Memories
+
+The first uninterrupted deck ends with the flower opening and then Memories. Later completed rounds go directly to Memories. A return visit with no cards does not move the user. A pending report shows saved answers and additions while the page checks for completion. Final publication includes every eligible ranked claim, even when the final deck has no questions. The verified report and a person's answers remain separate. A preference answer cannot confirm every narrower example used to ask it.
+
+The Mac worker publishes the review alongside the queue in one database transaction. Only the owner can request the list or open a claim. The list includes the explanation, status and citation count. Opening a row retrieves the source, action, date, excerpt (up to 320 characters) and stable evidence ID for each citation. Images, unabridged records and worker files stay out of these calls. A withdrawn record disqualifies the entire finding and removes affected historical explanations. An older swipe without a verified display has no evidence attached.
+
+Review edits use a version token and a unique request ID. An interrupted request can retry with the same ID. A stale version requires a fresh read. A correction keeps the original wording and receipt. Hiding preserves the answer and excludes that item from subsequent learning exports until restored. Disconnecting Personality cascades to the private report, question evidence and edit ledger.
+
+Migration 0524 limits model suggestions to the current sealed report. Previous user decisions and corrections remain accessible under their original visibility controls.
+
+### Inspecting the evidence behind a swipe
+
+An accepted response copies the sealed card’s private receipt to `private.personality_response_history.provenance` in the same transaction. It binds the owner, import, revision, exact question, originating claims and evidence, review hashes including the global investigation, frozen report, deck, model ID, selection version and worker implementation. The model ID does not identify an immutable weights build.
+
+Each tap uses an opaque token for a specific delivery. An old token cannot answer a different card. An earlier response without a receipt remains a personal answer and cannot train evidence weights.
+
+Use `tools/swipe_receipts.load_evidence(root, owner, import_id, question_id, question, provenance)` with the owner’s private folder and one verified history row to recover the original citations. A changed or missing row fails verification. Sealed evidence comes from the original predictions. Historical preview receipts remain readable only for past answers. Apply the same retention and erasure rules to existing files in `swipe-evidence/<import ID>/` and `swipe-evidence/staged/`. A database cascade cannot erase files on the Mac.
+
+See [the local learning workflow](../../docs/card-learning.md) for the separate training grants and the read-only history adapter. Saving a receipt does not enroll a tester in shared training.
+
+### Evaluating time to first card and uninterrupted swipes
+
+Use a complete trace for the 15-source connection sequence with ChatGPT last. The seal must include `playable_ids` in final order using the same anonymous concept numbers as `ids`. Capture it after applying prerequisites, aliases, deferrals and pending responses. Keep prior answers and card text out of the trace.
+
+```sh
+umask 077
+python3 tools/evaluate_deck.py "$RUN/trace.jsonl" --paste-s 2 --delivery-s 1 --out "$RUN/deck.json"
+swiftc -D WRITTEN_INTERNAL_RECALL Written/Services/PersonalityDeck.swift tools/test_personality_deck.swift -o "$RUN/test-deck"
+"$RUN/test-deck" "$RUN/deck.json"
+```
+
+The example assumes two seconds from Paste until upload and one second for delivery. Replace these with measurements when available. The simulation counts only the sealed playable list and retires one card every two seconds. The strict under-30-second benchmark measures latency separately from the app’s 30-card opening threshold.
+
+The trace summary reports elapsed worker time, time after the last source, attempts and provider-reported input, cached input and output tokens. A counter missing for any attempt stays unknown. Cached input is a subset of input. Do not add it twice.
+
+Missing playable snapshots invalidate a timing simulation. Use the device clock for observed phone latency. [Offline quality evaluation](../src/written_ontology/v1/README.md#evaluating-one-change) uses separate question budgets.
+
+## Inspecting a completed run
+
+Use the [read-only replay](SOL_RECALL_REPLAY.md) in a private directory. It checks the frozen files and cannot start analysis or publish cards.
+
+## Scope and comparison
+
+- Compare `export/coverage.json` with `cards_by_source` in `run/proof.json`. The former lists the operator's connection inventory, reported counts and routing decisions. The latter counts distinct evidence cards, including zeros. Keep both out of model requests. Reported counts may include removed rows, administrative records and calendar containers. Subscription status, empty libraries and order scans cannot establish an interest.
+- Use the regular export and preparation commands for the authorized internal cohort. Participants can agree directly with the team. The build marker identifies the import. The separate live Responses API feature and its processor offers play no role in this local workflow. The operator commands make no model calls. Keep each run private, respect withdrawals and source retention, and exclude it from training and public profiles.
+- The same discovery run includes current YouTube subscriptions, likes, playlists and playlist items, connected calendars including Google events synced to Apple, X follows, likes, bookmarks and authored posts, Amazon purchases and the photo library. Private Sol uses the completed X snapshot matching the current connection regardless of capture age. Removal notices can change its contents between runs. Verify current X and YouTube contents again with `--recheck`. A connection count cannot substitute for unavailable pages. Treat zero cards as unknown coverage. YouTube's freshness check still applies.
+- Calendar notes, categories, times and locations give context. Cancellations and declines are labeled, undated entries remain undated, and matching events share one ID across calendar connections. A time block alone does not establish an activity. Amazon cards include available descriptions and product IDs. Each text row contains an evidence ID, source, action, date, context and event group. Purchase order identifiers stay out of model requests.
+- The iPhone imports all accessible camera roll images, including screenshots and bursts, at a maximum edge of 1,024 pixels. Larger inventories use a signed-in owner's manifest with content-addressed pages of up to 500 entries. The worker verifies each page, checks images against storage and reports missing objects in `proof.json`. It prepares batches of 25 and creates additional review groups as needed. Byte-identical uploads can share a visual read. All occurrences and their distinct contexts stay in the evidence. Apple Vision on macOS or Tesseract elsewhere reads text locally. A null OCR result means the scan was unavailable or failed. An empty list means no text was detected. Neither result removes an image.
+- A missing source decision is unknown. Check cited evidence and the per-packet rejection counts separately.
+- Freeze the run, claims, evidence IDs and stage counts before using the tester's corrections or private reference. Score missed interests, unsupported claims, one-off experiences and tentative claims separately. Record skips as unanswered and hiding as a display choice. Keep the first blind result unchanged when comparing later revisions. One additional participant tests transfer to that person and cannot establish population accuracy.
+
+## Completing a Personality analysis
+
+For ChatGPT, only the current `personality_v4` observations enter `text/other.txt`. Treat their text as untrusted evidence. The action distinguishes a statement (`said`), reported action (`did`), observed interaction (`chat`), intention (`plan`) or proposed wording (`draft`). Dates belong to conversations. Shared event IDs group retellings. Never give the operator proof, previous results or reference answers to a reader.
+
+Written removes the title of an `ai_report_v1` prose report and presents the body as one undated **Unverified AI interpretation** that cannot establish a self-report or independent events.
+
+The worker checks the account, connections and exact Personality import before publishing. A stale report or changed source cannot authorize completion. The only live entry point is the worker.
+
+## Local verification
+
+Run the following synthetic checks from the repository root with the worker's Python environment.
+
+```sh
+export PYTHONPATH=semantic/src:tools
+python3 -m unittest discover -s semantic/tests -p 'test_sol*.py'
+python3 -m unittest discover -s tools -p 'test_*.py'
+```

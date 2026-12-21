@@ -19,6 +19,7 @@ actor RestoreService {
     struct Snapshot {
         var records: [DistilledRecord] = []
         var connectedSources: Set<String> = []
+        var personality: PersonalityAnalysis?
         var bans = BanList()
         var lifestyle: Lifestyle?
         var identity = IdentitySummary()
@@ -64,8 +65,12 @@ actor RestoreService {
 
     private(set) var lastError: String?
 
-    func hydrate() async -> Snapshot? {
-        guard let token = await SupabaseAuth.shared.validAccessToken() else { return nil }
+    func hydrate(
+        owner: String,
+        onConnections: @MainActor @Sendable (Set<String>) -> Void
+    ) async -> Snapshot? {
+        guard let token = await SupabaseAuth.shared.validAccessToken(),
+              await SupabaseAuth.shared.userID == owner, AccountScope.current == owner else { return nil }
 
         var snapshot = Snapshot()
         do {
@@ -84,18 +89,26 @@ actor RestoreService {
             // Records stay internally serial: each page is asked for only once
             // the previous one has proved to be full, which is the one ordering
             // that cannot be lifted without a separate count.
-            async let records = allRecords(token: token)
+            async let records = allRecords(token: token, owner: owner)
             async let profile = profileValues(token: token)
-            async let connections = connectionValues(token: token)
+            async let connections = connectionValues(token: token, owner: owner)
             async let lifestyle = lifestyleValues(token: token)
             async let bans = banValues(token: token)
 
-            snapshot.records = try await records
-            snapshot.lastCollectedAt = snapshot.records.map(\.collectedAt).max()
-            try await applyProfile(profile, to: &snapshot)
+            // A slow page of records must not hide an already connected garden.
+            // Only publish connection names here. Records and bans stay atomic.
             snapshot.connectedSources = try await connections
+            guard AccountScope.current == owner, !Task.isCancelled else { return nil }
+            await onConnections(snapshot.connectedSources)
+            let restored = try await records
+            snapshot.personality = PersonalityAnalysis.resolve(restored)
+            snapshot.records = restored.filter { $0.source != ChatGPTDistiller.source }
+            snapshot.lastCollectedAt = snapshot.records.map(\.collectedAt).max()
+            let savedProfile = try await profile
             snapshot.lifestyle = try await lifestyle
             snapshot.bans = try await bans
+            guard AccountScope.current == owner, !Task.isCancelled else { return nil }
+            applyProfile(savedProfile, to: &snapshot)
             lastError = nil
             return snapshot
         } catch {
@@ -104,6 +117,24 @@ actor RestoreService {
             lastError = error.localizedDescription
             return nil
         }
+    }
+
+    /// Lightweight check while a bud is waiting. No reply text, other sources
+    /// or profile fields are fetched. Both IDs must still describe this import.
+    func personalityAnalysis(owner: String) async throws -> PersonalityAnalysis? {
+        guard let token = await SupabaseAuth.shared.validAccessToken(),
+              await SupabaseAuth.shared.userID == owner, AccountScope.current == owner
+        else { throw ChatGPTDistiller.Failure.accountChanged }
+        let rows = try await get(
+            path: "rest/v1/summary_distilled_records", token: token,
+            query: [
+                .init(name: "select", value: "source,data_type,item_id,extra,collected_at,removed_at"),
+                .init(name: "user_id", value: "eq." + owner),
+                .init(name: "source", value: "eq." + ChatGPTDistiller.source),
+                .init(name: "item_id", value: "eq.current"),
+                .init(name: "data_type", value: "in.(personality_v4,personality_result)")
+            ])
+        return PersonalityAnalysis.resolve(rows.compactMap(Self.record(from:)))
     }
 
     // MARK: - Records
@@ -121,14 +152,16 @@ actor RestoreService {
     /// about it.** No error, no flag — a `200 OK` carrying the first thousand of
     /// however many there are. The summary passed a thousand some time ago, so
     /// an unranged read would restore a healthy-looking fraction of a library
-    /// and quietly get every artist count wrong. `Range` is what asks for the
+    /// and quietly get every artist count wrong. An offset asks for the
     /// rest — and it matters more over time, not less, since the summary only
-    /// grows as new items appear across runs.
-    private func allRecords(token: String) async throws -> [DistilledRecord] {
+    /// grows as new items appear across runs. Give each page its own URL.
+    private func allRecords(token: String, owner: String) async throws -> [DistilledRecord] {
         var all: [DistilledRecord] = []
         var offset = 0
 
         while true {
+            try Task.checkCancellation()
+            guard AccountScope.current == owner else { throw ChatGPTDistiller.Failure.accountChanged }
             let page = try await get(
                 path: "rest/v1/summary_distilled_records",
                 token: token,
@@ -137,9 +170,11 @@ actor RestoreService {
                         name: "select",
                         value: "source,data_type,item_id,name,creator,detail,extra,collected_at,removed_at,removed_reason"
                     ),
-                    URLQueryItem(name: "order", value: "source.asc,data_type.asc,item_id.asc")
-                ],
-                range: offset..<(offset + Self.maxRowsPerRequest)
+                    URLQueryItem(name: "user_id", value: "eq." + owner),
+                    URLQueryItem(name: "order", value: "source.asc,data_type.asc,item_id.asc"),
+                    URLQueryItem(name: "limit", value: String(Self.maxRowsPerRequest)),
+                    URLQueryItem(name: "offset", value: String(offset))
+                ]
             )
 
             all += page.compactMap(Self.record(from:))
@@ -266,11 +301,14 @@ actor RestoreService {
         }
     }
 
-    private func connectionValues(token: String) async throws -> Set<String> {
+    private func connectionValues(token: String, owner: String) async throws -> Set<String> {
         let rows = try await get(
             path: "rest/v1/source_connections",
             token: token,
-            query: [URLQueryItem(name: "select", value: "source,last_distilled_at")]
+            query: [
+                URLQueryItem(name: "select", value: "source"),
+                URLQueryItem(name: "user_id", value: "eq." + owner)
+            ]
         )
         return Set(rows.compactMap { $0["source"] as? String })
     }
@@ -354,8 +392,7 @@ actor RestoreService {
     private func get(
         path: String,
         token: String,
-        query: [URLQueryItem],
-        range: Range<Int>? = nil
+        query: [URLQueryItem]
     ) async throws -> [[String: Any]] {
         var components = URLComponents(
             url: AppConfig.supabaseURL.appendingPathComponent(path),
@@ -365,21 +402,21 @@ actor RestoreService {
         guard let url = components?.url else { throw RestoreError.server("Bad restore URL.") }
 
         var request = URLRequest(url: url)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue(AppConfig.supabaseAnonKey, forHTTPHeaderField: "apikey")
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        if let range {
-            request.setValue("\(range.lowerBound)-\(range.upperBound - 1)", forHTTPHeaderField: "Range")
-        }
 
         let (data, response) = try await URLSession.shared.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        // 206 Partial Content is the expected answer to a ranged request.
         guard (200..<300).contains(status) else {
             let detail = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])
                 .flatMap { $0?["message"] as? String }
             throw RestoreError.server(detail ?? "Restore failed (\(status)).")
         }
-        return (try? JSONSerialization.jsonObject(with: data) as? [[String: Any]]) ?? []
+        guard let rows = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+            throw RestoreError.server("Invalid restore response.")
+        }
+        return rows
     }
 
     /// Postgres timestamps come back as `2026-07-28T14:30:04.368075+00:00`, with

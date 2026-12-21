@@ -43,6 +43,31 @@ enum DebugLaunch {
         UserDefaults.standard.string(forKey: "stage").flatMap(Int.init)
     }
 
+    #if targetEnvironment(simulator)
+    /// Explicit, signed-out fixtures. No private replies or results are stored.
+    static var personalityFixture: String? {
+        guard forcedStage != nil, AccountScope.current == "local",
+              let test = UserDefaults.standard.string(forKey: "analysis-fixture"),
+              ["waiting", "complete", "stale"].contains(test) else { return nil }
+        return test
+    }
+
+    static func analysisReceipt(for id: UUID, provider: PersonalityProvider, fixture: String) -> PersonalityAnalysis? {
+        let key = id.uuidString.lowercased()
+        let other = UUID().uuidString.lowercased()
+        let now = Date()
+        var rows = [DistilledRecord(source: "chatgpt", dataType: "personality_v4", itemID: "current",
+                                    name: provider.name, creator: "", detail: "", extra: "import_id=\(key);provider=\(provider.rawValue)", collectedAt: now)]
+        if fixture != "waiting" {
+            let result = fixture == "complete" ? key : other
+            rows.append(DistilledRecord(source: "chatgpt", dataType: "personality_result", itemID: "current",
+                name: "", creator: "", detail: "",
+                extra: "import_id=\(result);provider=\(provider.rawValue);prediction_sha256=" + String(repeating: "a", count: 64), collectedAt: now))
+        }
+        return PersonalityAnalysis.resolve(rows)
+    }
+    #endif
+
     /// `-stages all` → every illustrated stage at once, so comparing against
     /// the reference art costs one launch and one screenshot instead of five.
     static var showsAllStages: Bool {
@@ -268,6 +293,11 @@ enum DebugLaunch {
         UserDefaults.standard.string(forKey: "connect")
     }
 
+    /// `-disney-desktop 1` → use the paired Mac for this test launch.
+    static var usesDisneyDesktopBrowser: Bool {
+        UserDefaults.standard.string(forKey: "disney-desktop") == "1"
+    }
+
     /// `-push ask` → ask for notification permission shortly after launch, and
     /// print the device token when APNs answers.
     ///
@@ -330,6 +360,7 @@ enum DebugLaunch {
         case "plans": return .plans
         case "games": return .games
         case "pets": return .pets
+        case "personality": return .personality
         default: return nil
         }
     }

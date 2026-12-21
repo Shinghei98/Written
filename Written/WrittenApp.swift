@@ -31,6 +31,9 @@ struct WrittenApp: App {
     static let largestSupportedText: DynamicTypeSize = .accessibility1
 
     init() {
+        #if DEBUG && WRITTEN_PHOTO_TIMING
+        PhotoTiming.mark("launch")
+        #endif
         BrandFont.register()
     }
 
@@ -41,7 +44,9 @@ struct WrittenApp: App {
             // learned: hung off a screen's `onAppear` it may never fire, and
             // reported through a self-dismissing banner it may never be read —
             // and both look exactly like a survey that found nothing.
-            if UserDefaults.standard.string(forKey: "mark") == "outlook" {
+            if OwnerPhotoLocationView.requested {
+                OwnerPhotoLocationView()
+            } else if UserDefaults.standard.string(forKey: "mark") == "outlook" {
                 OutlookMarkDebugView()
             } else {
             RootView()

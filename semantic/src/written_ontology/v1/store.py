@@ -4,7 +4,7 @@ from dataclasses import asdict
 import json
 import sqlite3
 
-from . import links
+from . import diagnosticity, links
 from .catalogue import DIMENSIONS, INTERNAL, LEVELS, VERSION, validate_term
 from .claims import Packet, Proposition, alias_key, digest, encode, require_text
 
@@ -31,6 +31,10 @@ CREATE TABLE IF NOT EXISTS claims (
     snapshot TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS claim_history ON claims(owner, proposition, seq);
+-- One immutable prediction per presented receipt. Never reconstruct it after a vote.
+CREATE TABLE IF NOT EXISTS score_traces (
+    receipt TEXT PRIMARY KEY REFERENCES claims(receipt), snapshot TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS feedback (
     seq INTEGER PRIMARY KEY, event_id TEXT NOT NULL, owner TEXT NOT NULL,
     receipt TEXT REFERENCES claims(receipt), response TEXT NOT NULL,
@@ -126,7 +130,8 @@ class Store:
 
     def record(self, packet: Packet, claim: Proposition, ids, *, reason, basis="inferred",
                confidence="tentative", discovery="independent", question="", value="",
-               alternative="", policy="local-1", requires=(), dimensions=None, favorite=None):
+               alternative="", policy="local-1", requires=(), dimensions=None, favorite=None,
+               detail_of=None, readings=None, scope="standalone", survives=None):
         """Store the exact basis for a private review. No inference is a user response.
 
         The question and its conversational value are optional. Prerequisites are
@@ -163,6 +168,8 @@ class Store:
         cited = packet.cited(ids)
         owner = packet.owner
         key = claim.key(owner)
+        if scope != "standalone" and (scope not in ("detail", "incidental") or question):
+            raise ValueError("Only standalone subjects can have questions")
         for prerequisite in requires:
             if prerequisite == key or not self.db.execute(
                 "SELECT 1 FROM claims WHERE owner=? AND proposition=?", (owner, prerequisite)
@@ -176,6 +183,22 @@ class Store:
                         discovery=discovery, basis=basis, confidence=confidence,
                         question=question, value=value, alternative=alternative,
                         requires=sorted(set(requires)))
+        if scope != "standalone":
+            snapshot["scope"] = scope
+        if survives is not None:
+            if type(survives) is not bool:
+                raise ValueError("Invalid alternative explanation assessment")
+            snapshot["survives"] = survives
+        if readings is not None:
+            # Bind roles to the exact proposition, including negative observations.
+            # Preserve the legacy receipt when the caller has no contextual review.
+            snapshot["readings"] = diagnosticity.roles_for(
+                [asdict(r) for r in cited], term["kind"], claim.relationship, claim.action,
+                readings=readings)
+        if detail_of is not None:
+            from .cards import check_detail
+            check_detail(self, owner, detail_of, snapshot, cited)
+            snapshot["detail_of"] = detail_of
         receipt = digest([key, snapshot])
         with self.db:
             for row in cited:
@@ -268,8 +291,13 @@ class Store:
                        evidence=snapshot["ids"], ontology=snapshot["ontology"], policy=snapshot["policy"],
                        model=snapshot["model"], discovery=snapshot["discovery"])
 
-    def review(self, owner):
+    def review(self, owner, *, include_internal=False):
         """One private entry per proposition, with all supporting receipt references."""
+        entries, _, _ = self._inventory(owner, include_internal=include_internal)
+        return list(entries.values())
+
+    def _inventory(self, owner, *, include_internal):
+        """Group current rows and their exact citations in one owner-scoped read."""
         require_text(owner)
         responses = {}
         hidden = set()
@@ -279,21 +307,31 @@ class Store:
                 hidden.add(key)
             elif value in ("true", "false", "neutral"):
                 responses[key] = value
-        entries = {}
-        for row in self.db.execute("SELECT * FROM claims WHERE owner=? ORDER BY seq", (owner,)):
-            if row["relationship"] in INTERNAL or row["proposition"] in hidden:
+        entries, known = {}, set()
+        for row in self.db.execute("""
+            SELECT * FROM claims WHERE owner=? AND json_type(snapshot,'$.selection') IS NULL
+            ORDER BY seq""", (owner,)):
+            known.add(row["proposition"])  # Hidden prerequisites still close dependent cards.
+            if (not include_internal and row["relationship"] in INTERNAL) or row["proposition"] in hidden:
                 continue
-            entry = entries.setdefault(row["proposition"], dict(receipts=[], history_ids=set()))
+            prior = entries.get(row["proposition"], {})
             snapshot = json.loads(row["snapshot"])
+            entry = dict(snapshot, receipts=prior.get("receipts", []), history_ids=prior.get("history_ids", set()),
+                         receipt=row["receipt"], key=row["proposition"], answer=responses.get(row["proposition"]))
+            entries[row["proposition"]] = entry
             entry["history_ids"].update(snapshot["ids"])
-            entry.update(snapshot, receipt=row["receipt"], key=row["proposition"],
-                         answer=responses.get(row["proposition"]))
             entry["receipts"].append(row["receipt"])
-        sources = {r[0]: json.loads(r[1]) for r in self.db.execute(
-            "SELECT id, observation FROM evidence WHERE owner=?", (owner,))}
-        for entry in entries.values():
+        ids = {i for entry in entries.values() for i in entry["ids"]}
+        sources = {r[0]: json.loads(r[1]) for r in self.db.execute("""
+            SELECT id, observation FROM evidence WHERE owner=?
+            AND id IN (SELECT value FROM json_each(?))""", (owner, encode(sorted(ids))))}
+        citations = {}
+        for key, entry in entries.items():
             entry["history_ids"] = sorted(entry["history_ids"])
-            records = [sources[i] for i in entry["ids"]]
+            records = [sources[i] for i in dict.fromkeys(entry["ids"]) if i in sources]
+            if len(records) != len(entry["ids"]):
+                raise ValueError("Incomplete evidence trace")
+            citations[key] = records
             entry["sources"] = sorted({r["source"] for r in records})
             entry["episodes"] = sorted({r["event"] for r in records if r["event"]})
             entry["unknown_episodes"] = sum(r["event"] is None for r in records)
@@ -302,7 +340,7 @@ class Store:
                     responses.get(key) == "true" and key not in hidden for key in entry["requires"]
                 )
             )
-        return list(entries.values())
+        return entries, citations, known
 
     def interest_support(self, owner, term_id):
         """Current supporting observations, without issuing a claim or manufacturing votes.
@@ -320,12 +358,14 @@ class Store:
         for row in ([] if blocked else self.review(owner)):
             claim = row["claim"]
             source = claim["term"]
-            if (claim["relationship"] != "interest" or claim["status"] != "unknown"
+            if ("scope" in row or claim["relationship"] != "interest" or claim["status"] != "unknown"
                     or claim["qualifier"] or row["answer"] == "false"):
                 continue
             if source != term_id and term_id not in links.ancestors(self.db, source):
                 continue
             for record in self.inspect(owner, row["receipt"])["evidence"]:
+                if not diagnosticity.FACTOR[row.get("readings", {}).get(record["id"], "targeted")]:
+                    continue
                 records[record["id"]] = record
                 contributors.setdefault(record["id"], []).append(row["receipt"])
         return dict(evidence=[records[i] for i in sorted(records)], receipts=contributors,

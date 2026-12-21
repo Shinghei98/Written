@@ -13,16 +13,6 @@ struct AppleMusicDistiller {
 
     typealias Shortfall = RawArchive.Shortfall
 
-    /// What a distillation produced, and what it could not.
-    struct Report {
-        let records: [DistilledRecord]
-        let shortfalls: [Shortfall]
-
-        var isPartial: Bool { !shortfalls.isEmpty }
-        /// Every data type that went missing, for the card and the vault.
-        var missingDataTypes: [String] { Set(shortfalls.flatMap(\.dataTypes)).sorted() }
-    }
-
     /// Collects failures across the concurrent phase. A reference type because
     /// the awaits below write to it from several places; the same reason
     /// `HealthKitDistiller.Trail` is one.
@@ -48,17 +38,17 @@ struct AppleMusicDistiller {
         }
     }
 
-    enum MusicError: LocalizedError {
-        case notAuthorized
-
-        var errorDescription: String? {
-            "Apple Music access was not granted. You can enable it in Settings → Written."
-        }
+    func distill() async -> AppleMusicImport {
+        await AppleMusicImport.run(
+            authorize: { await MusicAuthorization.request() == .authorized },
+            subscription: Self.subscriptionState,
+            readCloud: readSubscribedAccount,
+            readLibrary: MusicLibraryDistiller().distill
+        )
     }
 
-    func distill() async throws -> Report {
-        let status = await MusicAuthorization.request()
-        guard status == .authorized else { throw MusicError.notAuthorized }
+    /// Called only after MusicKit has confirmed catalog access.
+    private func readSubscribedAccount() async -> AppleMusicImport.Cloud {
         let archive = await RawArchive.shared.beginRun(source: .appleMusic)
 
         var records: [DistilledRecord] = []
@@ -93,23 +83,8 @@ struct AppleMusicDistiller {
         async let heavyRotationTask = fetchAllPages(path: "/v1/me/history/heavy-rotation?limit=10", archive: archive)
         async let recommendationsTask = fetchAllPages(path: "/v1/me/recommendations?limit=30", archive: archive)
 
-        // 1. Library songs (also the id list the ratings pass works from).
-        //
-        // **Best-effort, like the other eight.** These two were the only
-        // required calls in the run, so a library read that failed took the
-        // whole distillation with it — recommendations, heavy rotation,
-        // recently played, all discarded because one endpoint said no.
-        //
-        // Which endpoints answer depends on state nobody here has measured:
-        // authorised is not the same as subscribed, and subscribed is not the
-        // same as having Sync Library switched on. A library read failing is
-        // exactly the case where the remaining calls are worth keeping, so no
-        // single endpoint gets to end the run. `MusicError.notAuthorized` above
-        // is still fatal, because that one is a real refusal.
-        // **Still best-effort, but the reason is kept now.** Nothing here can
-        // end the run — that decision stands and the comment above says why —
-        // and the difference is only that a failure is recorded instead of
-        // being flattened into an empty list.
+        // Even for subscribers, Sync Library may be off. Retain the other
+        // signals and report each missing data type independently.
         let shortfalls = Shortfalls()
 
         var songs: [[String: Any]] = []
@@ -132,8 +107,9 @@ struct AppleMusicDistiller {
         catch { shortfalls.add("library/music-videos", error, losing: ["library_music_video"]) }
 
         // 5. Playlists themselves; their tracks come in phase two.
-        var playlists: [[String: Any]] = []
+        let playlists: [[String: Any]]
         do { playlists = try await playlistsTask } catch {
+            playlists = []
             // Two types again: the tracks are fetched from these playlists.
             shortfalls.add("library/playlists", error, losing: ["library_playlist", "playlist_item"])
         }
@@ -169,9 +145,6 @@ struct AppleMusicDistiller {
         records += await playlistItems
         records += await ratings
 
-        let subscription = await Self.subscriptionState()
-        records.append(Self.subscriptionRecord(subscription: subscription))
-
         var failures = shortfalls.all
         if Task.isCancelled {
             failures.append(Shortfall(endpoint: "Apple Music", reason: "collection was interrupted",
@@ -179,7 +152,7 @@ struct AppleMusicDistiller {
         }
         if let archive {
             let staged = await RawArchive.shared.finishRun(
-                archive, shortfalls: failures, subscriptionState: subscription.rawValue
+                archive, shortfalls: failures, subscriptionState: AppleMusicImport.Subscription.subscribed.rawValue
             )
             if !staged {
                 failures.append(Shortfall(endpoint: "raw archive", reason: "some files could not be staged",
@@ -189,58 +162,15 @@ struct AppleMusicDistiller {
             failures.append(Shortfall(endpoint: "raw archive", reason: "no signed-in Written account for the archive",
                                       dataTypes: ["raw archive"]))
         }
-        return Report(records: records, shortfalls: failures)
+        Task(priority: .utility) { await RawArchive.shared.flushReplayArchives() }
+        return (records, Set(failures.flatMap(\.dataTypes)).sorted())
     }
 
-    /// Whether this person actually has an Apple Music subscription.
-    ///
-    /// **Because "logged in to Apple Music" is four different states** and the
-    /// app has been reasoning about it without ever asking. Signed into an Apple
-    /// Account, having authorised this app, holding a paid subscription, and
-    /// having Sync Library switched on are separate facts, and they gate
-    /// different endpoints: the library reads above, the service features
-    /// (recommendations, heavy rotation, recently played) and everything the
-    /// device library covers instead.
-    ///
-    /// One row makes the difference measurable across testers rather than
-    /// argued about — and it is what says whether `MusicLibraryDistiller` is
-    /// duplicating this source or covering for it, since both now write song
-    /// rows and the library rows carry `local=`.
-    ///
-    /// A `user` record: no column, no migration, and the change-only trigger
-    /// means a distillation that finds the same answer writes nothing.
-    /// The three answers `MusicSubscription` can give, kept apart.
-    ///
-    /// `canPlayCatalogContent` is what "subscribed" means here — the closest
-    /// available flag, and the one that matters, since the endpoints a
-    /// subscription unlocks are catalog-backed. It reads true for the Voice
-    /// plan and false during a lapsed renewal; both are recorded as what the
-    /// flag said rather than second-guessed, so the edge cases stay traceable.
-    enum Subscription: String {
-        case subscribed
-        case authorizedNoSubscription = "authorized_no_subscription"
-        /// The query itself failed. **Not the same as "no"** — it also covers a
-        /// region that cannot do Apple Music and a request that never left the
-        /// device, so flattening it into either would invent an answer.
-        case unknown
-    }
-
-    static func subscriptionState() async -> Subscription {
+    /// Permission to read media and the ability to use Apple Music are
+    /// separate. A failed lookup leaves subscription status unknown.
+    private static func subscriptionState() async -> AppleMusicImport.Subscription {
         guard let subscription = try? await MusicSubscription.current else { return .unknown }
         return subscription.canPlayCatalogContent ? .subscribed : .authorizedNoSubscription
-    }
-
-    private static func subscriptionRecord(subscription: Subscription) -> DistilledRecord {
-        return DistilledRecord(
-            source: "user",
-            dataType: "apple_music_subscription",
-            itemID: "apple_music_subscription",
-            name: subscription.rawValue,
-            creator: "",
-            detail: "",
-            extra: "measured=1",
-            collectedAt: Date()
-        )
     }
 
     /// A playlist reduced to what expanding it needs. A named type rather than

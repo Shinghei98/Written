@@ -32,7 +32,7 @@ import sys
 SEMANTIC_SOURCE_SWIFT = "Written/Models/SemanticSource.swift"
 INGESTION_LIB = "aws/ingestion/lib.mjs"
 DISTILLER_GLOB = "Written/Services/*Distiller*.swift"
-EXTRA_RECORD_SOURCES = ["Written/ViewModels/DistillViewModel.swift"]
+EXTRA_RECORD_SOURCES = ["Written/ViewModels/DistillViewModel.swift", "Written/Services/AppleMusicImport.swift"]
 LEGACY_BRIDGE_SWIFT = "Written/Models/SourcePayload+Legacy.swift"
 
 # **Which payload each writer's rows become, because text cannot decide it.**
@@ -46,6 +46,7 @@ LEGACY_BRIDGE_SWIFT = "Written/Models/SourcePayload+Legacy.swift"
 # *weaker*, never louder: an extra payload only adds keys to the read set.
 PAYLOADS_BY_WRITER = {
     "AppleMusicDistiller": ("MusicPayload", "ProfilePayload"),
+    "AppleMusicImport": ("ProfilePayload",),
     "MusicLibraryDistiller": ("MusicPayload",),
     "SpotifyDistiller": ("MusicPayload",),
     "PodcastDistiller": ("PodcastPayload",),
@@ -73,6 +74,7 @@ PAYLOADS_BY_WRITER = {
 # vault therefore means removing it here, which brings back every check above
 # at the moment it starts to matter.
 LEGACY_ONLY_WRITERS = {
+    "ChatGPTDistiller",
     "PhotosDistiller",
     "SteamDistiller",
     "TwitchDistiller",
@@ -84,6 +86,7 @@ LEGACY_ONLY_WRITERS = {
     "DuolingoDistiller",
 }
 LEGACY_ONLY_SOURCES = {
+    "chatgpt",
     "photos", "steam", "twitch", "xbox", "netflix", "crunchyroll", "chewy",
     "petsmart", "petco", "playstation", "amazon", "app_store", "safari",
     "disney_plus", "hulu", "prime_video", "hbo_max", "reddit", "twitter", "quora", "duolingo",

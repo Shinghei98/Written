@@ -8,8 +8,8 @@ import UIKit
 /// labelled with a small icon beside its name. The palette stays Written's own
 /// parchment and ink; only the structure is borrowed.
 ///
-/// Everything here is read off `DistilledRecord`s already on the device. The
-/// dating side of the product has no data behind it yet and is not mocked up.
+/// Profile fields come from the device. In the internal pilot the signed-in
+/// owner's claim review replaces the older list of semantic assertions.
 struct DashboardView: View {
     @ObservedObject var viewModel: DistillViewModel
 
@@ -47,6 +47,18 @@ struct DashboardView: View {
     /// `DashboardTab` already tracks this for the location fix, so it is
     /// passed down rather than worked out again.
     var isVisible = true
+
+    private var reviewImportID: UUID? {
+        #if WRITTEN_INTERNAL_RECALL
+        guard !viewModel.isDisconnectingAll, auth.userID == AccountScope.current,
+              let analysis = viewModel.personality,
+              analysis.canReview(owner: AccountScope.current, tree: viewModel.treeState)
+        else { return nil }
+        return analysis.importID
+        #else
+        return nil
+        #endif
+    }
 
     @State private var isShowingSettings = false
     @State private var isShowingBookmarks = false
@@ -171,6 +183,12 @@ struct DashboardView: View {
                     Color.clear.frame(height: 0).id("top")
 
                     VStack(spacing: 14) {
+                        #if WRITTEN_INTERNAL_RECALL
+                        if let importID = reviewImportID, let owner = auth.userID {
+                            ClaimReviewView(owner: owner, importID: importID, isVisible: isVisible)
+                                .id(owner + importID.uuidString)
+                        }
+                        #endif
                         photosSection
                             .id("photos")
                         identitySection
@@ -191,7 +209,7 @@ struct DashboardView: View {
                         // on the old path, so both can be on screen while the
                         // two readings are compared — which is what the shadow
                         // comparison is for and what a hard swap would end.
-                        assertionSection
+                        if reviewImportID == nil { assertionSection }
                         // **`domainSections` is retired from the page and kept
                         // compiled**, the same shape as every other held-back
                         // feature here: restoring it is uncommenting one line
@@ -295,11 +313,11 @@ struct DashboardView: View {
                 // everything until the worker catches up: a stale cache would
                 // show claims the server has stopped standing behind.
                 .onChange(of: isVisible) { visible in
-                    guard visible, AppConfig.semanticSurfacesEnabled else { return }
+                    guard visible, reviewImportID == nil, AppConfig.semanticSurfacesEnabled else { return }
                     Task { await refreshMemories() }
                 }
                 .task {
-                    guard isVisible, AppConfig.semanticSurfacesEnabled else { return }
+                    guard isVisible, reviewImportID == nil, AppConfig.semanticSurfacesEnabled else { return }
                     await refreshMemories()
                 }
                 // **A disconnect happens on this screen, so the page cannot wait
@@ -463,7 +481,7 @@ struct DashboardView: View {
             }
         }
         .onChange(of: isVisible) { visible in
-            guard visible, isOnboarding, !Tutorial.Progress.hasSeenMemories else { return }
+            guard visible, reviewImportID == nil, isOnboarding, !Tutorial.Progress.hasSeenMemories else { return }
             isShowingMemoriesTutorial = true
         }
 #if DEBUG
@@ -1983,7 +2001,7 @@ struct DashboardView: View {
     ///
     /// Roughly five rows: enough that it plainly *is* a list and plainly has
     /// more in it, which is what makes somebody try to scroll it.
-    private static let stackHeight: CGFloat = 232
+    static let stackHeight: CGFloat = 232
 
     /// The scrolling half of a card: every entry, bounded.
     ///

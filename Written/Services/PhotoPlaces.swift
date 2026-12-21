@@ -41,23 +41,29 @@ enum PhotoPlaces {
         var venues: [String: Venue] = [:]
     }
 
-    private static var cacheURL: URL {
+    private static func cacheURL(owner: String) -> URL {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appendingPathComponent(AccountScope.key("photo-places") + ".json")
+        return dir.appendingPathComponent("photo-places.\(owner).json")
     }
 
-    private static func loadCache() -> Cache {
-        guard let data = try? Data(contentsOf: cacheURL),
+    private static func loadCache(owner: String) -> Cache {
+        guard let data = try? Data(contentsOf: cacheURL(owner: owner)),
               let cache = try? JSONDecoder().decode(Cache.self, from: data) else { return Cache() }
         return cache
     }
 
-    private static func save(_ cache: Cache) {
-        if let data = try? JSONEncoder().encode(cache) { try? data.write(to: cacheURL, options: .atomic) }
+    private static func save(_ cache: Cache, owner: String) {
+        guard !Task.isCancelled, AccountScope.current == owner else { return }
+        #if DEBUG && WRITTEN_PHOTO_TIMING
+        let item = PhotoTiming.nextID()
+        let start = PhotoTiming.start("place_save", item)
+        defer { PhotoTiming.end("place_save", item, start) }
+        #endif
+        if let data = try? JSONEncoder().encode(cache) { try? data.write(to: cacheURL(owner: owner), options: .atomic) }
     }
 
-    static func forget() { try? FileManager.default.removeItem(at: cacheURL) }
+    static func forget(owner: String = AccountScope.current) { try? FileManager.default.removeItem(at: cacheURL(owner: owner)) }
 
     static func placeKey(_ c: CLLocationCoordinate2D) -> String {
         String(format: "%.3f,%.3f", c.latitude, c.longitude)
@@ -67,9 +73,10 @@ enum PhotoPlaces {
         String(format: "%.4f,%.4f", c.latitude, c.longitude)
     }
 
-    /// The manifest fields for one location, from the cache only.
-    static func fields(for location: CLLocation) -> [String: Any] {
-        cached(location, in: loadCache())
+    /// Snapshot the account's names once per manifest pass, not once per photo.
+    static func ownerLookup(owner: String) -> (CLLocation) -> [String: Any] {
+        let cache = loadCache(owner: owner)
+        return { cached($0, in: cache) }
     }
 
     private static func cached(_ location: CLLocation, in cache: Cache) -> [String: Any] {
@@ -89,34 +96,53 @@ enum PhotoPlaces {
         return out
     }
 
+    /// Only place lookups share a representative. Photos and their evidence
+    /// rows remain distinct even when all were taken in the same place.
+    struct Spots {
+        fileprivate var places: [String: (CLLocation, Int)] = [:]
+        fileprivate var venues: [String: (CLLocation, Int)] = [:]
+
+        mutating func add(_ location: CLLocation) {
+            places[placeKey(location.coordinate), default: (location, 0)].1 += 1
+            if location.horizontalAccuracy >= 0, location.horizontalAccuracy <= 100 {
+                venues[venueKey(location.coordinate), default: (location, 0)].1 += 1
+            }
+        }
+    }
+
     /// Look up what is not cached yet, busiest spots first, within `budget`
     /// seconds. Returns how many spots are still owed.
     @discardableResult
-    static func resolve(_ locations: [CLLocation], budget: TimeInterval = 240) async -> Int {
-        var cache = loadCache()
+    static func resolve(_ locations: Spots, owner: String, budget: TimeInterval = 240) async -> Int {
+        #if DEBUG && WRITTEN_PHOTO_TIMING
+        let pass = PhotoTiming.nextID()
+        let prepare = PhotoTiming.start("place_prepare", pass)
+        #endif
+        var cache = loadCache(owner: owner)
         let deadline = Date().addingTimeInterval(budget)
 
-        func ranked(_ key: (CLLocationCoordinate2D) -> String, skip: (String) -> Bool,
-                    usable: (CLLocation) -> Bool = { _ in true }) -> [CLLocation] {
-            var counts: [String: (CLLocation, Int)] = [:]
-            for l in locations where usable(l) {
-                let k = key(l.coordinate)
-                guard !skip(k) else { continue }
-                counts[k] = (counts[k]?.0 ?? l, (counts[k]?.1 ?? 0) + 1)
-            }
-            return counts.values.sorted { $0.1 > $1.1 }.map(\.0)
+        func ranked(_ spots: [String: (CLLocation, Int)], skip: (String) -> Bool) -> [CLLocation] {
+            spots.filter { !skip($0.key) }.values.sorted { $0.1 > $1.1 }.map(\.0)
         }
 
-        let placeSpots = ranked(placeKey, skip: { cache.places[$0] != nil })
-        let venueSpots = ranked(venueKey, skip: { cache.venues[$0] != nil },
-                                usable: { $0.horizontalAccuracy >= 0 && $0.horizontalAccuracy <= 100 })
+        let placeSpots = ranked(locations.places, skip: { cache.places[$0] != nil })
+        let venueSpots = ranked(locations.venues, skip: { cache.venues[$0] != nil })
+        #if DEBUG && WRITTEN_PHOTO_TIMING
+        PhotoTiming.end("place_prepare", pass, prepare)
+        #endif
 
         // Alternate the two services so each keeps its own pace.
         let geocoder = CLGeocoder()
         var pi = 0, vi = 0
         var placesThrottled = false, venuesThrottled = false
-        while Date() < deadline, (pi < placeSpots.count && !placesThrottled) || (vi < venueSpots.count && !venuesThrottled) {
+        while !Task.isCancelled, AccountScope.current == owner, Date() < deadline,
+              (pi < placeSpots.count && !placesThrottled) || (vi < venueSpots.count && !venuesThrottled) {
             if pi < placeSpots.count && !placesThrottled {
+                #if DEBUG && WRITTEN_PHOTO_TIMING
+                let item = PhotoTiming.nextID()
+                let start = PhotoTiming.start("place_geocode", item)
+                defer { PhotoTiming.end("place_geocode", item, start) }
+                #endif
                 let l = placeSpots[pi]
                 do {
                     let mark = try await geocoder.reverseGeocodeLocation(l).first
@@ -125,6 +151,9 @@ enum PhotoPlaces {
                         region: mark?.administrativeArea, country: mark?.country)
                     pi += 1
                 } catch let error as CLError where error.code == .network {
+                    #if DEBUG && WRITTEN_PHOTO_TIMING
+                    PhotoTiming.mark("place_geocode_network", item)
+                    #endif
                     placesThrottled = true      // Apple's limit; next connect
                 } catch {
                     cache.places[placeKey(l.coordinate)] = Place()  // nothing there
@@ -132,21 +161,36 @@ enum PhotoPlaces {
                 }
             }
             if vi < venueSpots.count && !venuesThrottled {
+                #if DEBUG && WRITTEN_PHOTO_TIMING
+                let item = PhotoTiming.nextID()
+                let start = PhotoTiming.start("place_venue", item)
+                defer { PhotoTiming.end("place_venue", item, start) }
+                #endif
                 let l = venueSpots[vi]
                 do {
                     cache.venues[venueKey(l.coordinate)] = try await venue(near: l)
                     vi += 1
                 } catch let error as MKError where error.code == .loadingThrottled {
+                    #if DEBUG && WRITTEN_PHOTO_TIMING
+                    PhotoTiming.mark("place_venue_throttled", item)
+                    #endif
                     venuesThrottled = true
                 } catch {
                     cache.venues[venueKey(l.coordinate)] = Venue()
                     vi += 1
                 }
             }
-            if (pi + vi) % 10 == 0 { save(cache) }
+            if (pi + vi) % 10 == 0 { save(cache, owner: owner) }
+            #if DEBUG && WRITTEN_PHOTO_TIMING
+            let pause = PhotoTiming.nextID()
+            let sleepStart = PhotoTiming.start("place_sleep", pause)
+            #endif
             try? await Task.sleep(nanoseconds: 1_300_000_000)
+            #if DEBUG && WRITTEN_PHOTO_TIMING
+            PhotoTiming.end("place_sleep", pause, sleepStart)
+            #endif
         }
-        save(cache)
+        save(cache, owner: owner)
         return (placeSpots.count - pi) + (venueSpots.count - vi)
     }
 

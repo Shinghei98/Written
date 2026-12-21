@@ -1,0 +1,545 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Written · Follow-up interview</title>
+<style>
+:root {
+  --paper:#f7f4ed; --page:#fffefa; --ink:#24221b; --muted:#666359; --line:#ded9ce;
+  --gold:#85631b; --pine:#204c40; --red:#934737;
+  --serif:"Iowan Old Style","Palatino Linotype","Book Antiqua",Georgia,serif;
+  font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  color:var(--ink); background:var(--paper);
+}
+* {box-sizing:border-box}
+[hidden] {display:none !important}
+body {margin:0; padding:0 clamp(14px,4vw,48px) 30px; overflow-wrap:anywhere}
+h1,h2,h3,p {margin:0}
+h1,h2 {font:400 2rem/1.17 var(--serif); letter-spacing:-.02em; text-wrap:balance}
+h1:focus {outline:none}
+h2 {font-size:1.52rem}
+h3, label {font-size:.95rem; font-weight:560}
+svg {fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round}
+button,input,select,textarea {
+  font:inherit; color:inherit; background:var(--page); min-width:0; border:1px solid var(--line);
+  border-radius:10px; padding:10px 13px;
+}
+input[type=search],select,textarea {width:100%; display:block; margin-top:6px; font-weight:400}
+textarea {resize:vertical; line-height:1.6}
+button,summary,select {cursor:pointer}
+button {min-height:44px; font-size:.9rem; font-weight:570; line-height:1.35}
+button:disabled {opacity:.45; cursor:default}
+button.primary {color:white; background:var(--pine); border-color:var(--pine); padding-inline:22px}
+button.flat {background:none; color:var(--pine); border-color:transparent}
+button.remove {color:var(--red); padding-inline:0}
+button:focus-visible,summary:focus-visible,input:focus,textarea:focus,select:focus {outline:3px solid #b48229; outline-offset:2px}
+@media (hover:hover) {button:enabled:hover {border-color:var(--gold)} summary:hover {color:var(--gold)}}
+.row {display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px}
+header {max-width:1080px; margin:auto; padding:20px 0; border-bottom:1px solid var(--line)}
+.brand {font:italic 2rem/1 var(--serif); letter-spacing:-.055em}
+#identity {font-size:.83rem; color:var(--muted); border-left:1px solid var(--line); padding-left:16px; margin-right:auto}
+#download {display:inline-flex; align-items:center; gap:7px}
+nav {display:flex; justify-content:center; width:fit-content; max-width:100%; margin:26px auto; padding:4px; border-radius:32px; background:#ebe7de}
+nav button {min-height:40px; background:none; border:0; border-radius:26px; color:var(--muted); padding:8px 20px}
+nav button[aria-pressed=true] {background:var(--page); color:var(--ink); box-shadow:0 1px 4px #41351e19}
+main,footer,#warning {max-width:680px; margin:auto}
+.sheet,.box {border:1px solid var(--line); border-radius:20px; background:var(--page); margin-top:16px; padding:clamp(17px,4vw,30px)}
+.sheet {box-shadow:0 14px 40px -22px #46330a42}
+.note,footer,small {font-size:.88rem; color:var(--muted); font-weight:400}
+.tag {font-size:.73rem; font-weight:640; letter-spacing:.11em; color:var(--gold); text-transform:uppercase}
+progress {width:100%; height:5px; display:block; accent-color:var(--pine); border:none; border-radius:4px; background:var(--line); overflow:hidden; margin-top:9px}
+progress::-webkit-progress-bar {background:var(--line)}
+progress::-webkit-progress-value {background:var(--pine)}
+#subject, .verbatim {white-space:pre-wrap; unicode-bidi:plaintext}
+#subject {margin:0 0 14px}
+#prompt {font-size:1.06rem; font-weight:470}
+#explanation {margin:10px 0 5px}
+details,.line {border-top:1px solid var(--line); margin-top:16px; padding-top:12px}
+summary {font-size:.93rem; font-weight:560; padding:6px 0; color:var(--pine)}
+.grid {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; margin:14px 0}
+#errors {display:flex; flex-wrap:wrap; gap:7px; margin:10px 0 16px}
+#errors label {display:flex; align-items:center; padding:7px 11px; gap:7px; border:1px solid var(--line); border-radius:18px; font-size:.86rem; font-weight:430; cursor:pointer}
+#errors label:has(:checked) {background:#ebf2ed; color:var(--pine); border-color:#aabcb0}
+input[type=checkbox] {width:17px; height:17px; margin:0; accent-color:var(--pine); flex:none}
+#moves {margin:18px 0 8px}
+#linkHere {display:block; margin:auto}
+.sheet p + p,h1 + p,h2 + p {margin-top:8px}
+#browseTools {margin:20px 0 12px; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px}
+.result {display:flex; width:100%; justify-content:space-between; align-items:center; gap:10px; text-align:left; margin-top:8px}
+.result span {color:var(--muted); font-size:.8rem; flex-shrink:0}
+.result[aria-pressed=true] {background:#ebf2ed; color:var(--pine)}
+.chosen {display:flex; flex-wrap:wrap; gap:6px; margin:12px 0}
+.chosen button {background:#eaf1e9; color:var(--pine); text-align:left; min-height:38px}
+.box {margin-bottom:16px}
+.box > label {display:block; margin-top:14px}
+.box .line {max-height:236px; overflow:auto; padding:4px; margin-top:10px}
+.box .line:empty {display:none}
+.alert,#warning {color:var(--red); background:#fff0ec; padding:12px 16px; border:1px solid #dbc1b7; border-radius:10px; font-size:.9rem}
+#warning {position:sticky; top:0; z-index:1}
+.alert {margin-top:8px}
+#newLink {width:100%}
+footer {margin:30px auto 0; text-align:center; font-size:.83rem}
+#saved {color:var(--pine); margin-bottom:6px}
+@media (max-width:540px) {
+  header {padding:12px 0}
+  #identity {order:1; width:100%; text-align:center; padding:0; border:none}
+  nav {margin:18px auto}
+  nav button {padding:8px 11px; font-size:.85rem}
+  .grid,#browseTools {grid-template-columns:minmax(0,1fr); gap:11px}
+  h1 {font-size:1.7rem}
+  #download {padding-inline:9px}
+  #moves button {flex:1; padding-inline:10px}
+  .result {align-items:flex-start; flex-direction:column; gap:4px}
+}
+</style>
+</head>
+<body>
+<header class="row">
+  <span class="brand">Written</span>
+  <span id="identity"></span>
+  <button id="download">
+    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
+    Download answers
+  </button>
+</header>
+<p id="warning" role="alert" hidden></p>
+<nav aria-label="Interview">
+  <button id="questions">Questions</button>
+  <button id="topics">Topics</button>
+  <button id="connections">Connections</button>
+</nav>
+<main>
+  <section id="questionsPanel">
+    <div id="card">
+      <div class="row">
+        <p class="tag" id="position"></p>
+        <p class="note" id="progressText"></p>
+      </div>
+      <progress id="progress" aria-label="Topics answered"></progress>
+      <article class="sheet">
+        <h1 id="subject" tabindex="-1" dir="auto"></h1>
+        <label id="prompt" for="explanation" dir="auto"></label>
+        <textarea id="explanation" rows="6" dir="auto" spellcheck="false" autocomplete="off" placeholder="Write or dictate in your own words"></textarea>
+        <p class="note">Write as much as you like, in any language. You can skip any question.</p>
+        <details id="dimensions">
+          <summary>Add details about this topic</summary>
+          <p class="note">Choose only the details that fit.</p>
+          <div id="fields" class="grid"></div>
+        </details>
+        <details id="issues">
+          <summary>What did Written miss or get wrong?</summary>
+          <p class="note">Choose any that apply or describe something different.</p>
+          <div id="errors"></div>
+          <label>Anything else?
+            <textarea id="other" rows="3" dir="auto" autocomplete="off" spellcheck="false"></textarea>
+          </label>
+        </details>
+        <details id="sources">
+          <summary id="sourceCount">See evidence</summary>
+          <div id="records"></div>
+        </details>
+      </article>
+      <div class="row" id="moves">
+        <button id="previous">Previous</button>
+        <button id="next" class="primary">Skip</button>
+      </div>
+      <button id="linkHere" class="flat">+ Connect this to another topic</button>
+    </div>
+    <article id="finish" class="sheet" hidden>
+      <h1 tabindex="-1" id="finishHeading">Your reflections</h1>
+      <p id="summary"></p>
+      <p class="note">You can revisit any topic, describe connections or download your answers now.</p>
+      <div class="row line">
+        <button id="returnTopics">Browse topics</button>
+        <button class="primary" id="finishDownload">Download answers</button>
+      </div>
+    </article>
+  </section>
+  <section id="topicsPanel" hidden>
+    <h1 tabindex="-1">Which topic would you like to revisit?</h1>
+    <p class="note">Open any topic to add more context. New ones join your questions.</p>
+    <div id="browseTools">
+      <input type="search" id="search" placeholder="Search all topics" aria-label="Search all topics" dir="auto" autocomplete="off">
+      <select id="filter" aria-label="Filter topics">
+        <option value="all">All topics</option><option value="queue">Questions</option>
+        <option value="pending">Unanswered questions</option><option value="answered">Answered topics</option>
+      </select>
+    </div>
+    <p id="resultsCount" class="note" role="status"></p>
+    <div id="results"></div>
+    <button class="flat" id="more">Show more</button>
+  </section>
+  <section id="connectionsPanel" hidden>
+    <h1 tabindex="-1">What ties these topics together?</h1>
+    <p class="note">Choose two or more topics. A link might feel meaningful, uncertain or off the mark. You decide.</p>
+    <div id="links"></div>
+    <button id="newLink" class="primary">+ Add a connection</button>
+  </section>
+</main>
+<footer>
+  <p id="saved" role="status"></p>
+  <p>This private interview works offline. Download your answers before closing the page.</p>
+</footer>
+<script type="application/json" id="packet">__INTERVIEW__</script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const packet = JSON.parse($('packet').textContent);
+const {participant_id, wave, run_id, packet_id} = packet;
+const topics = new Map(packet.topics.map(t => [t.id,t]));
+const key = 'written-interview-v2:' + JSON.stringify([participant_id, wave, run_id, packet_id]);
+const identity = {participant_id, wave, run_id, packet_id};
+const answers = new Map();
+const links = [];
+let queue = [...packet.queue], position = 0, panel = 'questions';
+let lastSaved = null, canSave = true, dirty = false, pageSize = 40;
+const waveTitle = {baseline:'First interview', month1:'One month', month3:'Three months'};
+$('identity').textContent = participant_id + ' · ' + (waveTitle[wave] || wave);
+const make = (tag,text,css = '') => {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  node.className = css;
+  return node;
+};
+function button(text, fn, css = '') {
+  const node = make('button',text,css);
+  node.onclick = fn;
+  return node;
+}
+function pick(list, value, name, options, onChange) {
+  const label = make('label',name);
+  const select = document.createElement('select');
+  for (const [id,caption] of [['','Leave blank'], ...options]) select.add(new Option(caption, id));
+  select.value = value ?? '';
+  select.onchange = () => onChange(select.value);
+  label.append(select);
+  list.append(label);
+  return select;
+}
+function warning(message) {
+  canSave = false;
+  $('saved').textContent = '';
+  $('warning').textContent = message + ' Download your answers before closing this tab.';
+  $('warning').hidden = false;
+}
+function unchanged() {
+  if (canSave && localStorage.getItem(key) !== lastSaved) {
+    warning('Another tab changed this interview. Saving is paused here.');
+  }
+  return canSave;
+}
+function save(changed = true) {
+  if (changed) dirty = true;
+  try {
+    if (!unchanged()) return;
+    const raw = JSON.stringify({identity, queue, position, panel, answers:[...answers.values()], links});
+    localStorage.setItem(key,raw);
+    lastSaved = raw;
+    $('saved').textContent = 'Progress saved in this browser.';
+  } catch { warning('This browser cannot save your progress.'); }
+}
+window.addEventListener('storage', e => {
+  if (e.key === key || e.key === null) {
+    try { unchanged(); } catch { warning('Local storage became unavailable.'); }
+  }
+});
+window.addEventListener('beforeunload', e => {
+  if (dirty && (!canSave || links.some(link => !valid(link)))) {
+    e.preventDefault();
+    e.returnValue = true;
+  }
+});
+try {
+  lastSaved = localStorage.getItem(key);
+  if (lastSaved !== null) {
+    const saved = JSON.parse(lastSaved);
+    if (JSON.stringify(identity) !== JSON.stringify(saved.identity) ||
+        !saved.queue.every(id => topics.has(id)) || !saved.answers.every(a => topics.has(a.id)) ||
+        !saved.links.every(link => link.topics.every(id => topics.has(id)))) throw Error();
+    queue = saved.queue;
+    position = saved.position;
+    panel = saved.panel;
+    saved.answers.forEach(a => answers.set(a.id,a));
+    links.push(...saved.links);
+    $('saved').textContent = 'Resumed your saved interview.';
+  }
+} catch { warning('This browser could not restore your progress.'); }
+
+const controls = {};
+const dimensions = {
+  accuracy:['How accurate was this?', [['true','True'],['partial','Partly true'],['false','False'],['unsure','Unsure']]],
+  relationship:['How does it fit?', [['interest','Interest'],['experience','Experience'],['both','Both']]],
+  importance:['How important is it to you?', [[1,'1 · Very little'],[2,'2 · A little'],[3,'3 · Somewhat'],[4,'4 · Very'],[5,'5 · Central to me']]],
+  time:['When does it fit?', [['current','Current'],['past','In the past'],['aspirational','Something I hope to do']]],
+  engagement:['How do you take part?', [['active','Actively'],['passive','As an observer'],['both','Both']]],
+  conversation:['How much would you enjoy talking about it?', [['low','A little'],['medium','Somewhat'],['high','A lot']]]
+};
+for (const [field, [name, choices]] of Object.entries(dimensions)) {
+  const control = pick($('fields'), '', name, choices, update);
+  control.id = field;
+  controls[field] = control;
+}
+const errors = {
+  false_positive:'Doesn’t apply to me', false_negative:'Missing from my profile',
+  overweighted:'Too much emphasis', underweighted:'Too little emphasis',
+  temporal:'Wrong time', relationship:'Interest or experience mixed up',
+  attribution:'Someone else’s activity', context:'Misread the situation', coverage:'Missing evidence',
+  connection:'Missed a connection', granularity:'Too broad or specific'
+};
+for (const [code, description] of Object.entries(errors)) {
+  const label = document.createElement('label');
+  const checkbox = document.createElement('input');
+  checkbox.type = 'checkbox';
+  checkbox.value = code;
+  checkbox.onchange = update;
+  label.append(checkbox, description);
+  $('errors').append(label);
+}
+const boxes = [...$('errors').querySelectorAll('input')];
+$('explanation').oninput = $('other').oninput = update;
+function update() {
+  const id = queue[position];
+  if (!topics.has(id)) return;
+  const answer = {
+    id, explanation:$('explanation').value, other:$('other').value,
+    errors:boxes.filter(b => b.checked).map(b => b.value)
+  };
+  for (const [field,control] of Object.entries(controls)) {
+    answer[field] = field === 'importance' ? Number(control.value) || null : control.value;
+  }
+  if (answer.explanation.trim() || answer.other.trim() || answer.errors.length ||
+      Object.keys(controls).some(field => answer[field])) answers.set(id,answer);
+  else answers.delete(id);
+  progress();
+  save();
+}
+function progress() {
+  $('progress').max = queue.length || 1;
+  $('progress').value = answers.size;
+  $('progressText').textContent = answers.size + ' answered';
+  $('next').textContent = answers.has(queue[position]) ?
+    (position === queue.length - 1 ? 'Finish' : 'Next') : 'Skip for now';
+}
+function showQuestion() {
+  const topic = topics.get(queue[position]);
+  $('card').hidden = !topic;
+  $('finish').hidden = !!topic;
+  if (!topic) {
+    $('summary').textContent = answers.size + ' of ' + queue.length + ' questions answered. ' +
+      links.length + (links.length === 1 ? ' connection.' : ' connections.');
+    return;
+  }
+  const a = answers.get(topic.id);
+  $('position').textContent = 'Question ' + (position + 1) + ' of ' + queue.length;
+  $('subject').textContent = topic.label;
+  $('prompt').textContent = topic.prompt || 'What would you like us to understand about this?';
+  $('explanation').value = a?.explanation ?? '';
+  $('other').value = a?.other ?? '';
+  for (const [field,control] of Object.entries(controls)) control.value = a?.[field] ?? '';
+  boxes.forEach(b => b.checked = a?.errors.includes(b.value) || false);
+  $('dimensions').open = !!a && Object.keys(controls).some(field => a[field]);
+  $('issues').open = !!(a?.other || a?.errors.length);
+  $('previous').disabled = position === 0;
+  $('linkHere').hidden = topics.size < 2;
+  $('sources').hidden = !topic.evidence?.length;
+  $('sources').open = false;
+  $('sourceCount').textContent = 'See evidence · ' + (topic.evidence?.length || 0);
+  $('records').replaceChildren();
+  for (const item of topic.evidence || []) {
+    const row = make('div','','line');
+    row.append(make('strong',item.source + ' · ' + item.action), make('p',item.context,'verbatim'),
+      make('p',(item.date || 'Date unknown') + ' · ' + item.id,'note'));
+    $('records').append(row);
+  }
+  progress();
+}
+
+const normalize = text => text.normalize('NFKC').toLowerCase().trim();
+function browse() {
+  const filter = $('filter').value;
+  const query = normalize($('search').value);
+  const order = new Set(queue);
+  if (filter === 'all') for (const id of topics.keys()) order.add(id);
+  const ids = [...order].filter(id =>
+    (filter !== 'pending' || !answers.has(id)) && (filter !== 'answered' || answers.has(id)) &&
+    normalize(topics.get(id).label).includes(query));
+  $('resultsCount').textContent = ids.length + (ids.length === 1 ? ' topic' : ' topics');
+  $('results').replaceChildren();
+  $('more').hidden = ids.length <= pageSize;
+  for (const id of ids.slice(0,pageSize)) {
+    const entry = button('', () => {
+      if (!queue.includes(id)) queue.push(id);
+      position = queue.indexOf(id);
+      show('questions');
+    }, 'result');
+    const label = make('bdi',topics.get(id).label);
+    entry.append(label,make('span',answers.has(id) ? 'Answered' : queue.includes(id) ? 'Unanswered' : 'Add topic'));
+    $('results').append(entry);
+  }
+}
+$('search').oninput = $('filter').onchange = () => { pageSize = 40; browse(); };
+$('more').onclick = () => { pageSize += 40; browse(); };
+
+function valid(link) {
+  return new Set(link.topics).size >= 2 && link.explanation.trim() && link.origin && link.verdict;
+}
+function drawLinks() {
+  $('links').replaceChildren();
+  $('newLink').disabled = topics.size < 2;
+  if (topics.size < 2) {
+    $('links').append(make('p','This interview needs at least two topics to connect.','box'));
+  }
+  links.forEach((link,index) => {
+    const box = make('article','','box');
+    const head = make('div','','row');
+    const error = make('p','Before downloading, choose at least two topics, describe the connection and answer both questions below.','alert');
+    error.hidden = true;
+    error.setAttribute('role','alert');
+    const status = make('small','');
+    const remove = button('Remove', () => {
+      if (confirm('Remove this connection and its text?')) {
+        links.splice(index,1);
+        save();
+        drawLinks();
+      }
+    },'flat remove');
+    head.append(make('h2','Connection ' + (index + 1)),status,remove);
+    const selection = make('div','','chosen');
+    const results = make('div','','line');
+    const search = document.createElement('input');
+    search.type = 'search';
+    search.dir = 'auto';
+    search.placeholder = 'Search topics';
+    search.autocomplete = 'off';
+    search.setAttribute('aria-label','Find topics for connection ' + (index + 1));
+    function refresh() {
+      status.textContent = valid(link) ? 'Ready' : 'Draft';
+      if (valid(link)) error.hidden = true;
+    }
+    function change() {
+      refresh();
+      save();
+    }
+    function toggle(id) {
+      if (link.topics.includes(id)) link.topics = link.topics.filter(t => t !== id);
+      else link.topics.push(id);
+      search.value = '';
+      change();
+      choose();
+      if (link.topics.length < 2) search.focus({preventScroll:true});
+      else {
+        search.blur();
+        results.replaceChildren();
+      }
+    }
+    let limit = 16;
+    function choose() {
+      selection.replaceChildren();
+      results.replaceChildren();
+      for (const id of link.topics) {
+        const chip = button(topics.get(id).label + ' ×', () => toggle(id));
+        chip.setAttribute('aria-label','Remove topic ' + topics.get(id).label);
+        selection.append(chip);
+      }
+      const query = normalize(search.value);
+      if (link.topics.length >= 2 && !query && document.activeElement !== search) return;
+      const available = [...new Set([...queue,...topics.keys()])].filter(id =>
+        !link.topics.includes(id) && normalize(topics.get(id).label).includes(query));
+      for (const id of available.slice(0,limit)) {
+        const btn = button('',() => toggle(id),'result');
+        btn.append(make('bdi',topics.get(id).label),make('span','+ Add'));
+        results.append(btn);
+      }
+      if (available.length > limit) {
+        results.append(button('Show more',() => { limit += 16; choose(); },'flat'));
+      } else if (!available.length) {
+        results.append(make('p','No more matching topics.','note'));
+      }
+    }
+    search.oninput = () => { limit = 16; choose(); results.scrollTop = 0; };
+    search.onfocus = choose;
+    const explanation = document.createElement('textarea');
+    explanation.dir = 'auto';
+    explanation.rows = 4;
+    explanation.spellcheck = false;
+    explanation.autocomplete = 'off';
+    explanation.value = link.explanation;
+    explanation.oninput = () => { link.explanation = explanation.value; change(); };
+    const caption = make('label','How do these topics fit together for you, if at all?');
+    caption.append(explanation);
+    const choices = make('div','','grid');
+    pick(choices, link.origin, 'Who first suggested this link?',
+      [['participant','I did'],['interviewer','The interviewer'],['model','Written']],
+      value => { link.origin = value; change(); });
+    pick(choices, link.verdict, 'Does this link ring true?',
+      [['confirmed','Yes'],['rejected','No'],['uncertain','I’m not sure']],
+      value => { link.verdict = value; change(); });
+    box.append(head,error,selection,search,results,caption,choices);
+    $('links').append(box);
+    choose();
+    refresh();
+  });
+}
+function addLink(id) {
+  links.push({topics:id === undefined ? [] : [id],explanation:'',origin:'',verdict:''});
+  show('connections');
+  save();
+  const last = $('links').lastElementChild;
+  last.scrollIntoView({block:'start'});
+  last.querySelector('input').focus({preventScroll:true});
+}
+$('newLink').onclick = () => addLink();
+$('linkHere').onclick = () => addLink(queue[position]);
+
+function show(target,initial = false) {
+  panel = target;
+  for (const id of ['questions','topics','connections']) {
+    $(id).setAttribute('aria-pressed', id === panel);
+    $(id + 'Panel').hidden = id !== panel;
+  }
+  if (panel === 'questions') showQuestion();
+  if (panel === 'topics') browse();
+  if (panel === 'connections') drawLinks();
+  if (!initial) {
+    save(false);
+    const title = panel === 'questions' ?
+      ($('card').hidden ? $('finishHeading') : $('subject')) : $(panel + 'Panel').querySelector('h1');
+    title.focus({preventScroll:true});
+    window.scrollTo(0,0);
+  }
+}
+$('questions').onclick = () => show('questions');
+$('topics').onclick = $('returnTopics').onclick = () => show('topics');
+$('connections').onclick = () => show('connections');
+$('previous').onclick = () => { position = Math.max(position - 1,0); show('questions'); };
+$('next').onclick = () => { position = Math.min(position + 1,queue.length); show('questions'); };
+
+function download() {
+  const draft = links.findIndex(link => !valid(link));
+  if (draft >= 0) {
+    show('connections');
+    const error = $('links').children[draft].querySelector('.alert');
+    error.hidden = false;
+    error.scrollIntoView({block:'center'});
+    return;
+  }
+  const response = {schema:'written-interview-answers-v2',...identity,at:new Date().toISOString(),
+    answers:[...answers.values()],connections:links};
+  const file = new Blob(['\uFEFF',JSON.stringify(response,null,2)], {type:'application/json;charset=utf-8'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(file);
+  a.download = 'written-interview-' + participant_id + '-' + wave + '-' + packet_id.slice(0,8) + '.json';
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href),60000);
+  dirty = false;
+  $('saved').textContent = 'Check your downloads for ' + a.download;
+}
+$('download').onclick = $('finishDownload').onclick = download;
+show(panel,true);
+</script>
+</body>
+</html>

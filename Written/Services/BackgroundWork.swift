@@ -209,17 +209,57 @@ final class BackgroundUploads: NSObject, URLSessionDataDelegate {
         }
     }
 
+    /// Take unsent files out of the queue and let transfers already sending settle.
+    func stopUploads(withPrefixes prefixes: [String]) async -> Bool {
+        let deadline = ContinuousClock.now + .seconds(20)
+        while true {
+            let pending = await session.allTasks.filter { task in
+                guard task.state != .completed, let description = task.taskDescription else { return false }
+                return prefixes.contains(where: description.hasPrefix)
+            }
+            guard !pending.isEmpty else { return true }
+            for task in pending where task.countOfBytesSent == 0 || task.state == .suspended { task.cancel() }
+            guard ContinuousClock.now < deadline, !Task.isCancelled else { return false }
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+    }
+
     /// Queue `file` for upload. `description` identifies it to listeners.
     func enqueue(_ request: URLRequest, file: URL, description: String) {
         let task = session.uploadTask(with: request, fromFile: file)
         task.taskDescription = description
+        #if DEBUG && WRITTEN_PHOTO_TIMING
+        if Self.isPhotoUpload(description) {
+            PhotoTiming.mark("bg.enqueue", -task.taskIdentifier, description.hasPrefix("library-manifest|") ? 1 : 0)
+        }
+        #endif
         task.resume()
     }
+
+    #if DEBUG && WRITTEN_PHOTO_TIMING
+    private static func isPhotoUpload(_ description: String) -> Bool {
+        description.hasPrefix("library-photos|") || description.hasPrefix("library-manifest|")
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
+        guard let description = task.taskDescription, Self.isPhotoUpload(description) else { return }
+        PhotoTiming.metrics(metrics, id: -task.taskIdentifier, prefix: "bg")
+    }
+    #endif
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         let status = (task.response as? HTTPURLResponse)?.statusCode ?? 0
         let ok = error == nil && (200..<300).contains(status)
         guard let description = task.taskDescription else { return }
+        #if DEBUG && WRITTEN_PHOTO_TIMING
+        if Self.isPhotoUpload(description) {
+            let result = error.map { error in
+                let code = (error as NSError).code
+                return code < 0 ? code : -max(1, code)
+            } ?? status
+            PhotoTiming.mark("bg.complete", -task.taskIdentifier, result)
+        }
+        #endif
         lock.lock(); let current = listeners; lock.unlock()
         for listener in current { listener(description, ok) }
     }

@@ -281,8 +281,10 @@ class IOSEnvelopeContractTests(unittest.TestCase):
         it is classified**, which is the whole mechanism.
         """
         classified = {
+            "AppleMusicImport": {
+                "measured": "Subscription metadata on a derived account row.",
+            },
             "AppleMusicDistiller": {
-                "measured": "a marker on a derived row, not a fact about a song",
                 "subject": "the legacy `Ontology` field; the vault derives its "
                            "own concepts server-side",
                 "track": "undecided — a track number, and `MusicPayload` has no "

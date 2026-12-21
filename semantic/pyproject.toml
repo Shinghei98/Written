@@ -11,6 +11,7 @@ requires-python = ">=3.11"
 dependencies = []
 
 [project.optional-dependencies]
+owner-images = ["Pillow>=11"]
 postgres = ["psycopg[binary]>=3.1,<4"]
 semantic = ["sentence-transformers>=3,<6"]
 # `openpyxl` reads `ontology/terms.xlsx` in `tools/compile_semantic_contract.py`.
@@ -38,6 +39,10 @@ package-dir = {"" = "src"}
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"written_ontology.model_v0" = ["*.html", "weights-v0.1.json"]
+"written_ontology.research_v02" = ["*.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

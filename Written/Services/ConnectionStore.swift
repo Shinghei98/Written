@@ -43,18 +43,15 @@ enum ConnectionStore {
         return sources
     }
 
-    /// Fire-and-forget, off the main actor — the branch should grow as the
-    /// distillation lands, not after a file is written.
-    ///
     /// **An empty set is a delete rather than a write**, matching
     /// `LifestyleStore`: caching "this account has connected nothing" would turn
     /// a momentary state into a fact the next launch trusts over the server.
     static func save(_ sources: Set<String>) {
         guard !sources.isEmpty else { return clear() }
-        Task.detached(priority: .utility) {
-            guard let fileURL, let data = try? JSONEncoder().encode(sources) else { return }
-            try? data.write(to: fileURL, options: .atomic)
-        }
+        // A few source names. Keep the early and final writes ordered and
+        // resolve the account's path in the same session as the read.
+        guard let fileURL, let data = try? JSONEncoder().encode(sources) else { return }
+        try? data.write(to: fileURL, options: .atomic)
     }
 
     static func clear() {

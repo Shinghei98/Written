@@ -1,0 +1,206 @@
+"""Offline automatic pilot routing. All accounts, storage and query results are synthetic."""
+import json
+from pathlib import Path
+import plistlib
+import tempfile
+from unittest import TestCase
+from unittest.mock import MagicMock, patch
+from uuid import UUID, uuid4
+
+import internal_testers as fleet
+import personality_worker as worker
+
+
+class Pilot(TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        root = Path(scratch.name)
+        self.a, self.b = uuid4(), uuid4()
+        worker.ex._save(root/"scope.json", dict(owner_id=str(self.a), project="x"*20))
+        worker.ex._save(root/"owner.key", b"t"*32)
+        self.base = worker.Project(root)
+        self.db = MagicMock()
+        self.enterContext(patch.object(worker, "log"))
+
+    def test_fleet_preflight_blocks_old_selection_before_enumerating_testers(self):
+        with patch.object(self.base, "connection") as conn, patch.object(fleet,"discover") as discover:
+            conn.return_value.__enter__.return_value.execute.return_value.fetchone.return_value = ("legacy",)
+            with self.assertRaises(worker.NotReady):
+                fleet.verify(self.base)
+            discover.assert_not_called()
+
+    def test_public_names_are_shared_but_response_caches_are_owner_scoped(self):
+        tester = fleet.Tester(self.base, self.b, "v1")
+        first, second = self.base.session(), tester.session()
+        with patch.object(worker, "published_names") as directory:
+            self.assertIs(self.base.name_directory, tester.name_directory)
+            self.assertEqual([call.args for call in directory.call_args_list], [(self.base.project,)] * 2)
+        self.assertNotEqual(first.root, second.root)
+        self.assertNotEqual(first.key, second.key)
+
+    def discover(self, *rows):
+        self.db.execute.return_value.fetchall.return_value = rows
+        return fleet.discover(self.db)
+
+    def participant(self, owner, version="marker-v1"):
+        return fleet.Tester(self.base, owner, version)
+
+    def test_only_an_explicit_current_pending_job_can_start_a_watcher(self):
+        team = fleet.Fleet(self.base)
+        with patch.object(fleet.threading, "Thread") as thread:
+            team.reconcile(self.discover())
+            thread.assert_not_called()
+        query = "".join(self.db.execute.call_args.args[0].lower().split())
+        for clause in ("fromprivate.personality_jobsj", "o.owner_id=j.user_id::text",
+                       "o.name=j.user_id::text||'/internal-import.json'",
+                       "o.bucket_id='library-photos'", "j.completed_atisnull", "j.ready_at<=now()",
+                       "j.revision=(selects.input_revisionfromprivate.active_personality_input(j.user_id,j.import_id)s)"):
+            self.assertIn(clause, query)
+        self.assertNotIn("connected_at", query)
+        self.assertFalse(list(self.base.root.glob("automatic-pilot-*.json")))
+
+    def test_discovery_rejects_unbound_or_ambiguous_markers(self):
+        for rows in ([(UUID(int=0), "v1")], [(self.a, None)],
+                     [(self.a, "v1"), (self.a, "v2")]):
+            with self.subTest(rows=rows), self.assertRaises(worker.NotReady):
+                self.discover(*rows)
+
+    def test_distinct_requested_jobs_use_one_watcher_each(self):
+        team = fleet.Fleet(self.base)
+        with patch.object(fleet.threading, "Thread") as thread:
+            team.reconcile(self.discover((self.b, "v2")))
+            self.assertEqual(set(team.running), {self.b})
+            current = self.discover((self.b, "v2"), (self.a, "v1"))
+            team.reconcile(current)
+            team.reconcile(current)
+            self.assertEqual(set(team.running), {self.a, self.b})
+            self.assertEqual(thread.return_value.start.call_count, 2)
+            tester, _ = team.running[self.a]
+            self.assertEqual((tester.owner, tester.version), (self.a, "v1"))
+            self.assertIs(thread.call_args.kwargs["target"], fleet.run_one)
+            self.assertEqual(thread.call_args.kwargs["args"], (tester,))
+
+    def test_preserves_primary_and_separates_two_concurrent_testers(self):
+        a,b = self.participant(self.a), self.participant(self.b)
+        self.assertEqual(a.root, self.base.root)
+        self.assertEqual(a.cache_secret, self.base.cache_secret)
+        self.assertNotEqual(a.cache_secret, b.cache_secret)
+        self.assertNotEqual(a.key.read_bytes(), b.key.read_bytes())
+        self.assertNotEqual(a.storage.prefix, b.storage.prefix)
+        self.assertNotEqual(a.cache_root, b.cache_root)
+        original_key = b.key.read_bytes()
+        again = self.participant(self.b, "marker-v2")
+        self.assertEqual(again.key.read_bytes(), original_key)
+        self.assertEqual(again.cache_secret, b.cache_secret)
+        self.assertEqual(again.cache_root, b.cache_root)
+        self.assertEqual(b.key.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(b.root.stat().st_mode & 0o777, 0o700)
+        self.assertNotEqual(worker.job_folder(a.root, dict(import_id=str(self.a),revision="f"*64)),
+                            worker.job_folder(b.root, dict(import_id=str(self.a),revision="f"*64)))
+
+    def test_rejects_participant_folder_bound_to_another_project_or_account(self):
+        scope = self.participant(self.b).root/"scope.json"
+        for owner, project in ((self.b, "y"*20), (self.a, self.base.project)):
+            with self.subTest(owner=owner, project=project):
+                scope.write_text(json.dumps(dict(owner_id=str(owner), project=project)))
+                with self.assertRaises(worker.NotReady):
+                    self.participant(self.b)
+
+    def test_start_once_and_stop_on_marker_change_or_job_completion(self):
+        team = fleet.Fleet(self.base)
+        active = {self.b: "v1"}
+        with patch.object(fleet.threading, "Thread") as thread:
+            team.reconcile(active)
+            team.reconcile(active)
+            thread.return_value.start.assert_called_once()
+            project = team.running[self.b][0]
+            self.assertFalse(project.stop.is_set())
+            team.reconcile({self.b: "v2"})
+            self.assertTrue(project.stop.is_set())
+            thread.return_value.start.assert_called_once()
+            with self.assertRaises(worker.NotReady):
+                project.check_membership()
+            thread.return_value.is_alive.return_value = False
+            team.reconcile({self.b: "v2"})
+            replacement, _ = team.running[self.b]
+            self.assertEqual(replacement.version, "v2")
+            self.assertFalse(replacement.stop.is_set())
+            team.reconcile({})
+            self.assertTrue(replacement.stop.is_set())
+            self.assertEqual(team.running, {})
+
+    def test_removed_tester_stops_even_inside_dispatch_lease(self):
+        team = fleet.Fleet(self.base)
+        with patch.object(fleet.threading, "Thread"):
+            team.reconcile({self.a: "a", self.b: "b"})
+        a, _ = team.running[self.a]
+        b, _ = team.running[self.b]
+        job = {"ready": 1}
+        with patch.object(b, "connection"), patch.object(b, "pending", return_value=job) as pending, \
+                patch.object(worker.time, "monotonic", return_value=10):
+            guard = worker.send_guard(b, job)
+            guard()
+            team.reconcile({self.a: "a"})
+            with self.assertRaises(worker.NotReady):
+                guard()
+            pending.assert_called_once()
+            a.check_membership()
+
+    def test_only_current_internal_private_evaluation_markers_pass(self):
+        b = self.participant(self.b)
+        marker = dict(owner_id=str(self.b), schema="written-internal-import-v1", build="76",
+                      purpose="private_profile_evaluation")
+        with patch.object(b.storage, "read") as read:
+            for build in ("76", "81"):
+                read.return_value = json.dumps(dict(marker, build=build)).encode()
+                b.validate_marker()
+                read.assert_called_with("internal-import.json")
+            for invalid in (None, [], {}, dict(marker, owner_id=str(self.a)),
+                            dict(marker, schema="other"), dict(marker, purpose="training"),
+                            dict(marker, build="75"), dict(marker, build=76),
+                            dict(marker, build="76beta"), dict(marker, active=False)):
+                with self.subTest(invalid=invalid), self.assertRaises((ValueError, worker.NotReady)):
+                    read.return_value = json.dumps(invalid).encode()
+                    b.validate_marker()
+
+    def test_only_a_valid_marker_can_start_the_worker(self):
+        b = self.participant(self.b)
+        with patch.object(b.storage, "read", return_value=b"{") as read, patch.object(worker, "watch") as watch:
+            fleet.run_one(b)
+            watch.assert_not_called()
+            read.return_value = json.dumps(dict(owner_id=str(self.b), schema=fleet.IMPORT_SCHEMA,
+                                                build="76", purpose="private_profile_evaluation")).encode()
+            fleet.run_one(b)
+            watch.assert_called_once_with(b, stop=b.stop)
+
+    def test_withdrawn_or_replaced_marker_blocks_job_lookup(self):
+        b = self.participant(self.b)
+        for row in (None, ("marker-v2",)):
+            with self.subTest(row=row):
+                self.db.reset_mock()
+                self.db.execute.return_value.fetchone.return_value = row
+                with self.assertRaises(worker.NotReady):
+                    b.pending(self.db)
+                self.db.execute.assert_called_once()
+
+    def test_withdrawal_during_write_aborts_before_commit(self):
+        b = self.participant(self.b)
+        self.db.execute.return_value.fetchone.side_effect = [(b.version,), None]
+        with patch.object(worker.Project, "connection") as connection:
+            transaction = connection.return_value
+            transaction.__enter__.return_value = self.db
+            with self.assertRaises(worker.NotReady):
+                with b.connection(write=True) as db:
+                    self.assertIs(db, self.db)
+                    self.assertEqual(db.execute.call_count, 1)
+            self.assertEqual(self.db.execute.call_count, 2)
+            self.assertIs(transaction.__exit__.call_args.args[0], worker.NotReady)
+
+    def test_login_has_no_account_list_or_secrets(self):
+        with patch.object(worker.shutil,"which",return_value="/usr/bin/tool"):
+            plist = worker.launch_agent(self.base, script_path=fleet.__file__)
+        self.assertTrue(plistlib.loads(plist)["ProgramArguments"][2].endswith("internal_testers.py"))
+        self.assertNotIn(str(self.a).encode(),plist)
+        self.assertNotIn(str(self.b).encode(),plist)
+        self.assertNotIn(b"WRITTEN_DATABASE_URL",plist)

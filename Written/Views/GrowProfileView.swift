@@ -14,18 +14,62 @@ struct GrowProfileView: View {
         viewModel: DistillViewModel,
         isOnboarding: Bool = false,
         isVisible: Bool = true,
+        onReviewFinished: @escaping () -> Void = {},
+        onBloom: @escaping (String, UUID) -> Void = { _, _ in },
         onRevealDrag: @escaping (CGFloat) -> Void = { _ in },
         onRevealEnd: @escaping (Bool) -> Void = { _ in }
     ) {
         self.viewModel = viewModel
         self.isOnboarding = isOnboarding
         self.isVisible = isVisible
+        self.onReviewFinished = onReviewFinished
+        self.onBloom = onBloom
         self.onRevealDrag = onRevealDrag
         self.onRevealEnd = onRevealEnd
         _displayedSkeleton = State(initialValue: viewModel.skeleton)
+        #if WRITTEN_INTERNAL_RECALL
+        let owner = AccountScope.current
+        let session = PersonalityReviewSession(owner: owner, previousBloom: PersonalityAnalysis.bloomedImportID,
+                                               previousOpening: PersonalityAnalysis.openedImportID)
+        _reviewSession = State(initialValue: session)
+        #endif
+        if viewModel.treeState.canOpen(.personality), let saved = viewModel.personality {
+            var opened = saved.completed
+            #if WRITTEN_INTERNAL_RECALL
+            if saved.canReview(owner: owner, tree: viewModel.treeState) {
+                opened = session.hasBloomed(owner: owner, importID: saved.importID)
+            }
+            #endif
+            _rose = State(initialValue: opened ? .bloom : .bud)
+        }
     }
 
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var rose: RoseGarden.Stage = .sapling
+    @State private var personalitySheetOwner: String?
+    @State private var justImported: UUID?
+    #if WRITTEN_INTERNAL_RECALL
+    @State private var reviewSession: PersonalityReviewSession
+    @State private var nextReview: ReviewDestination?
+
+    private struct ReviewDestination: Equatable {
+        let owner: String
+        let importID: UUID
+        let firstBloom: Bool
+    }
+
+    private var reviewDestination: ReviewDestination? {
+        guard let nextReview, rose == .bloom, rosePresentation.active,
+              nextReview.owner == AccountScope.current,
+              nextReview.importID == viewModel.personality?.importID,
+              reviewSession.isClosed(owner: nextReview.owner, importID: nextReview.importID)
+        else { return nil }
+        return nextReview
+    }
+    #endif
+    private var onReviewFinished: () -> Void
+    private var onBloom: (String, UUID) -> Void
 
     /// Whether this is the first time through, before "Explore" has been
     /// tapped. The arrow and the pull-up exist only here: during onboarding
@@ -364,7 +408,7 @@ struct GrowProfileView: View {
     ///
     /// `TimelineView(.animation(paused:))` is already the mechanism: the same
     /// switch that stops the clock when the garden is not the visible tab.
-    private var isBadgeFloating: Bool { isVisible && tutorialStep == nil }
+    private var isBadgeFloating: Bool { isVisible && tutorialStep == nil && rose == .sapling }
 
     /// Names this badge as the one step two lights, if it is the branch already
     /// connected. Every other badge stays anonymous, so the dim keeps them.
@@ -584,9 +628,12 @@ struct GrowProfileView: View {
                 .simultaneousGesture(revealDrag)
             }
         .overlay(alignment: .top) {
-            orderImportCard
-                .padding(.horizontal, 24)
-                .padding(.top, Self.headerBudget + 8)
+            // Amazon imports silently, including when a queued upload finishes.
+            if let source = viewModel.activeOrderSource, source.includesPetProfiles {
+                petOrderImportCard(for: source)
+                    .padding(.horizontal, 24)
+                    .padding(.top, Self.headerBudget + 8)
+            }
         }
         // **The coach marks, over everything this page draws.** Hosted here
         // rather than inside `prompts` so the dim covers the plant and the
@@ -607,7 +654,7 @@ struct GrowProfileView: View {
         // The second and third cards are summoned by what the person did, not
         // by a timer: a card that says "tap the icon to update your connection"
         // before there is an icon is pointing at nothing.
-        .onChange(of: viewModel.treeState.connectedModalities.count) { count in
+        .onChange(of: viewModel.treeState.plant.connectedModalities.count) { count in
             tutorialSawModalityConnected(count: count)
             offerTutorialAfterConnecting(count: count)
         }
@@ -616,14 +663,45 @@ struct GrowProfileView: View {
         // The status is read synchronously while building the card and nothing
         // publishes a change, so without this the warning outlives the problem.
         .onChange(of: scenePhase) { phase in
+            #if WRITTEN_INTERNAL_RECALL
+            if phase == .background { reviewSession.endPresentation() }
+            #endif
             guard phase == .active else { return }
             permissionTick += 1
         }
         // Fires once on appear, then again whenever a distillation changes the
         // shape of the tree.
-        .task(id: viewModel.treeState) {
+        .task(id: viewModel.treeState.plant) {
             await growTree()
         }
+        .task(id: rosePresentation) {
+            await updateRose(rosePresentation)
+        }
+        #if WRITTEN_INTERNAL_RECALL
+        .onChange(of: viewModel.questionRevision) { _ in
+            // A new source can supersede a deck under the same report ID.
+            reviewSession.endPresentation()
+            nextReview = nil
+        }
+        .task(id: reviewDestination) {
+            guard let destination = reviewDestination else { return }
+            // Only the first deck has a bloom. A later round can go directly
+            // to the same review once the last card has left the screen.
+            if destination.firstBloom && !reduceMotion {
+                do { try await Task.sleep(for: .seconds(RoseGarden.opening)) } catch { return }
+            }
+            guard !Task.isCancelled, reviewDestination == destination else { return }
+            nextReview = nil
+            if destination.firstBloom {
+                onBloom(destination.owner, destination.importID)
+            } else {
+                onReviewFinished()
+            }
+        }
+        .onChange(of: isVisible) { visible in
+            if !visible { nextReview = nil }
+        }
+        #endif
 #if DEBUG
         // `-distill 1` / `-connect <source>` on the launch line; see `DebugLaunch`.
         .onAppear {
@@ -668,6 +746,13 @@ struct GrowProfileView: View {
                     // So `-connect` exercises the same attribution a tap does,
                     // rather than falling back to `nextModality` and testing a
                     // path no user takes.
+                    #if targetEnvironment(simulator)
+                    if let provider = PersonalityProvider(rawValue: source), DebugLaunch.personalityFixture != nil {
+                        let sample = #"["e01","s01",null,null,"said","I enjoy building paper models."]"#
+                        try? await savePersonality(ChatGPTImport.parse(sample), provider: provider, owner: AccountScope.current)
+                        return
+                    }
+                    #endif
                     requestedModality = Modality.owning(source: source)
                     viewModel.distill(source: source)
                 }
@@ -678,8 +763,7 @@ struct GrowProfileView: View {
             if let modality = DebugLaunch.pickTarget, DebugLaunch.firesOnce("pick") {
                 Task {
                     try? await Task.sleep(nanoseconds: delay)
-                    requestedModality = modality
-                    pickedModality = modality
+                    connect(modality)
                 }
             }
         }
@@ -798,18 +882,25 @@ struct GrowProfileView: View {
             )
         }
         .sheet(item: $pickedModality, onDismiss: startChosenSource) { modality in
-            // Built once so the detent and the content agree on how many rows
-            // there are — asking the sheet for 280pt regardless left a
-            // single-app modality in a half-empty card.
-            let sheet = SourcePickerSheet(
-                modality: modality,
-                viewModel: viewModel,
-                onChoose: { source in
-                    chosenSource = source
-                    pickedModality = nil
+            if modality == .personality {
+                PersonalityPickerSheet(viewModel: viewModel) { provider, reply in
+                    guard let owner = personalitySheetOwner else { throw ChatGPTDistiller.Failure.accountChanged }
+                    try await savePersonality(reply, provider: provider, owner: owner)
                 }
-            )
-            sheet.presentationDetents([.height(sheet.detentHeight)])
+            } else {
+                // Built once so the detent and the content agree on how many rows
+                // there are — asking the sheet for 280pt regardless left a
+                // single-app modality in a half-empty card.
+                let sheet = SourcePickerSheet(
+                    modality: modality,
+                    viewModel: viewModel,
+                    onChoose: { source in
+                        chosenSource = source
+                        pickedModality = nil
+                    }
+                )
+                sheet.presentationDetents([.height(sheet.detentHeight)])
+            }
         }
     }
 
@@ -829,21 +920,13 @@ struct GrowProfileView: View {
             }
         }
         .animation(.easeInOut(duration: 0.35), value: isCovering)
-        .overlay(alignment: .topTrailing) {
-            // Out with the title: the banner is centred across the full width
-            // and would otherwise read through them.
-            headerButtons
-                .opacity(isCovering ? 0 : 1)
-                .allowsHitTesting(!isCovering)
-                .animation(.easeInOut(duration: 0.35), value: isCovering)
-        }
         .padding(.horizontal, 24)
         .padding(.top, 8)
     }
 
     @ViewBuilder
-    private var orderImportCard: some View {
-        if let source = viewModel.activeOrderSource, let progress = viewModel.orderImportProgress {
+    private func petOrderImportCard(for source: OrderHistorySource) -> some View {
+        if let progress = viewModel.orderImportProgress {
             VStack(alignment: .leading, spacing: 6) {
                 switch progress.phase {
                 case .reading:
@@ -864,7 +947,8 @@ struct GrowProfileView: View {
                 }
             }
             .modifier(OrderImportCardStyle())
-        } else if let source = visibleOrderReceiptSource, let archive = viewModel.orderArchives[source] {
+        } else if let archive = viewModel.currentOrderArchive,
+                  !dismissedOrderArchives.contains(archive.manifest) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     if archive.saved {
@@ -885,6 +969,14 @@ struct GrowProfileView: View {
                 }
                 orderImportCount(source, count: archive.count, petCount: archive.petCount ?? 0)
                     .font(.subheadline)
+                if let count = archive.portraitCount, count > 0 {
+                    Text(archive.saved ? "\(count) saved pet portraits" : "\(count) pet portraits queued")
+                        .font(.footnote)
+                }
+                if let failures = archive.portraitFailures, failures > 0 {
+                    Text("Written couldn’t download \(failures) pet portraits.")
+                        .font(.footnote)
+                }
                 if archive.coverage == .visibleRange {
                     Text("\(source.name) only showed orders from the current range.")
                         .font(.footnote)
@@ -897,14 +989,6 @@ struct GrowProfileView: View {
                 }
             }
             .modifier(OrderImportCardStyle())
-        }
-    }
-
-    private var visibleOrderReceiptSource: OrderHistorySource? {
-        let sources = [viewModel.activeOrderSource].compactMap { $0 } + OrderHistorySource.allCases
-        return sources.first { source in
-            guard let archive = viewModel.orderArchives[source] else { return false }
-            return !dismissedOrderArchives.contains(archive.manifest)
         }
     }
 
@@ -943,7 +1027,7 @@ struct GrowProfileView: View {
 
     private var titleBlock: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Grow your profile")
+            Text(rose == .bud ? "Your flowerbud" : rose == .bloom ? "In bloom" : "Grow your profile")
                 .font(BrandFont.title(46))
                 .foregroundStyle(GardenPalette.ink)
                 .lineSpacing(-2)
@@ -974,17 +1058,45 @@ struct GrowProfileView: View {
                 // and a header that overflows its budget, and a heading a
                 // little small is a far better outcome than one that clips.
                 .minimumScaleFactor(0.35)
-                // Room for the buttons sitting over the top-right corner.
-                .padding(.trailing, 96)
+                // Give the flowerbud title room to stay on one line when it fits.
+                .padding(.trailing, rose == .bud ? 0 : 96)
 
-            // Held to a narrower column than the headline so it breaks after
-            // "into", the way the template does.
-            Text("Every connection nourishes it into something unique about you")
-                .font(.system(size: 16))
-                .foregroundStyle(GardenPalette.muted)
-                .lineSpacing(3)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: 268, alignment: .leading)
+            Group {
+                if rose == .bud {
+                    FlowerbudMessage(animate: rosePresentation.active && !reduceMotion &&
+                                     !isCovering && tutorialStep == nil && pickedModality == nil)
+                } else if rose == .bloom {
+                    if viewModel.personality?.completed == true {
+                        Text("Your profile analysis is complete.")
+                    } else {
+                        #if WRITTEN_INTERNAL_RECALL
+                        Text("You’re caught up for now. We’ll save any new questions for your next visit.")
+                        #endif
+                    }
+                } else {
+                    Text("Every connection nourishes it into something unique about you")
+                }
+            }
+            .font(.system(size: 16))
+            .foregroundStyle(GardenPalette.muted)
+            .lineSpacing(3)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: rose == .bud ? 328 : 268, alignment: .leading)
+            #if WRITTEN_INTERNAL_RECALL
+            // A previously opened rose can be revisited after a correction.
+            if rose == .bloom, nextReview == nil, let analysis = viewModel.personality,
+               analysis.canReview(owner: AccountScope.current, tree: viewModel.treeState) {
+                Button {
+                    onBloom(AccountScope.current, analysis.importID)
+                } label: {
+                    Label("Reveal your card", systemImage: "sparkles")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(GardenPalette.ink)
+                        .frame(minHeight: 44)
+                }
+                .buttonStyle(.plain)
+            }
+            #endif
         }
         // **A fixed budget, and this is what makes the plant deterministic.**
         //
@@ -1018,36 +1130,120 @@ struct GrowProfileView: View {
     /// a little slack and no more — slack here is room the plant does not get.
     private static let headerBudget: CGFloat = 180
 
-    private var headerButtons: some View {
-        // Two rows, not one: a third control in the top row runs into "Grow
-        // your", and widening the headline's trailing inset to clear it breaks
-        // the title onto three lines. The second row sits beside "profile",
-        // which is short.
-        // The debug "Sign in" button that used to sit here is gone: sign-out is
-        // a real feature now, on the dashboard. Two exits clearing different
-        // amounts of state is how they drift, and this one cleared only the
-        // session — leaving the previous account's OAuth connections behind.
-        VStack(alignment: .trailing, spacing: 8) {
-            topButtons
+    /// Keep all three dots in the line so the words never move as the dots light up.
+    private struct FlowerbudMessage: View {
+        let animate: Bool
+        #if WRITTEN_INTERNAL_RECALL
+        private static let message = "Your flower will open after your first round of questions"
+        #else
+        private static let message = "Your flower will open when Written finishes reading what you have shared"
+        #endif
+
+        var body: some View {
+            TimelineView(.animation(minimumInterval: 1.0 / 20, paused: !animate)) { tick in
+                let phase = tick.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.6)
+                Text(sentence(at: phase))
+                    .accessibilityLabel(Text(verbatim: Self.message + "…"))
+            }
+        }
+
+        private func sentence(at phase: Double) -> AttributedString {
+            var line = AttributedString(Self.message)
+            let fade = min(1, max(0, (1.55 - phase) / 0.3))
+            for index in 0..<3 {
+                let reveal = min(1, max(0, (phase - Double(index) * 0.35) / 0.2))
+                var dot = AttributedString(".")
+                dot.font = .system(size: 16, weight: .bold)
+                dot.kern = 0.6
+                dot.foregroundColor = GardenPalette.muted.opacity(animate ? 0.12 + 0.88 * reveal * fade : 1)
+                line.append(dot)
+            }
+            return line
         }
     }
 
-    private var topButtons: some View {
-        HStack(spacing: 0) {
+    private struct RosePresentation: Equatable {
+        let analysis: PersonalityAnalysis?
+        let active: Bool
+        let readyToOpen: Bool
+    }
 
-            // The export moved to Settings → Download my data, which is where
-            // somebody looks for it. **The `.fileExporter` moved with it**, and
-            // had to: a file exporter is presented by the view it is attached
-            // to, and this one is on a tab that is mounted-but-hidden whenever
-            // Settings is open — so the row in Settings raised a flag that
-            // nothing on screen was listening for.
+    private var rosePresentation: RosePresentation {
+        let eligible = viewModel.treeState.canOpen(.personality) && displayedSkeleton.illustrated == .sapling
+        let analysis = eligible ? viewModel.personality : nil
+        var ready = analysis?.completed == true
+        #if WRITTEN_INTERNAL_RECALL
+        // The signed-in reader starts the bloom when the first round ends.
+        let owner = AccountScope.current
+        if let analysis, analysis.canReview(owner: owner, tree: viewModel.treeState) {
+            ready = reviewSession.hasBloomed(owner: owner, importID: analysis.importID)
+        }
+        #endif
+        return RosePresentation(analysis: analysis,
+            active: scenePhase == .active && isVisible && personalitySheetOwner == nil
+                && !viewModel.isDisconnectingAll, readyToOpen: ready)
+    }
+
+    @MainActor
+    private func savePersonality(_ reply: ChatGPTImport.Document, provider: PersonalityProvider,
+                                 owner: String) async throws {
+        try await viewModel.connectPersonality(reply, provider: provider, owner: owner)
+        justImported = viewModel.personality?.importID
+        #if WRITTEN_INTERNAL_RECALL
+        nextReview = nil
+        #endif
+        #if DEBUG && WRITTEN_PHONE_TIMING
+        if let id = justImported { PhoneCardClock.connected(id) }
+        #endif
+    }
+
+    @MainActor
+    private func updateRose(_ presentation: RosePresentation) async {
+        guard presentation.active else { return }
+        guard let analysis = presentation.analysis else {
+            rose = .sapling
+            return
+        }
+        let fresh = justImported == analysis.importID
+        if fresh {
+            // Let the original plant finish growing onto the illustrated stem.
+            if saplingBlendFrom < 1, saplingBlendTo == 1 {
+                let remaining = Self.saplingBlendDuration + 0.1 - Date().timeIntervalSince(saplingBlendStart)
+                if remaining > 0 {
+                    do { try await Task.sleep(nanoseconds: UInt64(remaining * 1e9)) } catch { return }
+                }
+            }
+            guard !Task.isCancelled else { return }
+            if rose == .bloom { snapRose(to: .bud) } else { rose = .bud }
+            if !reduceMotion {
+                do { try await Task.sleep(nanoseconds: UInt64(RoseGarden.approach * 1e9)) } catch { return }
+            }
+            justImported = nil
+        } else if rose == .sapling || !presentation.readyToOpen {
+            snapRose(to: presentation.readyToOpen ? .bloom : .bud)
+        }
+        guard !Task.isCancelled else { return }
+        if presentation.readyToOpen {
+            rose = .bloom
+        } else {
+            #if WRITTEN_INTERNAL_RECALL
+            // Signed-in polling begins in AppShell after the server has
+            // accepted the latest batch and invalidated any older result.
+            guard AccountScope.current == "local" else { return }
+            #endif
+            await viewModel.waitForPersonality(analysis.importID)
         }
     }
 
+    private func snapRose(to stage: RoseGarden.Stage) {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { rose = stage }
+    }
 
     private var garden: some View {
         ZStack {
-            TreeView(skeleton: displayedSkeleton, growth: growth)
+            RoseGarden(skeleton: displayedSkeleton, growth: growth, stage: rose, topGap: Self.gardenTopGap)
                 .opacity(treeOpacity)
 
             GeometryReader { geometry in
@@ -1214,8 +1410,12 @@ struct GrowProfileView: View {
                 }
                 }
             }
+            .opacity(rose == .sapling ? 1 : 0)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: rose)
+            .allowsHitTesting(rose == .sapling)
+            .accessibilityHidden(rose != .sapling)
 
-            if isWatering {
+            if isWatering && rose == .sapling {
                 WateringCanOverlay(isRunning: viewModel.isDistilling)
             }
         }
@@ -1249,6 +1449,26 @@ struct GrowProfileView: View {
                     // the stack is scrolled to the top.
                     Color.clear.frame(height: Self.rowsTopPadding - 8).id(Self.promptsHead)
 
+                    #if WRITTEN_INTERNAL_RECALL
+                    // Mount one reader for the completed report.
+                    let owner = AccountScope.current
+                    if scenePhase == .active, isVisible, !viewModel.isHydrating, !viewModel.isDisconnectingAll,
+                       let analysis = viewModel.personality,
+                       analysis.canReview(owner: owner, tree: viewModel.treeState) {
+                        PersonalityQuestionCard(owner: owner, importID: analysis.importID,
+                                                show: personalitySheetOwner == nil && rose != .sapling
+                                                    && justImported != analysis.importID,
+                                                session: $reviewSession, inBloom: rose == .bloom,
+                                                onFinish: { firstBloom in
+                            nextReview = ReviewDestination(owner: owner, importID: analysis.importID,
+                                                           firstBloom: firstBloom)
+                        }) {
+                            proxy.scrollTo(Self.promptsHead, anchor: .top)
+                        }
+                        .id(owner + analysis.importID.uuidString + viewModel.questionRevision.uuidString)
+                    }
+                    #endif
+
                     // **The invitation comes first, always** (owner,
                     // 2026-11-27) — the next thing to do above what is done.
                     // The branch that just failed takes the card back, ahead of
@@ -1262,18 +1482,9 @@ struct GrowProfileView: View {
                             .tutorialTarget(.promptCard)
                     }
 
-                    // **Games and pets, once every offered branch is grown**
-                    // (owner, 2026-11-27): two cards at the top, the next
-                    // branches the plant has room for. Neither has an
-                    // integration yet, so the picker each opens says what is
-                    // coming rather than drawing an empty list.
-                    ForEach(upcomingModalities) { modality in
-                        promptCard(for: modality)
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
-                            .id(modality)
-                            .tutorialTarget(modality == upcomingModalities.first ? .promptCard : nil)
-                    }
-
+                    // Keep the unconnected choice in the visible part of the
+                    // list, directly below Personality and above completed rows.
+                    optionalBranches
 
                     // **Newest on top** (owner, 2026-11-27): a new connection
                     // arrives under the invitation and pushes the older bars
@@ -1297,7 +1508,6 @@ struct GrowProfileView: View {
                                 ? .connectedBar : nil
                         )
                     }
-
                 }
                 .frame(maxWidth: .infinity)
                 // A short stack sits at the bottom of the viewport rather than
@@ -1447,22 +1657,27 @@ struct GrowProfileView: View {
     }
 
 
-    /// Which branch the prompt card speaks for: the one that just failed if it
-    /// did, otherwise the next in the sequence.
-    ///
-    /// The failure has to be re-read rather than remembered — `lastAttempted`
-    /// records what was tried, not how it went, so a branch that succeeded and
-    /// became a `ConnectedBar` must not go on holding the card.
-    /// Games and pets not yet connected, once nothing offered is left to ask
-    /// for — the cards that replace the single prompt from stage 4 on.
-    private var upcomingModalities: [Modality] {
-        guard promptModality == nil else { return [] }
-        let connected = Set(viewModel.treeState.connectedModalities)
-        return [Modality.games, .pets].filter { !connected.contains($0) }
+    /// Games and Pets share one growth stage. Either can be added later.
+    private var optionalBranches: some View {
+        ForEach(upcomingModalities) { modality in
+            promptCard(for: modality)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .id(modality)
+                .tutorialTarget(promptModality == nil && modality == upcomingModalities.first ? .promptCard : nil)
+        }
     }
 
+    private var upcomingModalities: [Modality] {
+        let branches = viewModel.treeState.branches
+        guard Modality.offered.allSatisfy({ branches[$0] != nil }) else { return [] }
+        let prompt = promptModality
+        return [Modality.games, .pets].filter { branches[$0] == nil && $0 != prompt }
+    }
+
+    /// A failed connection gets the first card until it succeeds.
     private var promptModality: Modality? {
         if let attempted = lastAttempted,
+           viewModel.treeState.canOpen(attempted),
            viewModel.failureMessage(for: attempted) != nil {
             return attempted
         }
@@ -1490,13 +1705,9 @@ struct GrowProfileView: View {
         // is still "connect this", not "that didn't work, go again".
         let shortfall = failure == nil ? viewModel.shortfallMessage(for: next) : nil
 
-        // Tighter than it looks like it needs to be, and deliberately: at 14pt
-        // spacing the widest button — "Connect Lifestyle" — squeezed the text
-        // column until `minimumScaleFactor` engaged, so that one bar rendered
-        // its question a size smaller than music's and media's. The room comes
-        // back from here and from the button's own padding.
+        // The gap flanks a spacer. Leave more room for the final button title.
         return VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
+            HStack(spacing: next == .personality ? 4 : 10) {
                 VStack(alignment: .leading, spacing: 3) {
                     // No `minimumScaleFactor` here or on the line below, and that
                     // is the point: it let these two report a smaller minimum
@@ -1516,9 +1727,9 @@ struct GrowProfileView: View {
                     // — instead of scaling the line. Concatenated, it scales as
                     // one and keeps the modality's name in gold.
                     (
-                        Text(first ? "Start with " : "Continue with ")
+                        Text(next == .personality ? "Finish with " : (first ? "Start with " : "Continue with "))
                             .foregroundColor(GardenPalette.muted)
-                        + Text(next.label + ".")
+                        + Text((next == .personality ? "personality" : next.label) + ".")
                             .foregroundColor(GardenPalette.gold)
                     )
                     .font(.system(size: 15))
@@ -1541,7 +1752,7 @@ struct GrowProfileView: View {
                 // in Health, which is the actual sequence: read the message, go
                 // and turn it on, come back and tap.
                 Button(action: { connect(next) }) {
-                    HStack(spacing: 6) {
+                    HStack(spacing: next == .personality ? 4 : 6) {
                         // Only on the card for the branch being distilled. With
                         // two cards up (games and pets) a spinner on both said
                         // the wrong one was loading (owner, 2026-11-28); the
@@ -1557,6 +1768,7 @@ struct GrowProfileView: View {
                         // it is "that didn't work, go again" — and the shorter
                         // label leaves the message below more room.
                         Text(failure == nil ? "Connect \(next.label)" : "Try again")
+                            .allowsTightening(true)
                             .lineLimit(1)
                             // If anything has to give on the longest modality
                             // name, it is this label and not the headline beside
@@ -1584,6 +1796,7 @@ struct GrowProfileView: View {
                 // A branch with apps on the way stays live: its picker says
                 // what is coming, which is an answer. Only a branch with
                 // neither sources nor a plan is inert.
+                .accessibilityLabel(failure == nil ? "Connect \(next.label)" : "Try again")
                 .opacity(next.isAvailable || !next.plannedApps.isEmpty ? 1 : 0.5)
                 .disabled(viewModel.isDistilling || (!next.isAvailable && next.plannedApps.isEmpty))
             }
@@ -1810,7 +2023,9 @@ struct GrowProfileView: View {
         // artwork instead — so they must not fall onto the next shoot in line.
         let all = Modality.offered.filter { $0 != .games && $0 != .pets }
         let index = shoot.id + 1
-        return index < all.count ? all[index] : nil
+        guard index < all.count else { return nil }
+        let modality = all[index]
+        return viewModel.treeState.canOpen(modality) ? modality : nil
     }
 
     // MARK: - Behaviour
@@ -1834,6 +2049,7 @@ struct GrowProfileView: View {
     @State private var isAskingFitnessPurpose = false
 
     private func startChosenSource() {
+        personalitySheetOwner = nil
         guard let source = chosenSource else { return }
         chosenSource = nil
 
@@ -1864,6 +2080,12 @@ struct GrowProfileView: View {
         // the connected-source icon both land here, which is why the tutorial
         // listens at this point rather than on either control: a step that says
         // "the icon or the button" has to end on either.
+        if modality == .personality {
+            guard viewModel.treeState.canOpen(.personality), !viewModel.isDisconnectingAll else { return }
+            personalitySheetOwner = AccountScope.current
+            pickedModality = .personality
+            return
+        }
         tutorialSawConnectTapped()
 #if DEBUG
         // **Games and pets connect for pretend in debug builds** (owner,
@@ -2074,9 +2296,7 @@ struct NoIdleBounce: ViewModifier {
 
 /// The mark of a connected app, in the app's own colours.
 ///
-/// Drawn rather than shipped as artwork: there are no brand assets in the
-/// bundle, and at this size a few arcs and a triangle read as the logo. If the
-/// real marks are ever added, this is the one place that changes.
+/// Shared source marks for the garden, connection sheets and dashboard.
 struct AppMark: View {
     let source: String
     var diameter: CGFloat = 26
@@ -2099,6 +2319,9 @@ struct AppMark: View {
         case "outlook_calendar": outlookCalendar
         case "steam": steam
         case "twitch": twitch
+        case "chatgpt": appIcon("ChatGPTLogo")
+        case "claude": appIcon("ClaudeLogo")
+        case "gemini": appIcon("GeminiLogo")
         case "xbox": brandSymbol("xbox.logo", tint: Color(red: 0.063, green: 0.486, blue: 0.063))
         case "playstation": brandSymbol("playstation.logo", tint: Color(red: 0.0, green: 0.263, blue: 0.612))
         case "app_store": appStore
@@ -2923,6 +3146,7 @@ struct SourcePickerSheet: View {
     /// Says how many choices there are, because the answer changes the sentence:
     /// "either one" is nonsense above a single row.
     private var subtitle: String {
+        if modality == .personality { return "Choose one app." }
         if sources.contains(where: { ActivityExportSource(rawValue: $0) != nil }) {
             return "Choose a source to connect or import."
         }
@@ -2947,16 +3171,14 @@ struct SourcePickerSheet: View {
     /// notifications to be *prominently displayed*, and the only one this app
     /// had was on the sign-in screen, which somebody passed through weeks before
     /// they ever granted YouTube. This is the moment the notice is about.
-    ///
-    /// The sentence is the snapshot, because that is the fact somebody is
-    /// actually deciding on: not what is read, which the next screen lists in
-    /// Google's or Apple's own words, but whether agreeing once means agreeing
-    /// forever. It does not.
     private var privacyNotice: some View {
-        // `LocalizedStringKey` from a literal, so the markdown link renders —
-        // the same mechanism `SignInView` uses for its three. An interpolated
-        // `String` would print the brackets.
-        Text("Read once, never in the background. [Privacy Policy](https://written-stl.com/en-us/privacy/)")
+        Group {
+            #if WRITTEN_INTERNAL_RECALL
+            Text("Connected imports are stored privately for profile testing. [Privacy Policy](https://written-stl.com/en-us/privacy/)")
+            #else
+            Text("Read once, never in the background. [Privacy Policy](https://written-stl.com/en-us/privacy/)")
+            #endif
+        }
             .font(.system(size: 12))
             .foregroundStyle(GardenPalette.muted)
             .tint(GardenPalette.gold)
@@ -3042,7 +3264,11 @@ struct SourcePickerSheet: View {
 
                 Spacer()
 
-                if let count = viewModel.status(for: source).count {
+                if modality == .personality, viewModel.personality?.provider.rawValue == source {
+                    Image(systemName: "checkmark")
+                        .foregroundStyle(GardenPalette.gold)
+                        .accessibilityLabel("Connected")
+                } else if let count = viewModel.status(for: source).count {
                     Text("\(count)")
                         .font(.system(size: 14))
                         .foregroundStyle(GardenPalette.muted)

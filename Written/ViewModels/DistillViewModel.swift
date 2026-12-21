@@ -16,16 +16,21 @@ final class DistillViewModel: ObservableObject {
     /// Beta only; removed before the App Store build. See `Modality.sources`.
     @Published var spotifyStatus: SourceStatus = .idle
     @Published var steamStatus: SourceStatus = .idle
-    @Published var showsSteamArchiveConsent = false
     @Published var twitchStatus: SourceStatus = .idle
-    @Published var showsTwitchArchiveConsent = false
     @Published var appStoreStatus: SourceStatus = .idle
     @Published var safariStatus: SourceStatus = .idle
     @Published var amazonStatus: SourceStatus = .idle
     @Published var orderImportSheet: OrderHistorySource?
     @Published private(set) var orderImportProgress: OrderImportProgress?
-    @Published private(set) var orderArchives: [OrderHistorySource: RawArchive.OrderArchiveStatus] = [:]
+    @Published private var orderArchives: [OrderHistorySource: RawArchive.OrderArchiveStatus] = [:]
     @Published private(set) var activeOrderSource: OrderHistorySource?
+
+    /// Restored archives update connection status. Only this session's import can show a receipt.
+    var currentOrderArchive: RawArchive.OrderArchiveStatus? {
+        guard let source = activeOrderSource, let run = orderImportRun,
+              let archive = orderArchives[source], archive.isForRun(run, source: source) else { return nil }
+        return archive
+    }
 
     struct OrderImportProgress {
         enum Phase {
@@ -43,11 +48,13 @@ final class DistillViewModel: ObservableObject {
     @Published var primeVideoStatus: SourceStatus = .idle
     @Published var hboMaxStatus: SourceStatus = .idle
     @Published var twitterStatus: SourceStatus = .idle
-    @Published var showsXArchiveConsent = false
+    @Published var showsXActions = false
     @Published var activityExportSource: ActivityExportSource?
     @Published private(set) var xArchiveAccount: String?
     @Published var duolingoStatus: SourceStatus = .idle
     @Published var photosStatus: SourceStatus = .idle
+    private var photoAnalysisTask: Task<Void, Never>?
+    private var photoSummaryUpload: Task<Void, Never>?
     @Published var crunchyrollStatus: SourceStatus = .idle
     @Published var chewyStatus: SourceStatus = .idle
     @Published var petsmartStatus: SourceStatus = .idle
@@ -63,6 +70,11 @@ final class DistillViewModel: ObservableObject {
     /// What the tree is grown from. Recomputed whenever records change, never
     /// per frame.
     @Published private(set) var treeState: TreeState = .empty
+    @Published private(set) var personality: PersonalityAnalysis? = PersonalityAnalysis.cached()?.restored
+    private var personalityRevision: UInt = 0
+    #if WRITTEN_INTERNAL_RECALL
+    @Published private var profileImports = PersonalityImportWindow()
+    #endif
     @Published private(set) var skeleton = TreeSkeleton.make(from: .empty, seed: DistillViewModel.treeSeed)
 
     /// What the dashboard shows, on the same terms as `treeState`: derived once
@@ -169,7 +181,7 @@ final class DistillViewModel: ObservableObject {
     private var fetchedHookSong: MusicHighlights.Song?
 
     private let location = LocationDistiller()
-    private var isLocating = false
+    @Published private var isLocating = false
     @Published private(set) var lastCollectedAt: Date?
     /// Sources that actually returned records, for `connectedSources(for:)`.
     private var returnedSources: Set<String> = []
@@ -191,11 +203,15 @@ final class DistillViewModel: ObservableObject {
     private let xOAuth = OAuthPKCEService(provider: .x)
     private var orderImportTask: Task<Void, Never>?
     private var orderAuthenticated = false
-    private var orderProgressRun: UUID?
+    private var orderImportRun: UUID?
     private var xImportTask: Task<Void, Never>?
     private var duolingoImportTask: Task<Void, Never>?
     private var twitchImportTask: Task<Void, Never>?
     private var steamImportTask: Task<Void, Never>?
+#if DEBUG
+    private var disneyDesktopTask: Task<Void, Never>?
+    @Published var disneyDesktopBrowser: DisneyDesktopBrowserModel?
+#endif
 
     init() {
         // The last snapshot, before anything draws. A connection is a durable
@@ -216,7 +232,7 @@ final class DistillViewModel: ObservableObject {
         // `records` to be inferred from, so without this it reads as never
         // connected until the server answers — and not at all offline.
         knownConnections.formUnion(ConnectionStore.load())
-        if !records.isEmpty || !knownConnections.isEmpty || chronotype != nil { recomputeDerived() }
+        if !records.isEmpty || !knownConnections.isEmpty || chronotype != nil || personality != nil { recomputeDerived() }
 
         // Then reconcile with the server, which is the actual record. The cache
         // above is what makes the first frame right; this is what makes a
@@ -388,20 +404,15 @@ final class DistillViewModel: ObservableObject {
         case "google_calendar": distillGoogleCalendar()
         case "outlook_calendar": distillOutlookCalendar()
         case "spotify": distillSpotify()
-        case "steam":
-            if AppConfig.internalAPIReplayEnabled {
-                showsSteamArchiveConsent = true
-            } else {
-                distillSteam()
-            }
-        case "twitch":
-            if AppConfig.internalAPIReplayEnabled {
-                showsTwitchArchiveConsent = true
-            } else {
-                distillTwitch()
-            }
+        case "steam": distillSteam()
+        case "twitch": distillTwitch(archive: AppConfig.internalAPIReplayEnabled)
         case "twitter":
-            if AppConfig.xReplayEnabled { showsXArchiveConsent = true }
+            guard AppConfig.xReplayEnabled else { return }
+            if knownConnections.contains("twitter") {
+                showsXActions = true
+            } else {
+                connectXArchive()
+            }
         case "duolingo": distillDuolingo()
         case "app_store": distillAppStore()
         case "photos": distillPhotos()
@@ -456,6 +467,8 @@ final class DistillViewModel: ObservableObject {
     /// The device copy is a cache in front of that, and a cache that outlived
     /// the session would be retention with extra steps.
     func signOutLocalState() {
+        cancelPhotoAnalysis()
+        LibraryPhotoUploader.forgetVision(owner: AccountScope.current)
         activityExportSource = nil
         orderImportSheet = nil
         googleOAuth.disconnect()
@@ -467,6 +480,11 @@ final class DistillViewModel: ObservableObject {
         duolingoImportTask?.cancel()
         twitchImportTask?.cancel()
         steamImportTask?.cancel()
+#if DEBUG
+        disneyDesktopTask?.cancel()
+        disneyDesktopBrowser = nil
+        DisneyDesktopSession.Configuration.forget()
+#endif
         xOAuth.cancelInteractiveSignIn()
         xOAuth.disconnect()
         XReplayStore.clear(owner: AccountScope.current)
@@ -522,10 +540,16 @@ final class DistillViewModel: ObservableObject {
     /// What `signOutLocalState` used to be, kept apart because a restore needs
     /// exactly this and none of the erasing above.
     private func clearInMemoryState() {
+        cancelPhotoAnalysis()
+        #if WRITTEN_INTERNAL_RECALL
+        profileImports = PersonalityImportWindow()
+        PersonalityImportWindow.unstagedSources = []
+        #endif
         bans = BanList()
         records = []
         returnedSources = []
         knownConnections = []
+        setPersonality(nil)
         chronotype = nil
         hourlyActivity = []
         sports = []
@@ -570,7 +594,7 @@ final class DistillViewModel: ObservableObject {
         bans = snapshot.bans
         records = (snapshot.records + heldBack).map(applyingBans)
         bans.save()
-        knownConnections.formUnion(snapshot.connectedSources)
+        knownConnections.formUnion(snapshot.connectedSources.subtracting([ChatGPTDistiller.source]))
         // Written down, not just held: this is the restore that reinstates a
         // reinstalled phone, and the *next* launch should not have to wait for
         // the network to learn the same thing again. Nothing else writes this
@@ -622,19 +646,44 @@ final class DistillViewModel: ObservableObject {
     @Published private(set) var isHydrating = SupabaseAuth.hasStoredSession
 
     func restoreFromServer() {
-        let owner = AccountScope.current
+        let initialOwner = SupabaseAuth.storedUserID
+        let revision = personalityRevision
+        let disconnects = distillationCleared
         Task {
-            guard let snapshot = await RestoreService.shared.hydrate() else {
-                isHydrating = false
-                return
+            defer { isHydrating = false }
+            // On a clean launch the Keychain can restore a session before the
+            // account ID has been repopulated in preferences.
+            guard let owner = await SupabaseAuth.shared.currentUserID(),
+                  initialOwner == nil || initialOwner == owner else { return }
+            let current: @MainActor @Sendable () -> Bool = {
+                AccountScope.current == owner && !self.isDisconnectingAll
+                    && self.distillationCleared == disconnects && !Task.isCancelled
             }
-            guard AccountScope.current == owner else {
-                isHydrating = false
-                return
+            guard current() else { return }
+            let showConnections: @MainActor @Sendable (Set<String>) -> Void = { sources in
+                guard current() else { return }
+                let additions = sources.subtracting([ChatGPTDistiller.source, "user"])
+                    .subtracting(self.knownConnections)
+                guard !additions.isEmpty else { return }
+                self.knownConnections.formUnion(additions)
+                ConnectionStore.save(self.knownConnections)
+                self.recomputeDerived()
+            }
+            var saved = await RestoreService.shared.hydrate(owner: owner, onConnections: showConnections)
+            if saved == nil, current() {
+                try? await Task.sleep(for: .seconds(1))
+                guard current() else { return }
+                saved = await RestoreService.shared.hydrate(owner: owner, onConnections: showConnections)
+            }
+            guard let snapshot = saved, current() else { return }
+            // An upload or analysis result can arrive while a large library restores.
+            if revision == personalityRevision && !isDisconnectingAll {
+                setPersonality(snapshot.personality?.restored)
             }
             queueMissingHealthSummaries(from: snapshot, owner: owner)
             apply(snapshot)
             isHydrating = false
+            resumePhotoAnalysisIfNeeded()
             // After the server's version has landed, not before: adopting first
             // would compare against an empty cache, write two rows, and then be
             // overwritten by the very snapshot it should have been checked
@@ -733,7 +782,15 @@ final class DistillViewModel: ObservableObject {
     /// on the server, which records the *fact* of a connection independently of
     /// whether any rows survived it.
     func connectedSources(for modality: Modality) -> [String] {
-        modality.sources.filter { returnedSources.contains($0) || knownConnections.contains($0) }
+        if modality == .personality { return personality.map { [$0.provider.rawValue] } ?? [] }
+        return modality.sources.filter { source in
+            // Both libraries share one picker row. Older imports could register
+            // both sources with just an account status and zero music.
+            if source == "apple_music" {
+                return returnedSources.contains("apple_music") || returnedSources.contains("music_library")
+            }
+            return returnedSources.contains(source) || knownConnections.contains(source)
+        }
     }
 
     /// Sources known to have been connected regardless of what they left behind.
@@ -795,6 +852,9 @@ final class DistillViewModel: ObservableObject {
             if source == "youtube" {
                 return "The YouTube import was incomplete. Try again for " + names.joined(separator: ", ") + "."
             }
+            if ["disney_plus", "hulu"].contains(source), missing.contains("viewing_history") {
+                return "This \(Modality.displayName(forSource: source)) connection has limited coverage. Unavailable: " + names.joined(separator: ", ") + "."
+            }
             return "Some of \(modality.label.lowercased()) didn't load — "
                 + names.joined(separator: ", ")
                 + ". Everything else was saved; try again to fill in the rest."
@@ -826,6 +886,9 @@ final class DistillViewModel: ObservableObject {
         case "x_bookmarks": return "bookmarks"
         case "x_authored": return "posts and replies"
         case "raw_archive": return "the raw capture"
+        case "viewing": return "recent viewing activity"
+        case "watchlist": return "your watchlist"
+        case "viewing_history": return "full viewing history"
         case "library_music_video": return "your music videos"
         case "recently_added": return "recently added"
         case "recently_played": return "recently played"
@@ -855,6 +918,180 @@ final class DistillViewModel: ObservableObject {
         Dictionary(grouping: records, by: \.source)
             .map { (source: $0.key, count: $0.value.count) }
             .sorted { $0.source < $1.source }
+    }
+
+    // MARK: - Personality
+
+    #if WRITTEN_INTERNAL_RECALL
+    /// Invalidate the on-screen list as soon as the user changes a connection.
+    var questionRevision: UUID { profileImports.revision }
+
+    /// The shell owns the task so switching tabs or dismissing the garden
+    /// cannot lose the request. Every new batch cancels the old task.
+    var pendingAnalysis: PersonalityImportWindow.Request? {
+        #if DEBUG && targetEnvironment(simulator)
+        if DebugLaunch.personalityFixture != nil { return nil }
+        #endif
+        guard let owner = SupabaseAuth.storedUserID, AccountScope.current == owner else { return nil }
+        return profileImports.request(owner: owner, report: personality,
+                                      busy: isHydrating || isDisconnectingAll || isDistilling || isLocating)
+    }
+
+    private func profileChanged() {
+        profileImports.connected()
+        guard let previous = personality else { return }
+        // A receipt for this same report can predate a new source.
+        setPersonality(PersonalityAnalysis(importID: previous.importID, completed: false,
+                                           provider: previous.provider))
+    }
+
+    private func finishSummary(_ ticket: UUID, owner: String, source: String, saved: Bool) {
+        guard AccountScope.current == owner,
+              profileImports.finishUpload(ticket, source: source), !isDisconnectingAll else { return }
+        guard saved else { return }
+        PersonalityImportWindow.unstagedSources.remove(source)
+        if source != "health" {
+            try? PendingHealthReplayStore.forAccount(owner).removeSummary(source)
+        }
+        if source == "photos", photoAnalysisTask == nil {
+            LibraryPhotoUploader.finishVision(owner: owner)
+        }
+    }
+
+    private func finishProfileUploads(_ request: PersonalityImportWindow.Request) async -> Bool {
+        let owner = request.owner
+        if let source = PersonalityImportWindow.unstagedSources.first {
+            syncFailure = "Couldn’t save the \(Modality.displayName(forSource: source)) upload. Please reconnect it."
+            return false
+        }
+        guard await InternalImport.shared.record(owner: owner) else { return false }
+        do {
+            let store = try PendingHealthReplayStore.forAccount(owner)
+            while let (source, rows) = try store.nextSummary() {
+                guard !Task.isCancelled, pendingAnalysis == request,
+                      await SyncService.shared.push(source: source, records: rows, expectedOwner: owner) == nil,
+                      pendingAnalysis == request else { return false }
+                try store.removeSummary(source)
+                if source == "photos", photoAnalysisTask == nil { LibraryPhotoUploader.finishVision(owner: owner) }
+            }
+        } catch {
+            syncFailure = "Couldn’t read a pending upload. Written will try again."
+            return false
+        }
+        guard !Task.isCancelled, pendingAnalysis == request,
+              await SyncService.shared.flushHealthReplay(owner: owner) == nil else { return false }
+        if AppConfig.xReplayEnabled {
+            await retryXArchive()
+            guard await XReplayStore.shared.pendingReport(owner: owner) == nil else { return false }
+        }
+        guard !Task.isCancelled, pendingAnalysis == request,
+              await LibraryPhotoUploader.uploadsFinished(owner: owner), photoAnalysisTask == nil,
+              await RawArchive.shared.finishImports(owner: owner) else { return false }
+        return !Task.isCancelled && pendingAnalysis == request
+    }
+
+    func requestProfileAnalysis(_ request: PersonalityImportWindow.Request, inBackground: Bool) async {
+        // Hand off as soon as this revision's uploads settle.
+        let background = inBackground ? BackgroundTime.begin("profile-analysis") : nil
+        defer { background?.end() }
+        var retry: UInt64 = 3
+        while !Task.isCancelled, pendingAnalysis == request {
+            if await finishProfileUploads(request), await InternalImport.shared.requestAnalysis(request),
+               !Task.isCancelled, pendingAnalysis == request {
+                if inBackground { return }
+                // Late media or an X removal can supersede a running job without
+                // a new tap. Recheck readiness and renew the same request about
+                // once a minute. The server preserves an unchanged job.
+                await waitForPersonality(request.importID, maxPolls: 10)
+                guard !Task.isCancelled, pendingAnalysis == request else { return }
+                retry = 3
+                continue
+            }
+            if inBackground { return }
+            do { try await Task.sleep(nanoseconds: retry * 1_000_000_000) } catch { return }
+            retry = min(retry * 2, 20)
+        }
+    }
+    #endif
+
+    private func setPersonality(_ value: PersonalityAnalysis?) {
+        personalityRevision &+= 1
+        personality = value
+        #if DEBUG && targetEnvironment(simulator)
+        if DebugLaunch.personalityFixture != nil { return }
+        #endif
+        PersonalityAnalysis.cache(value)
+    }
+
+    func connectPersonality(_ document: ChatGPTImport.Document, provider: PersonalityProvider, owner: String) async throws {
+        guard treeState.canOpen(.personality), !isDisconnectingAll, !document.rows.isEmpty,
+              AccountScope.current == owner else { throw ChatGPTDistiller.Failure.accountChanged }
+        let disconnects = distillationCleared
+        let id = UUID()
+        let record = ChatGPTDistiller.record(document, id: id, provider: provider)
+        #if WRITTEN_INTERNAL_RECALL
+        let ticket = profileImports.beginUpload(source: ChatGPTDistiller.source)
+        defer { profileImports.finishUpload(ticket, source: ChatGPTDistiller.source) }
+        #endif
+        let time = BackgroundTime.begin("connect-personality")
+        defer { time.end() }
+        #if DEBUG && targetEnvironment(simulator)
+        let preview = DebugLaunch.personalityFixture != nil
+        #else
+        let preview = false
+        #endif
+        if !preview {
+            guard await SupabaseAuth.shared.currentUserID() == owner, !isDisconnectingAll,
+                  AccountScope.current == owner, disconnects == distillationCleared else {
+                throw ChatGPTDistiller.Failure.accountChanged
+            }
+            #if WRITTEN_INTERNAL_RECALL
+            guard await InternalImport.shared.record(owner: owner), !isDisconnectingAll,
+                  disconnects == distillationCleared else { throw ChatGPTDistiller.Failure.save }
+            #endif
+            if await SyncService.shared.push(source: ChatGPTDistiller.source, records: [record],
+                                             expectedOwner: owner) != nil {
+                throw ChatGPTDistiller.Failure.save
+            }
+        }
+        guard AccountScope.current == owner, !isDisconnectingAll, disconnects == distillationCleared,
+              treeState.canOpen(.personality) else { throw ChatGPTDistiller.Failure.accountChanged }
+        #if WRITTEN_INTERNAL_RECALL
+        profileImports.connected()
+        #endif
+        setPersonality(PersonalityAnalysis(importID: id, completed: false, provider: provider))
+        treeState.branches[.personality] = ModalityMetrics.none
+    }
+
+    /// Only a matching result receipt can open this report's deck.
+    func waitForPersonality(_ id: UUID, maxPolls: Int = .max) async {
+        let owner = AccountScope.current
+        let revision = personalityRevision
+        guard let pending = personality, pending.importID == id, !pending.completed else { return }
+        var delay: UInt64 = 3
+        var polls = 0
+        while polls < maxPolls, !Task.isCancelled, personality == pending,
+              AccountScope.current == owner, !isDisconnectingAll {
+            polls += 1
+            let result: PersonalityAnalysis?
+            #if DEBUG && targetEnvironment(simulator)
+            if let fixture = DebugLaunch.personalityFixture {
+                result = DebugLaunch.analysisReceipt(for: id, provider: pending.provider, fixture: fixture)
+            } else {
+                result = try? await RestoreService.shared.personalityAnalysis(owner: owner)
+            }
+            #else
+            result = try? await RestoreService.shared.personalityAnalysis(owner: owner)
+            #endif
+            guard !Task.isCancelled, AccountScope.current == owner, personality == pending, revision == personalityRevision,
+                  !isDisconnectingAll else { return }
+            if let result, result.importID == id, result.provider == pending.provider, result.completed {
+                setPersonality(result)
+                return
+            }
+            do { try await Task.sleep(nanoseconds: delay * 1_000_000_000) } catch { return }
+            delay = min(delay * 2, 6)
+        }
     }
 
     // MARK: - Distillation
@@ -907,6 +1144,10 @@ final class DistillViewModel: ObservableObject {
     /// retry we are not going to offer.
     func deleteYouTube(revoking: Bool) {
         guard !youtubeStatus.isRunning else { return }
+        #if WRITTEN_INTERNAL_RECALL
+        try? PendingHealthReplayStore.forAccount(AccountScope.current).removeSummary("youtube")
+        PersonalityImportWindow.unstagedSources.remove("youtube")
+        #endif
         youtubeStatus = .running
         Task {
             if revoking { await googleOAuth.revoke() }
@@ -932,6 +1173,9 @@ final class DistillViewModel: ObservableObject {
 
             records.removeAll { $0.source == "youtube" }
             knownConnections.remove("youtube")
+            #if WRITTEN_INTERNAL_RECALL
+            profileChanged()
+            #endif
             ConnectionStore.save(knownConnections)
             RecordStore.save(records)
             recomputeDerived()
@@ -975,81 +1219,11 @@ final class DistillViewModel: ObservableObject {
         guard !appleMusicStatus.isRunning else { return }
         appleMusicStatus = .running
         Task {
-            // **Two libraries behind one tap.** MusicKit reads the Apple Music
-            // account and needs a subscription to return anything at all;
-            // `MusicLibraryDistiller` reads the device library and needs none.
-            // They share the "Media & Apple Music" grant, so this is one dialog
-            // and one picker row — see that distiller for why the hole it fills
-            // is invisible from a developer's phone.
-            //
-            // Run and reported independently: somebody with no subscription must
-            // still get their device library, and a MusicKit failure that took
-            // the local songs down with it would be the exact bug this is here
-            // to fix.
-            var collected = 0
-            var failure: String?
-            var missing: [String] = []
-
-            do {
-                let report = try await AppleMusicDistiller().distill()
-                missing = report.missingDataTypes
-                replaceRecords(from: "apple_music", with: report.records, missing: missing)
-                collected += report.records.count
-                Task(priority: .utility) { await RawArchive.shared.flushReplayArchives() }
-            } catch {
-                failure = Self.detail(of: error)
+            let result = await AppleMusicDistiller().distill()
+            for batch in result.batches {
+                replaceRecords(from: batch.source, with: batch.records, missing: batch.missing)
             }
-
-            do {
-                let libraryRecords = try await MusicLibraryDistiller().distill()
-                // Replaced under its own source, or a second distillation would
-                // append these again rather than replace them.
-                replaceRecords(from: "music_library", with: libraryRecords)
-                collected += libraryRecords.count
-            } catch {
-                failure = failure ?? Self.detail(of: error)
-            }
-
-            // **A failure only counts if nothing came back at all.** Not being
-            // subscribed is not a refusal and does not stop anything: the
-            // device library reads without one, and somebody with three hundred
-            // songs on their phone has a music branch whether or not they pay
-            // Apple monthly. So a subscription is never checked *before*
-            // distilling — only afterwards, and only to explain an empty result.
-            if collected > 0 {
-                appleMusicStatus = missing.isEmpty
-                    ? .done(count: collected)
-                    : .partial(count: collected, missing: missing)
-            } else {
-                let reason = await Self.emptyMusicReason()
-                appleMusicStatus = .failed(message: failure ?? reason)
-            }
-        }
-    }
-
-    /// Why a music distillation came back with nothing, said as precisely as
-    /// the frameworks allow.
-    ///
-    /// Reached only when **both** libraries returned zero rows, so it is
-    /// explaining an absence rather than a refusal — a refused permission throws
-    /// `MusicError.notAuthorized` long before this and carries its own sentence
-    /// about Settings.
-    ///
-    /// The subscription is checked *here* and nowhere earlier, which is the
-    /// whole shape of this: not paying Apple monthly is not a reason to refuse
-    /// somebody a music branch, it is only ever a reason a particular kind of
-    /// data is missing.
-    private static func emptyMusicReason() async -> String {
-        switch await AppleMusicDistiller.subscriptionState() {
-        case .authorizedNoSubscription:
-            return "No subscribed Apple Music account on this device, and no music saved to the phone either. Subscribe or add some music, then try again."
-        case .subscribed:
-            return "Apple Music is connected but your library came back empty."
-        case .unknown:
-            // Deliberately vague, because the state is. This fires for a region
-            // that cannot use Apple Music and for a request that never left the
-            // device, and naming either would be a guess.
-            return "Couldn't read anything from Apple Music. Try again."
+            appleMusicStatus = result.status
         }
     }
 
@@ -1282,7 +1456,6 @@ final class DistillViewModel: ObservableObject {
                 }
             }
         }
-        if archive { keepGoingOffScreen("twitch") }
     }
 
     /// **Safari**: Safari's own Export screen, then the exported file — see
@@ -1329,14 +1502,14 @@ final class DistillViewModel: ObservableObject {
         }
     }
 
-    func distillSteam(archive: Bool = false) {
+    private func distillSteam() {
         guard !steamStatus.isRunning, !isDisconnectingAll else { return }
         let owner = AccountScope.current
         steamStatus = .running
         steamImportTask = Task {
             defer { steamImportTask = nil }
             do {
-                let result = try await SteamDistiller().distill(owner: owner, archive: archive)
+                let result = try await SteamDistiller().distill(owner: owner, archive: AppConfig.internalAPIReplayEnabled)
                 try Task.checkCancellation()
                 guard AccountScope.current == owner, !isDisconnectingAll else { return }
                 if result.missing.isEmpty {
@@ -1354,28 +1527,58 @@ final class DistillViewModel: ObservableObject {
                 }
             }
         }
-        if archive { keepGoingOffScreen("steam") }
     }
 
-    /// **Apple Photos, a second Lifestyle source.** Looked at on the phone;
-    /// only labels, counts and library totals are kept — see
-    /// `PhotosDistiller`. A refused or empty library fails loudly, since both
-    /// otherwise look exactly like a library with nothing in it.
-    func distillPhotos() {
-        guard !photosStatus.isRunning else { return }
+    private func cancelPhotoAnalysis() {
+        photoAnalysisTask?.cancel()
+        photoAnalysisTask = nil
+        photoSummaryUpload?.cancel()
+        photoSummaryUpload = nil
+        photosStatus = .idle
+    }
+
+    private func resumePhotoAnalysisIfNeeded() {
+        guard !isHydrating, !isDisconnectingAll, photoAnalysisTask == nil, photoSummaryUpload == nil,
+              knownConnections.contains("photos"), PhotosDistiller.hasAccess,
+              LibraryPhotoUploader.needsInventory(owner: AccountScope.current) else { return }
+        distillPhotos(resuming: true)
+    }
+
+    /// Connect as soon as a readable library exists. Reading thumbnails,
+    /// uploading JPEGs and continuing onboarding can then run independently.
+    func distillPhotos(resuming: Bool = false) {
+        guard photoAnalysisTask == nil, !photosStatus.isRunning, !isDisconnectingAll else { return }
+        let owner = AccountScope.current
+        let disconnects = distillationCleared
         photosStatus = .running
-        Task {
+        photoAnalysisTask = Task(priority: .utility) {
+            defer { if !Task.isCancelled { photoAnalysisTask = nil } }
             do {
-                let newRecords = try await Task.detached(priority: .userInitiated) {
-                    try await PhotosDistiller().distill()
-                }.value
+                let newRecords = try await PhotosDistiller().distill(
+                    owner: owner, replacing: knownConnections.contains("photos")
+                ) { count in
+                    guard !Task.isCancelled, AccountScope.current == owner, !isDisconnectingAll,
+                          distillationCleared == disconnects else { throw CancellationError() }
+                    LibraryPhotoUploader.startAfterImport(owner: owner, resuming: resuming)
+                    if !knownConnections.contains("photos") {
+                        replaceRecords(from: "photos", with: [PhotosDistiller.inventoryRecord(count: count)])
+                    } else {
+                        #if WRITTEN_INTERNAL_RECALL
+                        profileChanged()
+                        #endif
+                    }
+                    photosStatus = .done(count: count)
+                }
+                guard !Task.isCancelled, AccountScope.current == owner, !isDisconnectingAll,
+                      distillationCleared == disconnects else { return }
                 replaceRecords(from: "photos", with: newRecords)
                 photosStatus = .done(count: newRecords.count)
-                // Internal testers only: downscaled copies to `library-photos`
-                // (owner, 2026-11-28). Detached; the watering never waits.
-                Task.detached(priority: .utility) { await LibraryPhotoUploader.runIfCollaborator() }
+                #if !WRITTEN_INTERNAL_RECALL
+                LibraryPhotoUploader.finishVision(owner: owner)
+                #endif
             } catch {
-                photosStatus = Self.status(after: error)
+                guard !Task.isCancelled, AccountScope.current == owner else { return }
+                photosStatus = isDisconnectingAll || distillationCleared != disconnects ? .idle : Self.status(after: error)
             }
         }
     }
@@ -1384,15 +1587,28 @@ final class DistillViewModel: ObservableObject {
     /// the login kept on this phone; reconnecting asks for it again, so a
     /// changed password can be put right. See `StreamingConnector`.
     func distillStreaming(_ source: String) {
-        guard !status(for: source).isRunning else { return }
+        guard Modality.owning(source: source)?.sources.contains(source) == true,
+              !status(for: source).isRunning else { return }
+#if DEBUG
+        if source == "disney_plus", DebugLaunch.usesDisneyDesktopBrowser,
+           DisneyDesktopSession.Configuration.isPaired {
+            distillDisneyDesktop()
+            return
+        }
+#endif
         setStreamingStatus(source, .running)
         Task {
             do {
                 let hadLogin = StreamingCredentials.read(source) != nil
-                let newRecords = try await StreamingDistiller(service: source)
+                let report = try await StreamingDistiller(service: source)
                     .distill(askAgain: hadLogin && returnedSources.contains(source))
-                replaceRecords(from: source, with: newRecords)
-                setStreamingStatus(source, .done(count: newRecords.count))
+                replaceRecords(from: source, with: report.records, missing: report.missing)
+                if report.missing.isEmpty {
+                    setStreamingStatus(source, .done(count: report.records.count))
+                } else {
+                    let count = report.records.filter { $0.dataType != "history_scan" }.count
+                    setStreamingStatus(source, .partial(count: count, missing: report.missing))
+                }
             } catch WebHistoryImporter.ImportError.cancelled {
                 setStreamingStatus(source, .idle)
             } catch {
@@ -1400,6 +1616,38 @@ final class DistillViewModel: ObservableObject {
             }
         }
     }
+
+#if DEBUG
+    private func distillDisneyDesktop() {
+        guard AppConfig.internalAPIReplayEnabled, let owner = SupabaseAuth.storedUserID,
+              disneyDesktopTask == nil, !isDisconnectingAll else { return }
+        let browser = DisneyDesktopBrowserModel()
+        disneyDesktopBrowser = browser
+        disneyPlusStatus = .running
+        disneyDesktopTask = Task {
+            defer {
+                disneyDesktopTask = nil
+                disneyDesktopBrowser = nil
+            }
+            do {
+                let report = try await StreamingDistiller(service: "disney_plus").distillDisneyDesktop(owner: owner, browser: browser)
+                guard SupabaseAuth.storedUserID == owner, !isDisconnectingAll, !Task.isCancelled else { return }
+                replaceRecords(from: "disney_plus", with: report.records, missing: report.missing)
+                let count = report.records.filter { $0.dataType != "history_scan" }.count
+                disneyPlusStatus = .partial(count: count, missing: report.missing)
+            } catch {
+                guard SupabaseAuth.storedUserID == owner, !isDisconnectingAll else { return }
+                disneyPlusStatus = Task.isCancelled ? .idle : Self.status(after: error)
+            }
+        }
+    }
+
+    func cancelDisneyDesktop() {
+        guard disneyDesktopBrowser?.isSaving == false else { return }
+        disneyDesktopBrowser = nil
+        disneyDesktopTask?.cancel()
+    }
+#endif
 
     func distillAccountOrders(source: OrderHistorySource, in container: UIView) {
         guard orderImportTask == nil, !status(for: source.rawValue).isRunning, !isDisconnectingAll else { return }
@@ -1410,7 +1658,7 @@ final class DistillViewModel: ObservableObject {
         setStreamingStatus(source.rawValue, .running)
         activeOrderSource = source
         orderAuthenticated = false
-        orderProgressRun = nil
+        orderImportRun = nil
         orderImportProgress = nil
         StreamingCredentials.delete(source.rawValue)
         orderImportTask = Task {
@@ -1440,7 +1688,7 @@ final class DistillViewModel: ObservableObject {
                             throw CancellationError()
                         }
                         run = capture
-                        self.orderProgressRun = capture
+                        self.orderImportRun = capture
                         self.orderAuthenticated = true
                         self.orderImportProgress = OrderImportProgress()
                         background = ContinuedWork.begin(
@@ -1468,7 +1716,9 @@ final class DistillViewModel: ObservableObject {
                             let pets = StreamingDistiller.savedPetRows(added, source: source, collectedAt: Date())
                             capturedPets += pets
                             progress.petCount += pets.count
-                            progress.recentPurchases = Array((progress.recentPurchases + added).suffix(3))
+                            if source.includesPetProfiles {
+                                progress.recentPurchases = Array((progress.recentPurchases + added).suffix(3))
+                            }
                             self.orderImportProgress = progress
                         }
                     }
@@ -1566,12 +1816,12 @@ final class DistillViewModel: ObservableObject {
             let archive = await RawArchive.shared.orderArchiveStatus(for: owner, source: source)
             guard AccountScope.current == owner, !isDisconnectingAll else { return }
             if orderArchives[source] != archive { orderArchives[source] = archive }
-            if let run = orderProgressRun, activeOrderSource == source, archive?.isForRun(run, source: source) == true {
+            if orderImportProgress != nil, activeOrderSource == source, currentOrderArchive != nil {
                 orderImportProgress = nil
-                orderProgressRun = nil
             }
             if let archive, !status(for: source.rawValue).isRunning {
                 var missing = orderMissing(archive.coverage)
+                if (archive.portraitFailures ?? 0) > 0 { missing.append("pet portraits") }
                 if !archive.saved { missing.append("cloud archive upload") }
                 let status: SourceStatus = missing.isEmpty
                     ? .done(count: archive.count) : .partial(count: archive.count, missing: missing)
@@ -1587,7 +1837,7 @@ final class DistillViewModel: ObservableObject {
     private func resetOrderImport() {
         orderImportTask?.cancel()
         orderAuthenticated = false
-        orderProgressRun = nil
+        orderImportRun = nil
         orderImportProgress = nil
         activeOrderSource = nil
         orderArchives = [:]
@@ -1616,21 +1866,23 @@ final class DistillViewModel: ObservableObject {
     /// screen if it cannot finish alone.
     func refreshStreamingIfDue() {
         // A tester's photo upload that iOS cut short carries on.
-        LibraryPhotoUploader.resumeIfOwed()
+        if !isDisconnectingAll { LibraryPhotoUploader.resumeIfOwed() }
+        resumePhotoAnalysisIfNeeded()
         guard !isDistilling else { return }
         refreshDuolingoIfDue()
         for source in StreamingCredentials.services {
             if AppConfig.internalAPIReplayEnabled, OrderHistorySource(rawValue: source) != nil { continue }
-            guard StreamingCredentials.isDue(source) else { continue }
+            guard Modality.owning(source: source)?.sources.contains(source) == true,
+                  StreamingCredentials.isDue(source) else { continue }
             Task {
-                if let records = await StreamingDistiller(service: source).refresh() {
-                    replaceRecords(from: source, with: records)
+                if let report = await StreamingDistiller(service: source).refresh() {
+                    replaceRecords(from: source, with: report.records, missing: report.missing)
                 }
             }
         }
     }
 
-    func connectXArchive() {
+    private func connectXArchive() {
         guard AppConfig.xReplayEnabled, !twitterStatus.isRunning, !isDisconnectingAll,
               let owner = SupabaseAuth.storedUserID else { return }
         twitterStatus = .running
@@ -1654,6 +1906,10 @@ final class DistillViewModel: ObservableObject {
                 twitterStatus = isDisconnectingAll || error is CancellationError ? .idle : Self.status(after: error)
             }
         }
+    }
+
+    func refreshXArchive() {
+        connectXArchive()
         keepGoingOffScreen("twitter")
     }
 
@@ -1669,6 +1925,9 @@ final class DistillViewModel: ObservableObject {
                 xArchiveAccount = nil
                 knownConnections.remove("twitter")
                 ConnectionStore.save(knownConnections)
+                #if WRITTEN_INTERNAL_RECALL
+                profileChanged()
+                #endif
                 recomputeDerived()
                 twitterStatus = .idle
             } catch {
@@ -1694,6 +1953,9 @@ final class DistillViewModel: ObservableObject {
         if uploaded {
             knownConnections.insert("twitter")
             ConnectionStore.save(knownConnections)
+            #if WRITTEN_INTERNAL_RECALL
+            profileChanged()
+            #endif
             recomputeDerived()
         }
         let missing = report.shortfalls.map { "x_\($0.endpoint.rawValue)" }
@@ -1763,7 +2025,7 @@ final class DistillViewModel: ObservableObject {
         }
         records.removeAll { $0.source == source }
         // **A batch may carry rows belonging to another source, and they have to
-        // replace rather than pile up.** `AppleMusicDistiller.subscriptionRecord`
+        // replace rather than pile up.** The Apple Music subscription record
         // is one: it is produced by the Apple Music run but filed under `user`,
         // so that the subscription reads as a fact about the person rather than
         // as a library row. The line above only removes rows matching the source
@@ -1891,19 +2153,46 @@ final class DistillViewModel: ObservableObject {
 
         let currentBans = bans
         let owner = AccountScope.current
+        #if WRITTEN_INTERNAL_RECALL
+        let ticket = source == "user" ? nil : profileImports.beginUpload(source: source)
+        if ticket != nil {
+            if source != "health", UUID(uuidString: owner) != nil {
+                // Stage before launching the detached upload. A later hydrate
+                // may replace the record cache, even after a force quit.
+                do {
+                    try PendingHealthReplayStore.forAccount(owner).stageSummary(records, source: source)
+                    PersonalityImportWindow.unstagedSources.remove(source)
+                } catch {
+                    PersonalityImportWindow.unstagedSources.insert(source)
+                }
+            }
+            profileChanged()
+        }
+        #endif
         let stagedHealth: Bool
         if source == "health", let account = SupabaseAuth.storedUserID, account == owner {
             do {
                 stagedHealth = try PendingHealthReplayStore.forAccount(owner).stage(records)
+                #if WRITTEN_INTERNAL_RECALL
+                if stagedHealth { PersonalityImportWindow.unstagedSources.remove(source) }
+                #endif
             } catch {
                 stagedHealth = false
+                #if WRITTEN_INTERNAL_RECALL
+                PersonalityImportWindow.unstagedSources.insert(source)
+                #endif
                 syncFailure = "Couldn't queue the Apple Health upload. Written will try to send it now."
             }
         } else {
             stagedHealth = false
         }
 
-        Task.detached(priority: .utility) { [weak self] in
+        // Keep the final summary behind the initial library row, even for a
+        // tiny library on a slow connection.
+        let prior = source == "photos" ? photoSummaryUpload : nil
+        let upload = Task.detached(priority: .utility) { [weak self] in
+            await prior?.value
+            if source == "photos", Task.isCancelled || AccountScope.current != owner { return }
             // The Health queue checkpoints both uploads. If local staging fails,
             // the existing direct sync still gets a chance to save the rows.
             var failure: String?
@@ -1912,7 +2201,7 @@ final class DistillViewModel: ObservableObject {
             } else {
                 let rows = source == "health" ? PendingHealthReplayStore.cloudRecords(in: records) : records
                 failure = await SyncService.shared.push(
-                    source: source, records: rows, expectedOwner: source == "health" ? owner : nil
+                    source: source, records: rows, expectedOwner: UUID(uuidString: owner) == nil ? nil : owner
                 )
 
                 if source == "health" {
@@ -1926,6 +2215,11 @@ final class DistillViewModel: ObservableObject {
                     if failure == nil { failure = signals }
                 }
             }
+            #if WRITTEN_INTERNAL_RECALL
+            if let ticket {
+                await self?.finishSummary(ticket, owner: owner, source: source, saved: failure == nil)
+            }
+            #endif
             // The ban list rides along, not only when it changes.
             //
             // Pushing solely on `bans.save()` meant anything struck off before
@@ -1946,6 +2240,7 @@ final class DistillViewModel: ObservableObject {
             }
         }
 
+        if source == "photos" { photoSummaryUpload = upload }
         dualWriteToVault(source: source, records: records, missing: missing)
         publishDiscoveryCard()
     }
@@ -3115,6 +3410,8 @@ final class DistillViewModel: ObservableObject {
     func disconnectAll() {
         guard !isDisconnectingAll else { return }
         isDisconnectingAll = true
+        cancelPhotoAnalysis()
+        personalityRevision &+= 1
         activityExportSource = nil
         orderImportSheet = nil
         resetOrderImport()
@@ -3122,6 +3419,11 @@ final class DistillViewModel: ObservableObject {
         duolingoImportTask?.cancel()
         twitchImportTask?.cancel()
         steamImportTask?.cancel()
+#if DEBUG
+        disneyDesktopTask?.cancel()
+        disneyDesktopBrowser = nil
+        DisneyDesktopSession.Configuration.forget()
+#endif
         xOAuth.cancelInteractiveSignIn()
         let owner = AccountScope.current
         Task {
@@ -3172,7 +3474,6 @@ final class DistillViewModel: ObservableObject {
             // Clear saved logins for web-based connectors.
             StreamingCredentials.deleteAll()
             DuolingoDistiller.forget()
-            PhotoPlaces.forget()
 
             if let failure = await SyncService.shared.deleteEverything() {
                 saveError = "Couldn't disconnect everything — \(failure)"
@@ -3207,6 +3508,7 @@ final class DistillViewModel: ObservableObject {
             // the source material is the worse of the two arrangements, and it
             // is exactly the arrangement that sentence was about.
             let archiveFailure = await RawArchive.shared.eraseCurrentAccount()
+            let photoFailure = await LibraryPhotoUploader.erase(owner: owner)
 
             // **The same line the server draws, drawn again here.** Wiping the
             // local copy wholesale emptied the profile even where the rows had
@@ -3216,6 +3518,11 @@ final class DistillViewModel: ObservableObject {
             // are not a distillation and *Disconnect all* does not mean them.
             records.removeAll { $0.source != "user" }
             knownConnections = knownConnections.filter { $0 == "user" }
+            #if WRITTEN_INTERNAL_RECALL
+            profileImports = PersonalityImportWindow()
+            PersonalityImportWindow.unstagedSources = []
+            #endif
+            setPersonality(nil)
             chronotype = nil
             hourlyActivity = []
             sports = []
@@ -3234,10 +3541,12 @@ final class DistillViewModel: ObservableObject {
             // here clears local state; this reports a server that kept the
             // claims, and clearing it would say the page is empty when it is
             // not.
-            saveError = (steamArchiveFailure ?? twitchArchiveFailure ?? xArchiveFailure ?? archiveFailure ?? vaultFailure).map {
-                "Disconnected, but some saved data couldn't be deleted — \($0)"
+            if let photoFailure {
+                saveError = "Couldn’t finish deleting uploaded library photos. \(photoFailure)"
+            } else {
+                let failure = steamArchiveFailure ?? twitchArchiveFailure ?? xArchiveFailure ?? archiveFailure ?? vaultFailure
+                saveError = failure.map { "Disconnected, but some saved data couldn't be deleted — \($0)" }
             }
-                ?? archiveFailure.map { "Disconnected, but the cloud archive could not be erased — \($0)" }
             // The page holds its own copy, so it has to be told rather than
             // left to notice. `distillationCleared` is what Memories watches.
             distillationCleared &+= 1
@@ -3264,6 +3573,10 @@ final class DistillViewModel: ObservableObject {
     /// Runs on every launch and costs nothing after the first: with no rows,
     /// the DELETE matches nothing and the local filter removes nothing.
     func purgeArchivedSources() {
+        #if WRITTEN_INTERNAL_RECALL
+        try? PendingHealthReplayStore.forAccount(AccountScope.current).removeSummary("spotify")
+        PersonalityImportWindow.unstagedSources.remove("spotify")
+        #endif
         let hadRows = records.contains { $0.source == "spotify" }
         records.removeAll { $0.source == "spotify" }
         knownConnections.remove("spotify")
@@ -3335,7 +3648,9 @@ final class DistillViewModel: ObservableObject {
         // Before the branches, because the loop below asks `connectedSources`
         // what is connected and this is half of its answer. It sat at the foot
         // of this method while nothing here read it.
-        returnedSources = Set(records.map(\.source))
+        returnedSources = Set(records.lazy
+            .filter { $0.dataType != AppleMusicImport.subscriptionDataType }
+            .map(\.source))
 
         // Replay the saved fitness records before building views that consume them.
         if let summary = LifestyleHighlights.replay(in: records) ?? fallbackLifestyle {
@@ -3374,6 +3689,7 @@ final class DistillViewModel: ObservableObject {
             // refused to grow with the connection sitting in the store.
             state.branches[modality] = ModalityMetrics.none
         }
+        if !state.canOpen(.personality) { state.branches.removeValue(forKey: .personality) }
         treeState = state
         skeleton = TreeSkeleton.make(from: treeState, seed: Self.treeSeed)
         // **Sixty, not six.** The cards ranked six and stopped, which was right
@@ -3509,7 +3825,7 @@ final class DistillViewModel: ObservableObject {
 
         // `allCases`, not `offered`: the preview may 'connect' games and pets,
         // which nobody can yet, so `-stage 5` reaches the sapling and its badges.
-        for (step, modality) in Modality.allCases.prefix(max(0, connected)).enumerated() {
+        for (step, modality) in Modality.allCases.filter({ $0 != .personality }).prefix(max(0, connected)).enumerated() {
             // A record per source, so the "Connected to …" bar has app marks to
             // show. Without them the preview walks the stages but never
             // exercises the thing the bar is for.

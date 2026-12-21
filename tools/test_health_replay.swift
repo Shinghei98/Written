@@ -68,9 +68,32 @@ struct HealthReplayChecks {
         try reopened.acknowledge(batch)
         let remaining = try reopened.next()
         precondition(remaining?.records.map(\.itemID) == ["later"] && remaining?.updatesSignals == false)
+        #if WRITTEN_INTERNAL_RECALL
+        let summary = DistilledRecord(source: "steam", dataType: "game", itemID: "new", name: "Game",
+                                      creator: "", detail: "", extra: "", collectedAt: Date(timeIntervalSince1970: 0))
+        try firstAccount.stageSummary([], source: "steam")
+        try firstAccount.stageSummary([summary], source: "steam")
+        try firstAccount.stageSummary([], source: "youtube")
+        // A relaunch or failed sync leaves the newest complete source pending.
+        let isolated = try secondAccount.nextSummary()
+        let queued = try reopened.nextSummary()
+        let retry = try reopened.nextSummary()
+        precondition(isolated == nil && queued?.source == "steam" && queued?.records.map(\.itemID) == [summary.itemID])
+        precondition(retry?.records.map(\.itemID) == queued?.records.map(\.itemID))
+        try reopened.removeSummary("steam")
+        let empty = try reopened.nextSummary()
+        precondition(empty?.source == "youtube" && empty?.records == [])
+        let health = try reopened.next()
+        precondition(health?.records.map(\.itemID) == ["later"])
+        precondition((try? reopened.stageSummary([], source: "../other")) == nil)
+        #endif
         reopened.clear()
         let afterDisconnect = try reopened.next()
         precondition(afterDisconnect == nil)
+        #if WRITTEN_INTERNAL_RECALL
+        let summaries = try reopened.nextSummary()
+        precondition(summaries == nil)
+        #endif
     }
 
     private static func record(

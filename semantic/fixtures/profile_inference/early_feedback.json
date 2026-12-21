@@ -1,0 +1,79 @@
+{
+  "mode": "fixture",
+  "connections": {
+    "direct": {
+      "source": "user",
+      "origin": "synthetic",
+      "coverage": "usable",
+      "allow_private_profile": true,
+      "allow_cross_source": true
+    },
+    "work": {
+      "source": "fixture_work",
+      "origin": "synthetic",
+      "coverage": "usable",
+      "allow_private_profile": true,
+      "allow_cross_source": true
+    },
+    "media": {
+      "source": "fixture_viewing",
+      "origin": "synthetic",
+      "coverage": "usable",
+      "allow_private_profile": true,
+      "allow_cross_source": true
+    },
+    "music": {
+      "source": "apple_music",
+      "origin": "synthetic",
+      "coverage": "usable",
+      "allow_private_profile": true,
+      "allow_cross_source": true
+    },
+    "photos": {
+      "source": "apple_photos",
+      "origin": "synthetic",
+      "coverage": "usable",
+      "allow_private_profile": true,
+      "allow_cross_source": true
+    },
+    "podcasts": {
+      "source": "apple_podcasts",
+      "origin": "synthetic",
+      "coverage": "not_connected",
+      "allow_private_profile": false,
+      "allow_cross_source": false
+    },
+    "excluded": {
+      "source": "youtube",
+      "origin": "excluded",
+      "coverage": "usable",
+      "allow_private_profile": true,
+      "allow_cross_source": true
+    }
+  },
+  "records": [
+    {"connection_id": "direct", "record_id": "statement-1", "event_id": "profile-note-1", "action": "stated", "signal": "prototype:testing_ideas_early", "context": "Said they prefer finding out what will break while a change is still cheap.", "observed_on": "2026-09-03", "synthetic": true},
+    {"connection_id": "work", "record_id": "conversation-1", "event_id": "design-review-1", "action": "discussed", "signal": "prototype:sharing_drafts_for_feedback", "context": "Described showing an unfinished mock-up to a teammate and asking where it was confusing.", "observed_on": "2026-10-14", "synthetic": true},
+    {"connection_id": "work", "record_id": "artifact-1", "event_id": "prototype-review-1", "action": "shared_draft", "signal": "prototype:sharing_drafts_for_feedback", "context": "Shared a rough two-option layout and asked a reviewer to try the same task in each.", "observed_on": "2026-11-07", "synthetic": true},
+    {"connection_id": "music", "record_id": "play-1", "event_id": "listening-1", "action": "recently_played", "signal": "concept:italian_music", "context": "Played tracks from the synthetic Sera d'Oriente collection.", "observed_on": "2026-11-01", "synthetic": true},
+    {"connection_id": "music", "record_id": "play-3", "event_id": "listening-3", "action": "recently_played", "signal": "concept:italian_music", "context": "Played tracks from the synthetic Sera d'Oriente collection.", "observed_on": "2026-11-03", "synthetic": true},
+    {"connection_id": "music", "record_id": "play-5", "event_id": "listening-5", "action": "recently_played", "signal": "concept:italian_music", "context": "Played tracks from the synthetic Sera d'Oriente collection.", "observed_on": "2026-11-05", "synthetic": true},
+    {"connection_id": "music", "record_id": "play-8", "event_id": "listening-8", "action": "recently_played", "signal": "concept:italian_music", "context": "Played tracks from the synthetic Sera d'Oriente collection.", "observed_on": "2026-11-08", "synthetic": true},
+    {"connection_id": "music", "record_id": "play-9", "event_id": "listening-9", "action": "recently_played", "signal": "concept:italian_music", "context": "Played tracks from the synthetic Sera d'Oriente collection.", "observed_on": "2026-11-09", "synthetic": true},
+    {"connection_id": "music", "record_id": "play-10", "event_id": "listening-10", "action": "recently_played", "signal": "concept:italian_music", "context": "Played tracks from the synthetic Sera d'Oriente collection.", "observed_on": "2026-11-10", "synthetic": true},
+    {"connection_id": "music", "record_id": "play-12", "event_id": "listening-12", "action": "recently_played", "signal": "concept:italian_music", "context": "Played tracks from the synthetic Sera d'Oriente collection.", "observed_on": "2026-11-12", "synthetic": true},
+    {"connection_id": "music", "record_id": "play-15", "event_id": "listening-15", "action": "recently_played", "signal": "concept:italian_music", "context": "Played tracks from the synthetic Sera d'Oriente collection.", "observed_on": "2026-11-15", "synthetic": true},
+    {"connection_id": "music", "record_id": "play-19", "event_id": "listening-19", "action": "recently_played", "signal": "concept:italian_music", "context": "Played tracks from the synthetic Sera d'Oriente collection.", "observed_on": "2026-11-19", "synthetic": true},
+    {"connection_id": "music", "record_id": "play-22", "event_id": "listening-22", "action": "recently_played", "signal": "concept:italian_music", "context": "Played tracks from the synthetic Sera d'Oriente collection.", "observed_on": "2026-11-22", "synthetic": true},
+    {"connection_id": "music", "record_id": "play-24", "event_id": "listening-24", "action": "recently_played", "signal": "concept:italian_music", "context": "Played tracks from the synthetic Sera d'Oriente collection.", "observed_on": "2026-11-24", "synthetic": true},
+    {"connection_id": "music", "record_id": "play-28", "event_id": "listening-28", "action": "recently_played", "signal": "concept:italian_music", "context": "Played tracks from the synthetic Sera d'Oriente collection.", "observed_on": "2026-11-28", "synthetic": true},
+    {"connection_id": "media", "record_id": "film-1", "event_id": "cinema-viewing-1", "action": "watched", "signal": "concept:italian_cinema", "context": "Voluntarily watched the invented film The Umbrellas of Noli.", "observed_on": "2026-10-09", "synthetic": true},
+    {"connection_id": "media", "record_id": "queue-1", "event_id": "cinema-save-1", "action": "saved", "signal": "concept:italian_cinema", "context": "Added the invented film Stone Courtyard to a personal watchlist.", "observed_on": "2026-10-15", "synthetic": true},
+    {"connection_id": "photos", "record_id": "screen-1", "event_id": "cinema-screenshot-1", "action": "screenshot", "signal": "concept:italian_cinema", "context": "A screenshot shows an Italian film retrospective listing.", "observed_on": "2026-11-02", "synthetic": true, "relation": "ambiguous", "mapping_confidence": 0.65},
+    {"connection_id": "media", "record_id": "removal-1", "event_id": "cinema-removal-1", "action": "removed_from_watchlist", "signal": "concept:italian_cinema", "context": "Removed the queued synthetic film before viewing. The reason is unknown.", "observed_on": "2026-11-21", "synthetic": true, "relation": "qualifies"},
+    {"connection_id": "photos", "record_id": "photo-1", "event_id": "ridge-outing-1", "action": "photographed", "signal": "activity:hiking", "context": "Camera photo labeled as a trail scene.", "observed_on": "2026-11-05", "synthetic": true},
+    {"connection_id": "photos", "record_id": "photo-2", "event_id": "ridge-outing-1", "action": "photographed", "signal": "activity:hiking", "context": "Camera photo labeled as a trail marker and a wooded path.", "observed_on": "2026-11-05", "synthetic": true},
+    {"connection_id": "photos", "record_id": "photo-3", "event_id": "ridge-outing-1", "action": "photographed", "signal": "activity:hiking", "context": "Camera photo labeled as a trail scene.", "observed_on": "2026-11-06", "synthetic": true},
+    {"connection_id": "excluded", "record_id": "excluded-1", "event_id": "excluded-view-1", "action": "watched", "signal": "concept:italian_cinema", "context": "Excluded connection marker.", "observed_on": "2026-11-29", "synthetic": true}
+  ]
+}

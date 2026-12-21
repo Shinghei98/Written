@@ -1,0 +1,555 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Written · Private review</title>
+<style>
+:root {
+  --paper: #f7f4ed; --page: #fffefa; --ink: #24221b; --muted: #6a675e; --line: #ded9ce;
+  --gold: #85631b; --pine: #204c40; --red: #934737;
+  --serif: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif;
+  font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: var(--ink); background: var(--paper);
+}
+* {box-sizing: border-box}
+body, h1, h2, p {margin: 0}
+[hidden] {display: none !important}
+h1, h2 {font: 400 2rem/1.2 var(--serif); letter-spacing: -.025em; text-wrap: balance}
+h1:focus, h2:focus {outline: none}
+button, input, select, textarea {font: inherit; color: inherit; background: var(--page); border-radius: 10px; border: 1px solid var(--line); padding: 10px 14px; min-width: 0}
+button, select {cursor: pointer}
+button, .inline {display: inline-flex; align-items: center; justify-content: center; gap: 7px}
+button {min-height: 44px; font-size: .91rem; font-weight: 550}
+button:disabled {cursor: default; opacity: .5}
+button:focus-visible, input:focus, select:focus, textarea:focus {outline: 3px solid #b48229; outline-offset: 3px}
+.primary, .yes[aria-pressed=true] {background: var(--pine); color: white; border-color: var(--pine)}
+.no[aria-pressed=true] {background: var(--red); color: white; border-color: var(--red)}
+.quiet {background: none; border: 0; padding: 8px; color: var(--muted)}
+@media (hover:hover) {
+  button:hover:enabled {border-color: var(--gold); box-shadow: 0 1px 4px #29220b18}
+  .quiet:hover:enabled {background: #7e630d0b; color: var(--ink); box-shadow: none}
+}
+svg {width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none}
+.row {display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap}
+.note, footer {font-size: .89rem; color: var(--muted)}
+.tag {font-size: .72rem; text-transform: uppercase; font-weight: 650; letter-spacing: .13em; color: var(--gold)}
+.label, dialog, .entry {overflow-wrap: anywhere}
+.label, .context {white-space: pre-wrap; unicode-bidi: plaintext}
+.brand {font: italic 2rem/1 var(--serif); letter-spacing: -.055em}
+header {max-width: 1080px; margin: auto; padding: 22px 0; border-bottom: 1px solid var(--line)}
+header .note {margin-right: auto; padding-left: 16px; border-left: 1px solid var(--line); overflow-wrap: anywhere; font-size: .8rem}
+body {padding: 0 clamp(16px, 4vw, 48px) 24px}
+main {max-width: 760px; margin: 28px auto}
+nav {display: flex; background: #ebe7de; padding: 4px; width: fit-content; border-radius: 50px; margin: 0 auto 34px}
+nav button {border: 0; border-radius: 30px; background: none; color: var(--muted); min-height: 40px; padding: 8px 22px; gap: 8px}
+nav [aria-pressed=true] {color: var(--ink); background: var(--page); box-shadow: 0 1px 4px #41351e19}
+#total {font-size: .8rem; color: var(--muted)}
+#cards {max-width: 570px; margin: auto; text-align: center}
+progress {display: block; width: 100%; height: 4px; border: none; border-radius: 2px; overflow: hidden; background: var(--line); accent-color: var(--pine); margin: 12px 0 20px}
+progress::-webkit-progress-bar {background: var(--line)}
+progress::-webkit-progress-value {background: var(--pine)}
+.sheet, .entry, dialog {background: var(--page); border: 1px solid var(--line); border-radius: 20px}
+.sheet {padding: clamp(22px, 5vw, 40px); box-shadow: 0 14px 40px -22px #46330a42, 0 3px 5px #46330a05}
+#prompt {touch-action: pan-y pinch-zoom}
+.sprig {display:block; width: 86px; height: 46px; margin: 0 auto 16px; color: var(--gold); stroke-width: 1.3}
+#question {min-height: 3.5em; display: grid; align-items: center; margin: 12px 0; font-size: clamp(1.65rem, 4vw, 2.35rem)}
+#why, .why {color: var(--gold); font-weight: 500}
+.choices {display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px; margin-top: 24px}
+.choices button {font-size: 1rem; min-height: 54px; border-radius: 14px}
+.choices .no, .choices .no:hover {border-color: #dbc1b7; color: var(--red)}
+#prompt[data-swipe=no] {background: #fff0ec}
+#prompt[data-swipe=yes] {background: #eaf5ee}
+.hint {margin: 22px auto 0; line-height: 1.7}
+#list .note {margin: 8px 0}
+#toolbar {display: grid; grid-template-columns: minmax(0,1fr) auto auto; gap: 8px; margin: 22px 0 10px}
+#picks {color: var(--gold); font-weight: 600; font-size: .9rem}
+.entry {margin-top: 12px; padding: 18px 22px}
+.entry h2 {font-size: 1.5rem; margin: 10px 0}
+.entry .state {font-size: .86rem; color: var(--muted)}
+.entry .tools {display: flex; align-items: center; flex-wrap: wrap; gap: 4px}
+.tools .why {margin-right: auto; padding-left: 0}
+.tools button {font-size: .875rem}
+.pick[aria-pressed=true] {color: var(--gold); background: #faf1d7; border-color: #dbbf7c}
+.pick {padding: 9px 12px}
+dialog {padding: 0; color: var(--ink); width: min(560px, 94vw); max-height: 88dvh; overscroll-behavior: contain; box-shadow: 0 18px 88px #221b1340}
+dialog::backdrop {background: #231c1366}
+body:has(dialog[open]) {overflow: hidden}
+dialog .row {position: sticky; top: 0; background: var(--page); padding: 14px 20px; border-bottom: 1px solid var(--line)}
+dialog h2 {font-size: 1.55rem}
+dialog section, form {padding: 20px}
+dialog p + p, form label {display: block; margin-top: 12px}
+textarea, form select {display: block; width: 100%; margin: 5px 0 18px}
+form button {margin-top: 18px; width: 100%}
+.record {border-top: 1px solid var(--line); margin-top: 16px; padding-top: 16px}
+.record p {margin: 4px 0}
+.record code {font-size: .8rem; color: var(--muted)}
+#status {color: var(--pine); font-weight: 600}
+footer {text-align: center; margin: 36px auto; max-width: 620px; font-size: .81rem}
+#warning {position: sticky; top: 0; z-index: 1; max-width: 760px; margin: auto; padding: 12px 16px; background: #fff0ec; color: var(--red); border: 1px solid #dbc1b7; border-radius: 10px; font-size: .9rem}
+@media (max-width: 600px) {
+  header {padding: 12px 0}
+  header .note {order: 1; padding: 0; border: 0; width: 100%; text-align: center}
+  .brand {font-size: 1.8rem}
+  main {margin-top: 18px}
+  nav {margin-bottom: 22px}
+  nav button {padding: 8px 15px}
+  h1 {font-size: 1.7rem}
+  .sheet {padding: 22px 16px 16px}
+  .choices {gap: 6px; margin-top: 14px}
+  .choices button {padding: 8px}
+  #toolbar {grid-template-columns: 1fr auto}
+  #search {grid-column: 1/-1}
+  .entry {padding: 14px}
+  .tools .why {flex-basis: 100%; justify-content: start}
+  .tools button {flex: auto; padding: 8px}
+  .pick {margin-left: auto}
+  .hint, footer {margin-top: 16px}
+}
+</style>
+</head>
+<body>
+<svg style="display:none" aria-hidden="true">
+  <symbol id="check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+  <symbol id="cross" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+  <symbol id="star" viewBox="0 0 24 24"><path d="m12 2 3.1 6.5 7 1-5 5 1.2 7L12 18l-6.3 3.5 1.2-7-5-5 7-1Z"/></symbol>
+  <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/></symbol>
+</svg>
+<header class="row">
+  <span class="brand">Written</span>
+  <span class="note" id="version"></span>
+  <button id="download">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
+    Download feedback
+  </button>
+</header>
+<p id="warning" role="alert" hidden></p>
+<main>
+  <nav aria-label="Review">
+    <button id="questions">Questions</button>
+    <button id="inventory">Full list <span id="total"></span></button>
+  </nav>
+  <section id="cards" hidden>
+    <div class="row"><h1>Is this true for you?</h1><span id="step" class="note"></span></div>
+    <progress id="progress" aria-label="Questions completed"></progress>
+    <div class="sheet" id="prompt">
+      <svg class="sprig" viewBox="0 0 96 52" aria-hidden="true">
+        <path d="M8 45Q48 40 76 13M27 41Q15 40 12 24Q24 28 27 41ZM37 38Q29 23 38 10Q44 25 37 38ZM49 32Q63 28 75 36Q58 42 49 32ZM54 29Q48 16 61 5Q62 19 54 29ZM69 19Q74 7 90 8Q81 20 69 19ZM28 41Q38 48 50 44Q40 37 28 41Z"/>
+      </svg>
+      <div id="kind" class="tag"></div>
+      <h2 id="question" tabindex="-1" class="label" dir="auto"></h2>
+      <button class="quiet" id="why"><svg aria-hidden="true"><use href="#info"/></svg>Why Written asked</button>
+      <div class="choices">
+        <button id="no" class="no"><svg aria-hidden="true"><use href="#cross"/></svg>No</button>
+        <button class="quiet" id="skip">Skip</button>
+        <button id="yes" class="primary"><svg aria-hidden="true"><use href="#check"/></svg>Yes</button>
+      </div>
+    </div>
+    <p class="note hint">Swipe left for No or right for Yes.<br>Choose No only if it’s false. Skip leaves it unanswered.</p>
+  </section>
+  <section id="list" hidden>
+    <div class="row"><h1 tabindex="-1" id="heading">Your full list</h1><span id="picks"></span></div>
+    <p id="status" role="status"></p>
+    <p class="note">Star up to 10 true entries that best represent you. Hiding an entry keeps your answer and star. Use No only when something is false.</p>
+    <div id="toolbar">
+      <input type="search" autocomplete="off" spellcheck="false" id="search" aria-label="Search entries" placeholder="Search your list">
+      <select aria-label="Filter list" id="filter">
+        <option value="all">All entries</option><option value="open">Unanswered</option>
+        <option value="yes">True</option><option value="no">False</option>
+        <option value="picked">Starred</option><option value="hidden">Hidden</option>
+        <option value="interest">Interests</option><option value="experience">Experiences</option>
+        <option value="added">Added by you</option><option value="edited">Corrected</option>
+      </select>
+      <button id="add" class="primary">+ Add entry</button>
+    </div>
+    <div id="rows"></div>
+  </section>
+</main>
+<footer>
+  <p id="saved" role="status"></p>
+  <p>This private review works offline. Your download includes the wording you saw and your changes. Keep the file private.</p>
+</footer>
+<dialog id="detail" aria-labelledby="title">
+  <div class="row"><h2 id="title"></h2><button class="quiet" aria-label="Close" id="close"><svg aria-hidden="true"><use href="#cross"/></svg></button></div>
+  <section id="explanation"></section>
+  <form id="editor" autocomplete="off">
+    <label>Type<select id="type"><option value="interest">Interest</option><option value="experience">Experience</option></select></label>
+    <label>In your own words<textarea id="words" required maxlength="500" spellcheck="false" rows="4"></textarea></label>
+    <p id="editNote" class="note"></p>
+    <button class="primary" id="submit" type="submit"></button>
+  </form>
+</dialog>
+<script type="application/json" id="packet">__WRITTEN_DATA__</script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const packet = JSON.parse($('packet').textContent);
+const {packet_id, run_id, participant_id, claims, queue} = packet;
+const evidence = new Map(packet.evidence.map(e => [e.id, e]));
+const states = new Map(claims.map(c => [c.id, {id:c.id, label:c.label, kind:c.kind, original:c}]));
+const key = 'written-feedback-v1:' + JSON.stringify([packet_id, run_id, participant_id]);
+const log = {schema:'written-feedback-v1', packet_id, run_id, participant_id, events:[]};
+const uid = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+const dialog = $('detail');
+const exposed = new Map();
+let surface, lastSaved, storageAvailable = true;
+
+function element(tag, text, css = '') {
+  const el = document.createElement(tag);
+  el.textContent = text;
+  el.className = css;
+  return el;
+}
+function button(text, css, callback, pressed) {
+  const el = element('button', text, css);
+  if (pressed !== undefined) el.setAttribute('aria-pressed', pressed);
+  el.onclick = callback;
+  return el;
+}
+
+// Derive the whole review from the same ordered log that will be downloaded.
+function apply(event) {
+  const {action, claim_id:id, label, kind} = event;
+  const entry = states.get(id);
+  switch (action) {
+    case 'add': states.set(id, {id, label, kind, added:true, answer:'yes'}); break;
+    case 'correct':
+      Object.assign(entry, {label, kind, answer:'yes', edited:true, picked:false});
+      exposed.delete(id);
+      break;
+    case 'yes': case 'no': case 'skip':
+      entry.answer = action;
+      if (action !== 'yes') entry.picked = false;
+      break;
+    case 'hide': case 'restore': entry.hidden = action === 'hide'; break;
+    case 'pick': case 'unpick': entry.picked = action === 'pick'; break;
+  }
+}
+function storageWarning(message = 'This browser can’t save new progress.') {
+  storageAvailable = false;
+  $('saved').textContent = '';
+  $('warning').hidden = false;
+  $('warning').textContent = message + ' Download this tab’s feedback before closing.';
+}
+try {
+  lastSaved = localStorage.getItem(key);
+  if (lastSaved !== null) {
+    const saved = JSON.parse(lastSaved);
+    if (saved.packet_id !== packet_id || saved.run_id !== run_id ||
+        saved.participant_id !== participant_id || saved.schema !== log.schema) {
+      throw new Error('Saved feedback belongs to another review');
+    }
+    saved.events.forEach(apply);
+    log.events = saved.events;
+  }
+} catch { storageWarning(); }
+
+// Another tab may have advanced the log while this one was in the background.
+// Recheck before each write too, since storage notifications can arrive late.
+function checkStorage() {
+  if (storageAvailable) {
+    try {
+      if (localStorage.getItem(key) !== lastSaved) {
+        storageWarning('Saved progress changed in another tab. Saving is paused here.');
+      }
+    } catch { storageWarning(); }
+  }
+  return storageAvailable;
+}
+window.addEventListener('storage', event => {
+  if (event.key === key || event.key === null) checkStorage();
+});
+
+function record(action, id, fields = {}) {
+  const event = {event_id:uid(), at:new Date().toISOString(), action, claim_id:id, surface, ...fields};
+  if (action === 'shown') event.exposure_id = event.event_id;
+  log.events.push(event);
+  apply(event);
+  if (storageAvailable) {
+    try {
+      const snapshot = JSON.stringify(log);
+      if (checkStorage()) {
+        localStorage.setItem(key, snapshot);
+        lastSaved = snapshot;
+        $('saved').textContent = 'Progress saved in this browser.';
+      }
+    } catch { storageWarning(); }
+  }
+  return event;
+}
+
+// Observe the wording itself. Rendering rows below the fold is not an exposure.
+const labels = new Map();
+function observe(node, entry, position) {
+  labels.set(node, {entry, position});
+  observer.observe(node);
+}
+function expose(node) {
+  if (document.hidden || dialog.open || !labels.has(node)) return;
+  const rect = node.getBoundingClientRect();
+  const top = $('warning').hidden ? 0 : $('warning').getBoundingClientRect().bottom;
+  if (!rect.height || Math.min(innerHeight, rect.bottom) - Math.max(top, rect.top) < Math.min(rect.height, innerHeight - top) / 2) return;
+  const {entry:{id, label, kind}, position} = labels.get(node);
+  const prior = exposed.get(id);
+  if (prior && prior.position === position) return prior;
+  const event = record('shown', id, {label, kind, position});
+  exposed.set(id, event);
+  return event;
+}
+const observer = new IntersectionObserver(entries => {
+  for (const item of entries) if (item.isIntersecting) expose(item.target);
+}, {threshold:[0, .5, 1]});
+function checkVisible() {
+  for (const node of labels.keys()) expose(node);
+}
+document.addEventListener('visibilitychange', checkVisible);
+dialog.onclose = checkVisible;
+function respond(node, action, fields = {}) {
+  const target = labels.get(node);
+  if (!target) return;
+  const {id} = target.entry;
+  let shown = exposed.get(id);
+  if (!shown || shown.position !== target.position) {
+    node.scrollIntoView({block:$('warning').hidden ? 'nearest' : 'center'});
+    shown = expose(node);
+  }
+  if (!shown) return;
+  const listTop = surface === 'list' ? node.parentElement.getBoundingClientRect().top : null;
+  record(action, id, {exposure_id:shown.event_id, ...fields});
+  if (['yes','no','skip','correct'].includes(action)) exposed.delete(id);
+  render();
+  if (listTop !== null) {
+    // Anchor the same row, or the following one if the filter removed it.
+    const rows = $('rows').children;
+    const row = rows[Math.min(target.position, rows.length) - 1];
+    if (row) {
+      window.scrollBy(0, row.getBoundingClientRect().top - listTop);
+      row.querySelector('h2')?.focus({preventScroll:true});
+    }
+  }
+}
+
+function openDialog(title, editing) {
+  $('title').textContent = title;
+  $('editor').hidden = !editing;
+  $('explanation').hidden = editing;
+  dialog.showModal();
+  dialog.scrollTop = 0;
+}
+$('close').onclick = () => dialog.close();
+function explain(entry) {
+  const c = entry.original;
+  const box = $('explanation');
+  const features = c.features || {};
+  const count = features.independent_events;
+  const families = features.source_families;
+  box.replaceChildren(element('strong', c.label), element('p', c.reason));
+  const badges = [
+    c.confidence,
+    count ? count + ' independent event' + (count === 1 ? '' : 's') : 'Event count unknown',
+    families ? families + ' source ' + (families === 1 ? 'family' : 'families') : null
+  ];
+  if (features.unknown_event_count) badges.push(features.unknown_event_count + ' with unknown event');
+  box.append(element('p', badges.filter(Boolean).join(' · '), 'note'));
+  const contributions = c.contributions || [];
+  const counted = new Set(contributions.flatMap(x => x.counted_ids));
+  for (const id of c.ids) {
+    const item = evidence.get(id);
+    const block = element('div', '', 'record');
+    if (item) {
+      block.append(element('strong', item.source + ' · ' + item.action),
+        element('p', (item.date || 'Date unknown') + ' · ' + (item.event ? 'Event ' + item.event : 'Event unknown'), 'note'),
+        element('p', item.context || 'No further context', 'context'));
+    } else block.append(element('p', 'Record unavailable'));
+    const status = counted.has(id) ? ' · counted' : ' · no additional weight';
+    block.append(element('code', id + (contributions.length ? status : '')));
+    box.append(block);
+  }
+  const scores = element('details', '', 'record');
+  scores.append(element('summary', 'How Written ranked this'),
+    element('p', 'Rank ' + c.rank + ' · Support ' + c.support_score + ' · Importance ' + c.importance_score));
+  for (const text of c.explanation || []) scores.append(element('p', text, 'note'));
+  if (contributions.length) {
+    scores.append(element('p', 'Source weights are provisional. They measure the strength of counted actions before Written adjusts for repetition. They don’t represent percentages. You can inspect excluded duplicates in the records above.', 'note'));
+  }
+  for (const source of contributions) {
+    const block = element('div', '', 'record');
+    block.append(element('strong', source.source + ' · weight ' + source.weight));
+    if (!source.counted_ids.length) block.append(element('p', 'No actions counted separately.', 'note'));
+    for (const id of source.counted_ids) {
+      const vote = source.votes?.find(v => v.id === id);
+      const action = evidence.get(id)?.action || vote?.action || 'Action';
+      const parts = [action + ' (' + id + ')'];
+      if (vote) {
+        parts.push('weight ' + vote.weight, 'action factor ' + vote.action_weight, 'recency factor ' + vote.recency_weight);
+      }
+      block.append(element('p', parts.join(' · '), 'note'));
+    }
+    scores.append(block);
+  }
+  box.append(scores);
+  openDialog(entry.edited ? 'Original suggestion' : 'Why Written asked', false);
+}
+
+function edit(entry, node) {
+  const words = $('words'), type = $('type');
+  words.value = entry?.label || '';
+  type.value = entry?.kind || 'interest';
+  $('submit').textContent = entry ? 'Save correction' : 'Add to list';
+  $('editNote').textContent = entry
+    ? 'Saving confirms this version as true.' + (entry.picked ? ' You can star it again after editing.' : '')
+    : 'Your entry will be marked true. You can star or hide it in the list.';
+  const validate = () => {
+    $('submit').disabled = !words.value.trim() ||
+      (entry && words.value.trim() === entry.label && type.value === entry.kind);
+  };
+  $('editor').oninput = validate;
+  validate();
+  $('editor').onsubmit = event => {
+    event.preventDefault();
+    if ($('submit').disabled) return;
+    const fields = {label:words.value.trim(), kind:type.value};
+    dialog.close();
+    if (entry) respond(node, 'correct', fields);
+    else {
+      record('add', 'U-' + uid(), fields);
+      resetFilter();
+      render();
+      $('rows').firstElementChild.scrollIntoView({block:'nearest'});
+    }
+    words.value = '';
+  };
+  openDialog(entry ? 'Correct this entry' : 'Add a missing entry', true);
+  words.focus();
+}
+
+function listRow(entry, position, picks) {
+  const row = element('article', '', 'entry');
+  const top = element('div', '', 'row');
+  const label = element('h2', entry.label, 'label');
+  label.dir = 'auto';
+  label.tabIndex = -1;
+  const tools = element('div', '', 'tools');
+  const act = action => () => respond(label, action);
+  const state = [entry.added && 'Added by you', entry.edited && 'Corrected',
+    entry.hidden && 'Hidden', entry.answer === 'skip' && 'Skipped'];
+  top.append(element('span', entry.kind, 'tag'), element('span', state.filter(Boolean).join(' · '), 'state'));
+  if (entry.original) tools.append(button(entry.edited ? 'Original evidence' : 'Why Written asked', 'quiet why', () => explain(entry)));
+  for (const answer of ['no','yes']) {
+    const active = entry.answer === answer;
+    const control = button(answer === 'yes' ? 'Yes' : 'No', answer, act(answer), active);
+    if (active) control.onclick = null;
+    tools.append(control);
+  }
+  tools.append(button('Correct', 'quiet', () => edit(entry, label)),
+    button(entry.hidden ? 'Restore' : 'Hide', 'quiet', act(entry.hidden ? 'restore' : 'hide')));
+  if (entry.answer === 'yes') {
+    const star = button(entry.picked ? '★ Starred' : '☆ Star', 'pick', act(entry.picked ? 'unpick' : 'pick'), !!entry.picked);
+    star.disabled = !entry.picked && picks >= 10;
+    tools.append(star);
+  }
+  row.append(top, label, tools);
+  observe(label, entry, position);
+  return row;
+}
+function resetFilter() {
+  $('search').value = '';
+  $('filter').value = 'all';
+}
+function inventory() {
+  const all = Array.from(states.values());
+  const picks = all.filter(s => s.picked).length;
+  $('picks').textContent = '★ ' + picks + ' of 10 starred';
+  const query = $('search').value.trim().toLocaleLowerCase();
+  const filter = $('filter').value;
+  const matches = all.filter(s => s.label.toLocaleLowerCase().includes(query) &&
+    (filter === 'all' || s.kind === filter || s.answer === filter || s[filter] === true ||
+    (filter === 'open' && (!s.answer || s.answer === 'skip'))));
+  const rows = $('rows');
+  rows.replaceChildren();
+  const sorted = matches.filter(s => s.added).reverse().concat(matches.filter(s => !s.added));
+  sorted.forEach((entry, i) => rows.append(listRow(entry, i + 1, picks)));
+  if (!matches.length) rows.append(element('p', all.length ? 'No matching entries.' : 'You can add your first entry above.', 'note'));
+}
+
+function render(requested = surface) {
+  observer.disconnect();
+  labels.clear();
+  const index = queue.findIndex(card => !states.get(card.id).answer);
+  const done = index < 0;
+  const cards = requested === 'cards' && !done;
+  const next = cards ? 'cards' : 'list';
+  const changed = surface !== next;
+  if (changed) {
+    exposed.clear();
+    resetFilter();
+    window.scrollTo(0, 0);
+  }
+  surface = next;
+  $('questions').disabled = done;
+  $('questions').textContent = done ? 'Questions complete' : 'Questions';
+  $('questions').hidden = queue.length === 0;
+  $('questions').setAttribute('aria-pressed', cards);
+  $('inventory').setAttribute('aria-pressed', !cards);
+  $('total').textContent = states.size;
+  $('cards').hidden = !cards;
+  $('list').hidden = cards;
+  if (cards) {
+    const entry = states.get(queue[index].id);
+    $('step').textContent = (index + 1) + ' of ' + queue.length;
+    $('progress').max = queue.length;
+    $('progress').value = index;
+    $('kind').textContent = entry.kind;
+    $('question').textContent = entry.label;
+    $('why').onclick = () => explain(entry);
+    observe($('question'), entry, index + 1);
+    $('question').focus({preventScroll:true});
+  } else {
+    $('status').textContent = done && queue.length ? 'Questions complete. You can revisit any answer here.' : '';
+    inventory();
+    if (changed) $('heading').focus({preventScroll:true});
+  }
+}
+$('inventory').onclick = () => render('list');
+$('questions').onclick = () => render('cards');
+$('search').oninput = $('filter').onchange = () => render('list');
+$('add').onclick = () => edit();
+for (const action of ['no','yes','skip']) $(action).onclick = () => respond($('question'), action);
+
+const promptCard = $('prompt');
+let pointer;
+promptCard.onpointerdown = event => {
+  if (!event.isPrimary || event.button || event.target.closest('button')) return;
+  pointer = event;
+  promptCard.setPointerCapture(event.pointerId);
+};
+function swipe(event) {
+  if (pointer?.pointerId !== event.pointerId) return;
+  const dx = event.clientX - pointer.clientX, dy = event.clientY - pointer.clientY;
+  if (Math.abs(dx) > Math.max(70, 1.5 * Math.abs(dy))) return dx > 0 ? 'yes' : 'no';
+}
+promptCard.onpointermove = event => { promptCard.dataset.swipe = swipe(event) || ''; };
+promptCard.onpointercancel = () => { pointer = null; delete promptCard.dataset.swipe; };
+promptCard.onpointerup = event => {
+  const action = swipe(event);
+  promptCard.onpointercancel();
+  if (action) respond($('question'), action);
+};
+
+$('download').onclick = () => {
+  checkVisible();
+  const blob = new Blob(['\uFEFF', JSON.stringify(log, null, 2)], {type:'application/json;charset=utf-8'});
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = 'written-feedback-' + participant_id + '-' + run_id.slice(0, 8) + '.json';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+};
+$('version').textContent = packet.model_version + ' · Participant ' + participant_id;
+render('cards');
+</script>
+</body>
+</html>
