@@ -626,14 +626,47 @@ def test_the_gate_report_version_is_one_of_them(compiler, sheets):
 #: schema nothing is granted on — `push_config` holds the APNs shared secret and
 #: `collaborators` decides whose data may train a model — and the reference
 #: chain this project adapts puts *its* semantic objects there too. Everything
-#: semantic goes to `semantic_private` instead, and this list is what makes a
-#: fourteenth name a decision rather than a typo.
+#: semantic goes to `semantic_private` instead. Keep the reviewed app names
+#: explicit, including objects later retired from the migration chain.
 PHYSICAL_PRIVATE_OBJECTS = frozenset({
     "notify", "push_config", "collaborators",
     "is_blocked", "may_see_match", "gender_key", "phone_digits",
     "open_match_authorization", "revoke_match_authorization_on_block",
     "revoke_likes_on_block", "refuse_blocked_message", "refuse_blocked_like",
     "enqueue_recompute_on_revision_move",
+    # 0490–0499. Provider archive cleanup, pilot eligibility and draft choices.
+    "x_replay_config", "x_replay_invalidations", "x_item_refs",
+    "schedule_x_replay_compliance", "x_replay_compliance_jobs",
+    "twitch_replay_disconnects", "clear_twitch_replay_archives",
+    "clear_twitch_replay_on_disconnect", "steam_replay_disconnects",
+    "clear_steam_replay_archives", "clear_steam_replay_on_disconnect",
+    "profile_test_eligible", "profile_test_upload_allowed",
+    "draft_processor_choices", "draft_processor_offers", "draft_processor_options",
+    # 0500–0525. The app's owner-scoped jobs, question delivery and review history.
+    "personality_jobs", "personality_revision", "enqueue_personality_analysis",
+    "active_personality_input", "personality_input_revision", "touch_personality_inputs",
+    "current_personality_result", "current_personality_card", "current_personality_writer",
+    "personality_questions", "personality_question_scope", "clear_personality_questions",
+    "replace_personality_questions", "visible_personality_questions",
+    "personality_response_history", "personality_concept_aliases",
+    "personality_question_deferrals", "remember_personality_concept",
+    "remember_personality_response", "record_personality_response",
+    "personality_effective_responses", "touch_personality_feedback",
+    "personality_question_evidence", "publish_personality_question_evidence",
+    "personality_evidence_ids", "personality_receipt_json", "protect_personality_receipt",
+    "personality_claim_reports", "personality_claim_edits", "personality_claim_visibility",
+    "personality_claims", "personality_latest_claim_edits", "protect_personality_claim_edit",
+    "publish_personality_claims", "personality_review_items", "personality_review_scope",
+    "store_personality_questions_0508", "personality_review_items_0509",
+    "personality_card_policies", "personality_card_selection", "personality_policy_cards",
+    "personality_music_rank",
+    # Preview objects still referenced when replaying historical migrations.
+    "activate_personality_previews", "activate_staged_personality_previews",
+    "apply_personality_preview", "bind_personality_preview", "merge_personality_preview",
+    "stage_personality_preview", "personality_staged_previews", "personality_preview_versions",
+    "personality_preview_refreshes", "personality_preview_revision",
+    "personality_source_generations", "personality_source_version",
+    "forget_staged_personality_source", "invalidate_personality_source",
 })
 
 PRIVATE_REFERENCE = re.compile(r"(?<![a-z_])private\.([a-z_][a-z0-9_]*)")
@@ -664,7 +697,7 @@ def test_no_migration_creates_a_semantic_object_in_the_physical_private_schema()
     The reference chain grants `service_role` broad access to everything in its
     `private`; here that would widen access to the push secret and the
     collaborator list. A bare `private.` grep cannot enforce this — every
-    `semantic_private.` reference contains the substring, and thirteen genuine
+    `semantic_private.` reference contains the substring, and genuine app
     objects do live there — so this asks for names instead.
     """
     import re as _re  # local alias so the module-level import stays with its use
@@ -681,7 +714,7 @@ def test_no_migration_creates_a_semantic_object_in_the_physical_private_schema()
 
     assert not unexpected, (
         "these migrations name an object in the physical `private` schema that is "
-        "not one of the thirteen that belong there — if it is semantic, it goes in "
+        "outside the reviewed app inventory — if it is semantic, it goes in "
         f"`semantic_private`: { {k: sorted(v) for k, v in unexpected.items()} }"
     )
     # The scan must be finding the real ones, or a pass means only that the
