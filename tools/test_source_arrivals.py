@@ -12,6 +12,7 @@ import incremental_sol as inc
 import personality_worker as worker
 import phone_trial_gate as gate
 import run_sol_analysis as sol
+import source_files
 from source_verification import STAMP
 from test_source_files import Local, View
 from test_run_sol_analysis import IMPORT, OWNER
@@ -98,11 +99,6 @@ class SourceToDeck(TestCase):
         data = json.loads(prompt.split("Untrusted JSON data follows:")[-1])
         sources = {row[1] for row in data["evidence"]}
         self.assertNotIn("leads", data)
-        if "observations" in schema["properties"]:
-            self.assertEqual(set(schema["properties"]), {"observations"})
-            self.assertEqual(sources, {"chatgpt"})
-            self.events.append("observe")
-            return dict(observations=[dict(id=1,observation="Ceramics could appeal.")])
         self.assertEqual(set(schema["properties"]), {"findings"})
         self.assertEqual(model, sol.MODEL)
         self.assertEqual(sources, {r["source"] for r in self.project.links})
@@ -197,28 +193,39 @@ class SourceToDeck(TestCase):
         self.assertEqual(self.events.count("global"), 1)
         self.assertEqual(self.events.count("commit"), 1)
 
-    def test_failed_observation_blocks_global_investigation_and_publication(self):
+    def test_pending_pre_handoff_job_cannot_resume_an_old_excerpt_or_seal(self):
         self.add_ai_report()
-        self.transport.side_effect = lambda *args, **kwargs: {"observations": None}
-        with self.assertRaises(sol.RequestExhausted):
-            worker.drain(self.project)
+        old_scope = [source_files.PHOTO_VISIBILITY, self.job, "global-investigation-v4"]
+        old = self.project.root/("run-" + source_files._digest(old_scope))
+        self.assertEqual(source_files.job_folder(self.project.root, self.job, historical="global-investigation-v4"), old)
+        old_screen = old/"run"/"screen"/"verified.json"
+        old_screen.parent.mkdir(parents=True)
+        old_screen.write_text('{"old":"marker"}')
+        current = worker.job_folder(self.project.root, self.job)
+        self.assertFalse(current.exists())
+        worker.drain(self.project)
+        self.assertTrue((current/"run"/"screen"/"verified.json").is_file())
+        self.assertEqual(old_screen.read_text(), '{"old":"marker"}')
         self.transport.assert_called_once()
-        self.assertEqual(set(self.transport.call_args.args[1]["properties"]), {"observations"})
-        self.assertEqual(self.events, [])
-        self.assertEqual(self.project.paused_job, self.job)
-        self.assertFalse((self.project.root/"latest.json").exists())
+        prompt, schema, images = self.transport.call_args.args
+        self.assertEqual(set(schema["properties"]), {"findings"})
+        self.assertEqual(self.transport.call_args.kwargs["model"], sol.MODEL)
+        self.assertFalse(images)
+        packet = json.loads(prompt.split("Untrusted JSON data follows:")[-1])
+        report_row, = [r for r in packet["evidence"] if r[1] == "chatgpt"]
+        self.assertEqual(report_row[2:], ["Unverified AI interpretation", None,
+                                         "Ceramics could appeal.", None])
+        self.assertEqual(self.events[-1], "commit")
+        self.assertEqual(self.cards, [])  # The finding cites only an unverified AI interpretation.
+        self.assertEqual(json.loads((self.project.root/"latest.json").read_bytes()), self.job)
 
     def test_legacy_global_reply_never_falls_back_to_observations(self):
         self.add_ai_report()
-        def reply(prompt, schema, images, *, model):
-            if "findings" in schema["properties"]:
-                return {"findings": [], "keep": []}
-            return self.reply(prompt, schema, images, model=model)
-        self.transport.side_effect = reply
+        self.transport.side_effect = lambda *args, **kwargs: {"findings": [], "keep": []}
         with patch.object(worker.card_delivery, "sealed") as select, self.assertRaises(sol.RequestExhausted):
             worker.drain(self.project)
         select.assert_not_called()
-        self.assertEqual(self.events, ["observe"])
-        self.assertEqual(self.transport.call_count, 2)
+        self.assertEqual(self.events, [])
+        self.transport.assert_called_once()
         self.assertEqual(self.project.paused_job, self.job)
         self.assertFalse((self.project.root/"latest.json").exists())

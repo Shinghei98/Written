@@ -68,7 +68,7 @@ def _inventory(root, index, proof):
     for card in index.values():
         source = workload._source(card["source"])
         prepared[source].append(observation_tag(card))
-        if not card.get("photo") and not recall.needs_observation(card):
+        if not card.get("photo"):
             literal[source].append(observation_tag(card))
         originals[card["id"]] = source
         if card.get("mirror"):
@@ -183,7 +183,7 @@ class Session:
                     _coverage(job, {}, code if code in known else "reader-failed")
                 raise
             if workload.ENABLED:
-                _coverage(job, result)
+                _coverage(job, result, "invalid-photo-response" if "failures" in result.get("extraction", {}) else None)
             return result
 
     def _read_packet(self, job, cache, verify):
@@ -215,7 +215,7 @@ class Session:
         with lock:
             workload.mark("request_lock_acquired")
             saved = self._get(name)
-            if saved is None and (name in self.exhausted or self._get(name+".rejected") == key):
+            if job.task != "vision" and saved is None and (name in self.exhausted or self._get(name+".rejected") == key):
                 raise sol.RequestExhausted("invalid-envelope")
             if local.exists() and (saved is None or recall.load(local) != saved):
                 # Two equal prompts may describe different occurrences. A
@@ -239,7 +239,13 @@ class Session:
                         if workload.ENABLED:
                             workload.mark("slot_acquired", occupied=_SLOTS.busy, capacity=_SLOTS.limit)
                         try:
-                            result = sol._read(job, cache, guard, prepared=prepared)
+                            if job.task == "vision":
+                                result = self._read_photo(job, cache, guard, prepared, name)
+                                if "failures" in result.get("extraction", {}):
+                                    self._record(job, key, result)
+                                    return result
+                            else:
+                                result = sol._read(job, cache, guard, prepared=prepared)
                         except sol.RequestExhausted as exc:
                             if str(exc) == "invalid-envelope":
                                 self._put(name+".rejected", key)
@@ -263,11 +269,29 @@ class Session:
                     self.stats[job.task].update({hit:1, "attempts":attempts,
                         "worker_ms":round((time.monotonic()-start)*1000)})
 
+    def _read_photo(self, job, cache, guard, prepared, name):
+        key = prepared[0]
+        marker = name + ".rejected"
+        failure = self._get(marker)
+        # Legacy markers contain just the key for the first rejected response.
+        reasons = ["previous response rejected (detail unavailable)"] if failure == key else list(failure or [])
+        while len(reasons) < 2:
+            try:
+                return sol._read(job, cache, guard, prepared=prepared)
+            except sol.PhotoReplyError as exc:
+                reasons.append(str(exc))
+                self._put(marker, reasons)
+                sol._progress(f"vision {key[:12]} rejected attempt {len(reasons)}: {exc}")
+        return dict(observations={c["id"]: "unresolved" for c in job.cards},
+                    extraction=dict(request=key, model=job.model, failures=reasons),
+                    items=[], missing=len(job.cards), rejected={"invalid-photo-response": 1})
+
     def _record(self, job, key, result):
         # Counts and fixed validator codes only. The raw reply stays in the
         # authenticated owner cache. Never print model text or source IDs.
         counts = dict(task=job.task, model=job.model, sources=sorted({c["source"] for c in job.cards}),
-                      inputs=len(job.cards), accepted=len(result.get("observations", result["items"])),
+                      inputs=len(job.cards), accepted=(0 if "failures" in result.get("extraction", {})
+                                                       else len(result.get("observations", result["items"]))),
                       missing=result.get("missing", 0), rejected=dict(result.get("rejected", {})))
         with self.metrics_lock:
             self.coverage.append(dict(counts, request=key))
@@ -277,7 +301,7 @@ class Session:
     def observe(self, root, index):
         """Use the literal record unless its content must first be transcribed."""
         scans = recall.scans(root, index)
-        images, reports, repeated = {}, [], {}
+        images, repeated = {}, {}
         for key, card in index.items():
             if card.get("photo"):
                 # Share a visual description only. Each occurrence keeps its own
@@ -287,10 +311,7 @@ class Session:
                     repeated[key] = images[digest]["id"]
                 else:
                     images[digest] = card
-            elif recall.needs_observation(card):
-                reports.append(card)
-        jobs = [sol.Job("observe", dict(evidence=sol._rows(group)), group, sol.VISION)
-                for group in sol._chunks(reports)]
+        jobs = []
         for group in sol._chunks(images.values(), limit=25):
             paths = [root/"vision"/scans[c["id"]]["image"] for c in group]
             jobs.append(visual_job(group, scans, paths))

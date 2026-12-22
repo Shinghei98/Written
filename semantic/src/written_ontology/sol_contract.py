@@ -1,7 +1,7 @@
 """Validate claims against the one global observation inventory."""
 from __future__ import annotations
 
-DISCOVERY_POLICY = "global-investigation-v2"
+DISCOVERY_POLICY = "global-investigation-v4"
 
 _CLAIM_KEYS = {"label", "kind", "confidence", "reason", "ids"}
 _KINDS = ("interest", "experience", "pattern")

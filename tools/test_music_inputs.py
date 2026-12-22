@@ -33,7 +33,7 @@ class MusicInputs(TestCase):
         cards = list(source_index(folder/"out").values())
         job = direct_claims.investigation(cards)
         self.assertEqual(job.task, "fusion")
-        self.assertEqual(set(job.payload), {"evidence"})
+        self.assertEqual(set(job.payload), {"evidence", "by_field"})
         return job
 
     def test_repeated_or_delimited_fields_preserve_public_identity(self):

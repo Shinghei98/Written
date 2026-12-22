@@ -1,4 +1,4 @@
-"""Structural vocabulary from docs/WRITTEN-ONTOLOGY.md. Term names stay open."""
+"""Registry vocabulary. The ontology handbook defines the ten term types."""
 
 from collections.abc import Mapping, Sequence
 from types import MappingProxyType
@@ -15,6 +15,21 @@ DOMAINS = (
     "Vehicles & transportation", "Home & gardening", "Education & career",
     "Social life & community", "Lifestyle & routines",
 )
+
+NONMUSIC_DOMAINS = tuple(d for d in DOMAINS if d != "Music")
+
+
+MUSIC_ROLES = frozenset({"Singer", "Rapper", "Composer", "Songwriter", "Lyricist", "Music producer",
+                        "Conductor", "DJ", "Instrumentalist"})
+
+
+def card_identity_supported(kind, domains, *, roles=(), subtypes=()):
+    """A music identity remains evidence-only even when it has other roles or domains."""
+    if kind not in {"person", "group"}:
+        return True
+    return (any(d in NONMUSIC_DOMAINS for d in domains) and "Music" not in domains
+            and MUSIC_ROLES.isdisjoint(roles) and "Musical group" not in subtypes)
+
 
 # Person roles and Activity parents are separate from subtypes.
 SUBTYPES = MappingProxyType({

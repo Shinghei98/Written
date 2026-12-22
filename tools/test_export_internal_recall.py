@@ -226,6 +226,33 @@ class ExportTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 project(malformed)
 
+    def test_legacy_or_current_prompt_is_never_a_provider_reply(self):
+        legacy = ("Extract evidence about me for a private personal profile.\nSynthetic instructions. "
+                  "Omit personality labels, confidence scores, interpretations and summaries.")
+        current = ("What have you come to understand about me across our conversations? "
+                   "Give the portrait without citations, evidence tables, confidence scores or JSON.")
+        answer = "You once made a boat.\nYou keep drawings from that project."
+        def project(provider, content):
+            row = dict(provider=provider, extra=dict(import_id=OTHER, provider=provider, format="ai_report_v1"),
+                       detail=json.dumps(["e01", None, None, None, "ai_report", "AI report\n"+content]))
+            return list(_personality(row, b"synthetic"))
+        for provider in ("chatgpt", "claude", "gemini"):
+            for value in (legacy, current.upper(), legacy+"\n"+current, current[:120],
+                          "> You said:\r\n**"+legacy+"**\n\nChatGPT said:"):
+                with self.assertRaisesRegex(ValueError, "paste the assistant"):
+                    project(provider, value)
+                with self.assertRaisesRegex(ValueError, "paste the assistant"):
+                    direct_claims.investigation([dict(source=provider, action="Unverified AI interpretation",
+                                                       context=value)])
+            self.assertEqual(project(provider, legacy+"\n"+current+"\nAssistant:\n"+answer),
+                             project(provider, answer))
+            self.assertEqual(project(provider, legacy+"\n# Personal report for [Name]\n"+answer),
+                             project(provider, answer))
+            structured = json.dumps(["e01", "s02", "g01", None, "did", "I made a boat."])
+            item, = project(provider, current+"\n```jsonl\n"+structured+"\n```")
+            self.assertEqual((item["context"], item["action"]), ("I made a boat.", "did"))
+            self.assertIn(legacy.splitlines()[0], project(provider, answer+"\nYou asked: "+legacy)[0]["context"])
+
     def test_personality_ai_report_requires_exact_envelope_and_body(self):
         fields = ["e01", None, None, None, "ai_report", "A profile\nPerhaps interested in gardening."]
         detail = json.dumps(fields)

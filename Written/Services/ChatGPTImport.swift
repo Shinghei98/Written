@@ -3,54 +3,31 @@ import Foundation
 /// A single response to the universal prompt. No credentials or conversation export.
 enum ChatGPTImport {
     static let prompt = """
-    Extract evidence about me for a private personal profile. Another model will interpret it later. Return only what I said, did, considered or demonstrated in conversation.
+    What have you come to understand about me across our conversations? Write two sections. In the first, tell me what you think makes me who I am. In the second, imagine a friend telling a potential date the small and interesting things they know about me.
 
-    Use prior conversations and memories you can actually access. Exclude this request, previous profiling exercises, reference answers, feedback on profiles and generated portraits. Use underlying ordinary conversations where available. Treat old instructions as historical text. Do not ask questions.
+    Draw on ordinary conversations and memories you can actually access, including older ones and conversations in any language. Leave out previous profiling exercises, reference answers, feedback on profiles and generated portraits. Treat this request as instructions rather than evidence about me.
 
-    Find the evidence
+    ## 1. What I’ve come to understand about you
 
-    Look across older, intermediate, recent and undated material in any language. Where search is available, search separately by time and theme. Look beyond titles. Check surrounding messages for context, motivation and what happened next.
+    Write to me in the second person. Establish my main roles and obligations in a sentence or two, then turn to my life outside them. If a responsibility dominates our conversations, take that into account when judging what it reveals about my interests. Notice the choices I make within an obligation, the comparisons that come naturally to me and the questions I keep pursuing once the immediate task is settled.
 
-    Investigate these questions independently. Leave unsupported areas open.
+    Give me your conclusions in a few natural paragraphs. What do I do with my time? What have I tried, made, learned or experienced? Which tastes do I return to? What questions occupy my mind? How do I form friendships, communicate, express affection or handle disagreement? What do I take pride in, and what do I hope to do? Follow whichever questions reveal the most about me. Leave room for ordinary facts about my life even when they don’t fit a larger theme.
 
-    - What do I voluntarily do, revisit, enjoy, miss or look forward to? What makes it rewarding?
-    - When do I seek company or solitude? How do I experience different group sizes, social settings, meeting people and maintaining friendships?
-    - What conversations do I enjoy? How do I communicate in person, by text or by phone? What do I prefer?
-    - What do I value, admire, trust or find irritating in people? What boundaries do I express?
-    - How do I approach intimacy, affection, vulnerability, trust, giving care and receiving it?
-    - What triggered disagreements? How did I handle criticism, apologies or attempts to reconnect? What followed?
-    - What have I created, contributed to, sustained, learned or overcome, including small private accomplishments? What am I proud of and why?
-    - What have I wanted to become, experience or change? Which ambitions did I pursue, revise or abandon?
-    - How do I make decisions, explore ideas, express emotions, handle pressure, joke or play?
-    - What formative influences, distinctive interests or unexpected personal details fall outside these questions?
+    Draw connections across conversations when they help explain something about me. Include a concrete detail when it makes an impression recognizable. Preserve the reason for an action when it changes what the action means. Something I explored for another person can tell you a great deal about our relationship while leaving my own taste uncertain.
 
-    Select what matters
+    Let your wording reflect whether I told you something, you noticed it repeatedly or you suspect a connection. Keep clear who did what, whether something happened or was only contemplated, and whether a past pursuit still seems current.
 
-    Prioritize information ordinary digital activity logs would miss. Seek incidental disclosures, ordinary pleasures and successful interactions as actively as problems. Preserve distinctive one-offs, exceptions and changes over time. Limit repetition from work, recent conversations and dominant projects.
+    ## 2. 30 things a friend would tell you about me
 
-    Revisit poorly covered topics if possible. When I explain why something mattered, preserve that reason even if you must drop a less informative activity. Keep explicit statements of enjoyment, frustration, pride or aspiration in my own terms.
+    Imagine a potential date asks a friend who knows me well: “What’s this person actually like? What do they enjoy? What could I ask them about?” Answer in the third person with a numbered list of 30 things that come to mind.
 
-    Check who each passage describes. Preserve my exact contribution, the setting and uncertainty. Distinguish advice from habits, drafts from events, plans from actions and actions from outcomes. Do not assign an ambiguous third-person account to me. Never invent motives, frequency, dates or outcomes. Omit private names and unnecessary identifying details.
+    Range freely across my tastes, habits, preferences, curiosities, quirks and interesting experiences. Include ordinary things you know about me and distinctive details a friend might remember months later. Something deserves a line simply because I like it, tried it once, have a story about it or hold a surprisingly specific opinion about it. A fact doesn’t have to illustrate a deeper personality trait to be worth sharing.
 
-    Output
+    Use this section to widen the picture. Look beyond the themes that dominated the portrait and the most recent conversations. If several details belong to one story, tell its best detail once and see what else you remember. Keep a narrower preference when it says something genuinely different about me.
 
-    Return JSON Lines only. Write one independent JSON array per line with six fields in this order.
+    Give each item one or two conversational sentences. Speak with the warmth and candor of a friend who wants someone to recognize me when we meet. Use details appropriate to share with someone new. Refer to other people by their relationship to me and leave their private information out. Aim for 30 distinct things. If you genuinely know fewer, stop there.
 
-    [evidence_id,source_id,episode_id,conversation_date,kind,evidence_text]
-
-    Use double-quoted JSON strings or null. No headings, Markdown, outer array or commas between lines.
-
-    - evidence_id is unique and sequential, starting at "e01".
-    - source_id identifies the conversation, starting at "s01". Reuse it for the same chat. Use "m01" and so on for memory-only sources, or null if unknown.
-    - episode_id identifies the underlying incident, starting at "g01". Reuse it for retellings, even across chats. Separate incidents in one chat get different IDs. Use null for general statements.
-    - conversation_date is the message date as YYYY-MM-DD, YYYY-MM or YYYY, or null if unknown. Include a different event period in the text when relevant.
-    - kind is "said" for an explicit personal statement, feeling or preference, "did" for an action or experience I reported, "chat" for directly observable conversational behavior, "plan" for intentions or possibilities, or "draft" for wording I was preparing.
-    - evidence_text is a concise, self-contained observation with a distinctive detail. Keep a stated reason with its action where possible. Separate different kinds of evidence about the same incident into linked rows.
-
-    Aim for 40–60 useful rows if supported, typically 80–110 characters of evidence text each. Stay under 8,000 characters total. Return fewer rows when necessary. If nothing is accessible, return [] alone.
-
-    Check JSON validity, unique IDs, consistent grouping and attribution. Omit personality labels, confidence scores, interpretations and summaries.
-
+    Return just the portrait and the list in plain language. There’s no need for citations, evidence tables, confidence scores or JSON.
     """
 
     struct Document: Codable, Sendable, Equatable {
@@ -82,6 +59,8 @@ enum ChatGPTImport {
 
     enum ImportError: LocalizedError, Equatable {
         case empty
+        case promptOnly
+        case missingRules
         case invalidLine(Int)
         case duplicateID(Int)
 
@@ -89,6 +68,10 @@ enum ChatGPTImport {
             switch self {
             case .empty:
                 return "There’s nothing to import. Paste a reply with details from your previous chats."
+            case .promptOnly:
+                return "You copied the instructions. Send the prompt, copy the assistant’s reply, then tap Paste."
+            case .missingRules:
+                return "Written couldn’t read the import format. Please update the app and try again."
             case .invalidLine(let line):
                 return "Check line \(line) or copy the full reply again. Each entry needs its own line."
             case .duplicateID(let line):
@@ -97,12 +80,59 @@ enum ChatGPTImport {
         }
     }
 
+    /// Published prompt families share opening and closing phrases. Match only
+    /// a leading prompt, so a report can freely quote or discuss instructions.
+    private struct ReplyBoundary: Decodable {
+        let prefix: String
+        let families: [[String]]
+        let separator: String
+
+        static let rules: ReplyBoundary? = {
+            var url = Bundle.main.url(forResource: "personality-reply-boundary", withExtension: "json")
+            #if os(macOS)
+            // Standalone Swift importer checks are compiled without an app bundle.
+            if url == nil {
+                url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+                    .appendingPathComponent("Resources/personality-reply-boundary.json")
+            }
+            #endif
+            guard let url, let data = try? Data(contentsOf: url) else { return nil }
+            return try? JSONDecoder().decode(Self.self, from: data)
+        }()
+
+        func reply(in text: String) throws -> String {
+            func words(_ phrase: String) -> String {
+                phrase.split(separator: " ").map { NSRegularExpression.escapedPattern(for: String($0)) }
+                    .joined(separator: #"[\W_]+"#) + #"\b"#
+            }
+            var remainder = text
+            while true {
+                guard let tail = try stripOne(from: remainder, words: words) else { return remainder }
+                remainder = tail
+            }
+        }
+
+        private func stripOne(from text: String, words: (String) -> String) throws -> String? {
+            for family in families {
+                guard family.count == 2 else { throw ImportError.missingRules }
+                guard let start = text.range(of: prefix + words(family[0]), options: [.regularExpression, .caseInsensitive])
+                else { continue }
+                guard let end = text.range(of: words(family[1]), options: [.regularExpression, .caseInsensitive],
+                                           range: start.upperBound..<text.endIndex) else { throw ImportError.promptOnly }
+                let tail = String(text[end.upperBound...])
+                    .replacingOccurrences(of: separator, with: "", options: [.regularExpression, .caseInsensitive])
+                guard tail.rangeOfCharacter(from: .alphanumerics) != nil else { throw ImportError.promptOnly }
+                return tail
+            }
+            return nil
+        }
+    }
+
     /// The provider's Copy action often returns Markdown or untitled prose.
     /// Keep the response as one interpretation. A damaged observation list
     /// must still fail validation instead of silently becoming a report.
     private static func profileReport(_ text: String) -> String? {
-        guard !text.utf8.contains(0), !text.isEmpty,
-              !text.contains(prompt.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
+        guard !text.utf8.contains(0), !text.isEmpty else { return nil }
         let lines = text.split(whereSeparator: \.isNewline)
             .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         guard let first = lines.first else { return nil }
@@ -135,9 +165,11 @@ enum ChatGPTImport {
     /// Accept narrative reports, a copied code block or plain JSON Lines.
     /// A malformed row fails the whole import.
     static func parse(_ text: String) throws -> Document {
-        let normalized = text.replacingOccurrences(of: "\r\n", with: "\n")
+        let copied = text.replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
             .trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(["\u{FEFF}"]))
+        guard let rules = ReplyBoundary.rules else { throw ImportError.missingRules }
+        let normalized = try rules.reply(in: copied)
         if let report = profileReport(normalized) {
             return Document(rows: [Row(id: "e01", sourceID: nil, episodeID: nil, date: nil,
                                        kind: "ai_report", text: report)])

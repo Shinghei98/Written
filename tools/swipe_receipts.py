@@ -60,12 +60,12 @@ def _verify_ontology(info, records):
 # on disk cannot silently relabel the running process.
 def _implementation():
     tools = [Path(__file__).with_name(name + ".py") for name in
-             ("run_sol_analysis","direct_claims","music_catalogue","music_affiliations",
-              "music_questions","music_motivation","music_independence","sol_wire","sol_workload","incremental_sol",
-              "prepare_internal_recall","swipe_receipts","source_files",
+             ("run_sol_analysis","direct_claims","music_catalogue","music_works","music_dictionary","music_affiliations",
+              "sol_wire","sol_workload","incremental_sol",
+              "prepare_internal_recall","personality_reply","swipe_receipts","source_files",
               "personality_worker","publish_personality_result","internal_testers","refresh_personality_deck",
               "private_storage","incremental_ocr","standalone_photo_packets","source_verification","photo_verification","export_internal_recall",
-              "claim_review","card_delivery","live_card_policy","ontology_deck","card_learning",
+              "claim_review","memory_lists","card_delivery","live_card_policy","ontology_deck","card_learning",
               "topic_taxonomy","topic_metadata","conditional_questions","concise_questions",
               "concise_profile","role_questions")]
     package = Path(sq.__file__).parent
@@ -84,6 +84,10 @@ def _implementation():
     # Both the graph and the underlying action weights use a scoring.py.
     # Preserve package-relative names so neither can mask changes in the other.
     files = {"tools/"+p.name: p for p in tools}
+    for resource in ("personality-reply-boundary", "memory-sections"):
+        name = f"Written/Resources/{resource}.json"
+        files[name] = Path(__file__).resolve().parents[1] / name
+    files["docs/WRITTEN-ONTOLOGY.md"] = Path(__file__).resolve().parents[1]/"docs"/"WRITTEN-ONTOLOGY.md"
     files.update({p.relative_to(package.parent).as_posix(): p for p in semantic})
     return digest({name:sha256(p.read_bytes()).hexdigest() for name,p in files.items()})
 
@@ -257,7 +261,7 @@ def _preview_dir(root, import_id, *, create=False):
 def load_evidence(root, owner, import_id, qid, text, proof):
     """Resolve a verified private history item in the original owner's worker folder."""
     from prepare_internal_recall import _bytes
-    from source_files import job_folder
+    from source_files import HISTORICAL_READERS, job_folder
     root = Path(root)
     _require(json.loads(_bytes(root/"scope.json"))["owner_id"] == str(owner))
     verify(proof, owner, import_id, qid, text)
@@ -282,7 +286,7 @@ def load_evidence(root, owner, import_id, qid, text, proof):
         from written_ontology.v1.cards import POLICY
         current = ((proof.get("ontology") or {}).get("selection_version") == POLICY
                    and proof.get("implementation") == IMPLEMENTATION)
-        for generation in ((False,) if current else (False, "global-investigation-v1", "direct-evidence-v3", "direct-evidence-v2", "v8", True)):
+        for generation in ((False,) if current else (False, *HISTORICAL_READERS, "v8", True)):
             path = job_folder(root,job,historical=generation)/"sealed"/"predictions.json"
             if path.exists() or path.is_symlink():
                 raw = _bytes(path)

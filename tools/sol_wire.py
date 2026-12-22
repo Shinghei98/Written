@@ -4,7 +4,7 @@ from dataclasses import dataclass
 VERSION = "written-sol-wire-3"
 MARKER = "\n\nUntrusted JSON data follows:\n\n"
 
-_DIRECT = """f = findings. Each has t = target, s = [English name,clue,original,parent],
+_DIRECT = """f = findings. Each has t = target, s = [English name,clue,original,parent,list_class],
 r = evidence groups [role,id,...] with local integer IDs. Omit trailing empty strings
 in s. Use "" for an empty slot before another value. Put the source contributions
 in r. Keep the clue to a short phrase covering the decisive distinction or rival."""
@@ -65,6 +65,8 @@ def encode(job, raw):
         if "_wire" in row:
             return row["_wire"]
         fields = [row[k] for k in ("name", "reason", "original", "parent")]
+        if "list_class" in row:
+            fields.append(row["list_class"])
         while len(fields) > 1 and fields[-1] == "":
             fields.pop()
         return dict(t=row["target"], s=fields, r=[[g["role"], *g["ids"]] for g in row["evidence"]])
@@ -81,13 +83,17 @@ def _finding(row):
     # Preserve unreadable rows verbatim under a non-schema key. The signed
     # response stays immutable and the canonical validator rejects just that slot.
     if (not isinstance(row, dict) or set(row) != {"t", "s", "r"}
-            or not isinstance(row["s"], list) or not 1 <= len(row["s"]) <= 4
+            or not isinstance(row["s"], list) or not 1 <= len(row["s"]) <= 5
             or not isinstance(row["r"], list)
             or any(not isinstance(group, list) or len(group) < 2 for group in row["r"])):
         return {"_wire": row}
-    name, reason, original, parent = row["s"] + [""] * (4 - len(row["s"]))
-    return dict(target=row["t"], name=name, reason=reason, original=original, parent=parent,
-                evidence=[dict(role=g[0], ids=g[1:]) for g in row["r"]])
+    parts = row["s"]
+    name, reason, original, parent = parts[:4] + [""] * max(0, 4-len(parts))
+    finding = dict(target=row["t"], name=name, reason=reason, original=original, parent=parent,
+                   evidence=[dict(role=g[0], ids=g[1:]) for g in row["r"]])
+    if len(parts) == 5:
+        finding["list_class"] = parts[4]
+    return finding
 
 
 def expand(spec, lean):

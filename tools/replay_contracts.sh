@@ -277,7 +277,13 @@ apply_after "0515_z" "0523_z"
 apply_twice 0524_sealed_personality_deck.sql && run_contract 0524_sealed_personality_deck_contract
 # Same publication contract, new generation stamp and rejected predecessor.
 apply_twice 0525_two_stage_investigation.sql && run_contract 0524_sealed_personality_deck_contract
-apply_after "0525_z"
+apply_twice 0526_global_card_order.sql && run_contract 0524_sealed_personality_deck_contract
+apply_twice 0527_music_identity_evidence.sql && run_contract 0527_music_identity_evidence_contract
+apply_twice 0528_subject_identity_cards.sql && run_contract 0528_subject_identity_cards_contract
+apply 0529_memories_evidence_strength.sql && run_contract 0529_memories_evidence_strength_contract
+apply 0530_memories_report_provenance.sql && run_contract 0530_memories_report_provenance_contract
+apply_twice 0531_ranked_memory_lists.sql && run_contract 0531_ranked_memory_lists_contract
+apply_after "0531_z"
 
 # **The calibration and erasure lifecycle, once the whole chain exists.** It
 # seeds its own users and candidates, exercises the three client verbs through

@@ -51,10 +51,9 @@ class Integration(TestCase):
         with patch.object(runner, "_codex", side_effect=guided.model) as calls:
             new = guided.read()
         self.assertEqual(new,1)
-        self.assertEqual(calls.call_count,3)
-        self.assertTrue(any(call.args[2] for call in calls.call_args_list))
+        self.assertEqual([len(call.args[2]) for call in calls.call_args_list], [2, 0])
         self.assertEqual([set(call.args[1]["properties"]) for call in calls.call_args_list],
-                         [{"observations"}, {"observations"}, {"findings"}])
+                         [{"observations"}, {"findings"}])
         expected = self.check_snapshot(guided.run)
         self.assertEqual(guided.read(), new)
         self.assertEqual(self.check_snapshot(guided.run), expected)

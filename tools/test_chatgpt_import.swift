@@ -53,6 +53,28 @@ struct ChatGPTImportChecks {
             precondition(body.contains("You regularly") && body.contains("walking with friends"))
         }
 
+        let legacy = "Extract evidence about me for a private personal profile.\n" +
+            "Synthetic instructions. Omit personality labels, confidence scores, interpretations and summaries."
+        let rewrapped = "> You said:\r\n\r\n" + ChatGPTImport.prompt.uppercased()
+            .replacingOccurrences(of: " OUR ", with: "\n> OUR ")
+        for copy in [rewrapped, legacy, legacy + "\n\n" + rewrapped,
+                     "AI report\n**" + legacy + "**", String(legacy.prefix(90)),
+                     "Prompt:\n" + ChatGPTImport.prompt + "\nClaude said:"] {
+            do {
+                _ = try ChatGPTImport.parse(copy)
+                preconditionFailure("Imported an extractor prompt")
+            } catch ChatGPTImport.ImportError.promptOnly { }
+        }
+        let expected = try ChatGPTImport.parse(untitled)
+        let echoed = try ChatGPTImport.parse(legacy + "\n" + rewrapped + "\nChatGPT said:\n" + untitled)
+        precondition(echoed == expected)
+        for copy in [plain, fence + "\n" + plain + "\n" + fence, fence + "jsonl\n" + plain + "\n" + fence] {
+            let structured = try ChatGPTImport.parse(legacy + "\n\n" + copy)
+            precondition(structured == document)
+        }
+        let quotation = try ChatGPTImport.parse(untitled + "\n\nYou once used the question “" + legacy + "”")
+        precondition(quotation.isAIReport && quotation.rows[0].text.contains(legacy))
+
         let malformed = [
             "", "\n  ", "[]", " [ ] ", ChatGPTImport.prompt, "Summary", "{}",
             "Personal profile report\n\n", "Meeting notes\n\nA long paragraph.",

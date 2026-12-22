@@ -24,17 +24,42 @@ class PublicNames(TestCase):
         self.enterContext(patch.object(sol,"_codex",side_effect=AssertionError("offline only")))
         self.pair = dict(english="Han Mira",original="한미라")
 
-    def panel(self, key, label, subject, form="solo", **options):
-        row = dict(id=key,source="x",action="Bookmark",context=label,
+    def test_identity_roles_follow_typed_aliases_and_abstain_on_conflicts(self):
+        directory = public_names.Catalogue.published(
+            [("person", "poet", "Ada North", "詩人", "Ada North", "creator")],
+            identities=[
+                ("person", "poet", False, ["Ada North"]),
+                ("person", "pianist", True, ["Mira Bell", "鈴", "Winter"]),
+                ("person", "host", False, ["Winter"]),
+                ("group", "authors", False, ["Mira Bell"]),
+                ("creator", "ensemble", True, ["Open Fifth"]),
+                ("person", "untyped", None, ["River Reed"]),
+            ],
+        )
+        for spelling in ("鈴", "Mira Bell (鈴)", {"english": "Mira Bell", "original": "鈴"}):
+            self.assertIs(directory.music_identity("person", spelling), True)
+        self.assertIs(directory.music_identity("group", "Open Fifth"), True)
+        self.assertIs(directory.music_identity("group", "Mira Bell"), False)
+        self.assertIs(directory.music_identity("person", "詩人"), False)
+        for spelling in ("Winter", "Winter (詩人)"):
+            self.assertEqual(directory.music_identity("person", spelling), "ambiguous")
+        self.assertEqual(directory.music_identity("group", "鈴"), "ambiguous")
+        for spelling in ("River Reed", "Missing Person"):
+            self.assertIsNone(directory.music_identity("person", spelling))
+
+    def panel(self, key, label, subject, form="creator", **options):
+        context = f"Poetry reading and discussion: {label}" if form in ("creator","interest_group") else label
+        row = dict(id=key,source="x",action="Bookmark",context=context,
                    event=key,date="2026-01-01")
         name = subject.get("english", subject.get("term")) if isinstance(subject, dict) else subject
         original = subject.get("original", "") if isinstance(subject, dict) else ""
         return row, dict(target=form, name=name, original=original,
+                         parent="Literature" if form in ("creator","interest_group") else "",
                          enjoyment="targeted" if options.get("follow_up") else "context")
 
     def run_deck(self,*panels,excluded=()):
         rows = [row for row, _ in panels]
-        findings = [finding(spec["target"], spec["name"], n, original=spec["original"],
+        findings = [finding(spec["target"], spec["name"], n, original=spec["original"], parent=spec["parent"],
                             enjoyment=spec["enjoyment"]) for n, (_, spec) in enumerate(panels, 1)]
         data, _ = packet(rows, *findings, keys=[row["id"] for row in rows], snapshot="2026-01-15")
         return self.seal(data, excluded)
@@ -50,14 +75,14 @@ class PublicNames(TestCase):
         return out
 
     def test_only_cited_ocr_can_supply_the_name(self):
-        row, spec = self.panel("a", "A gallery poster", self.pair)
+        row, spec = self.panel("a", "A poetry reading poster", self.pair)
         row.update(source="photos", action="Screenshot", photo=True,
-                   scan=dict(kind="screenshot", metadata={}, ocr=["한미라"]))
+                   scan=dict(kind="screenshot", metadata={}, ocr=["Poetry reading with 한미라"]))
         card, = self.run_deck((row, spec))
         self.assertEqual(card["question"], "Do you like Han Mira (한미라)?")
         other = dict(row, id="b")
         row = dict(row, scan=dict(row["scan"], ocr=[]))
-        data, _ = packet([row, other], finding("solo", "Han Mira", 1, original="한미라"))
+        data, _ = packet([row, other], finding("creator", "Han Mira", 1, original="한미라", parent="Literature"))
         self.assertFalse(self.seal(data))
 
     def test_reverse_native_and_english_merge_without_citation_loss(self):
@@ -80,8 +105,9 @@ class PublicNames(TestCase):
                         event="a", date="2026-01-01")
         job, _ = bound([observed])
         check = Draft202012Validator(job.schema["properties"]["findings"]["items"])
-        for form in ("solo","creator","group","city","book","game","screen"):
-            row = finding(form, "Han Mira", 1, original="한미라")
+        for form in ("creator","interest_group","city","book","game","screen"):
+            row = finding(form, "Han Mira", 1, original="한미라",
+                          parent="Literature" if form in ("creator","interest_group") else "")
             check.validate(row)
             check.validate(dict(row, name="River", original=""))
             del row["original"]
@@ -111,7 +137,7 @@ class PublicNames(TestCase):
             ("movie","c","Salt","鹽","Salt","work"),
             ("movie","d","Sodium","鹽","Sodium","work"),
             ("movie","e","Dawn","晨","Dawn","work")])
-        for name,form in (("River","solo"),("Other Name","solo"),("Salt","screen"),
+        for name,form in (("River","creator"),("Other Name","creator"),("Salt","screen"),
                           ("鹽","screen"),("Dawn (Live)","screen"),("海 (Live)","screen")):
             self.assertFalse(self.run_deck(self.panel("a",name,name,form)))
         item, = self.run_deck(self.panel("a","Dawn","Dawn","screen"))
@@ -204,14 +230,14 @@ class PublicNames(TestCase):
         self.assertNotIn(legacy_key("Have you watched 한미라?"),mapping.obj)
 
     def test_unresolved_homonyms_and_unrelated_names_do_not_create_cards(self):
-        self.assertFalse(self.run_deck(self.panel("a","흰바다","흰바다","group")))
+        self.assertFalse(self.run_deck(self.panel("a","흰바다","흰바다","interest_group")))
         self.assertFalse(self.run_deck(self.panel("b","Instruments",self.pair)))
         a = self.panel("a","Spring",dict(english="Spring",original="春"),"book")
         b = self.panel("b","Spring",dict(english="Spring",original="봄"),"book")
         self.assertFalse(self.run_deck(a,b))
 
     def test_group_city_and_game_gates_use_final_wording(self):
-        for form,english,original in (("group","Winter Wind","冬風"),("city","Blue Harbour","藍港")):
+        for form,english,original in (("interest_group","Winter Wind","冬風"),("city","Blue Harbour","藍港")):
             item, = self.run_deck(self.panel("a",original,dict(english=english,original=original),form))
             self.assertIn(f"{english} ({original})",item["question"])
         play,taste = self.run_deck(self.panel("g","白星",dict(english="White Star",original="白星"),

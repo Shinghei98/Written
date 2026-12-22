@@ -71,9 +71,9 @@ def display(value):
 class Catalogue:
     """Only public canonical names. No user assertions, popularity or prior answers."""
     @classmethod
-    def published(cls, rows):
+    def published(cls, rows, *, identities=()):
         """Use only the canonical label and a compatible published entity type."""
-        def identities():
+        def names():
             for family, concept, english, original, preferred, category in rows:
                 if not preferred or not english or key(english) != key(preferred):
                     continue
@@ -84,10 +84,20 @@ class Catalogue:
                     # The historical dictionary also used original_label for
                     # short forms. Only trust cross-script pairs from it.
                     yield kind, concept, english, original if non_latin(original or "") else ""
-        return cls(identities())
+        catalogue = cls(names())
+        for kind, concept, music, labels in identities:
+            catalogue.music_roles[concept] = music
+            # Older creator records do not distinguish a person from a group.
+            kinds = ("person", "group") if kind == "creator" else (kind,)
+            for label in labels:
+                for target in kinds:
+                    catalogue.identity_labels[target, key(label)].add(concept)
+        return catalogue
 
     def __init__(self, rows):
         self.entries = defaultdict(dict)
+        self.identity_labels = defaultdict(set)
+        self.music_roles = {}
         for kind, concept, english, original in rows:
             try:
                 name = pair(dict(english=english, original=original or ""))
@@ -97,6 +107,26 @@ class Catalogue:
             # other spelling exists. It can still disambiguate an ID collision.
             for label in name.variants() if name else (english,):
                 self.entries[kind, key(label)][concept, name] = name
+
+    def music_identity(self, kind, value):
+        """True/False for a classified identity, None if unknown, 'ambiguous' on conflicts."""
+        if kind not in {"person", "group"}:
+            return None
+        name = pair(value)
+        labels = name.variants() if name else (display(value),)
+        matches = set()
+        other_kind = "group" if kind == "person" else "person"
+        opposite = False
+        for label in labels:
+            spelling = key(label)
+            matches.update(self.identity_labels.get((kind, spelling), ()))
+            # A dictionary translation can contribute names the graph spells differently.
+            for concept, _ in self.entries.get((kind, spelling), {}):
+                matches.add(concept)
+            opposite = opposite or (other_kind, spelling) in self.identity_labels or (other_kind, spelling) in self.entries
+        if len(matches) == 1:
+            return self.music_roles.get(next(iter(matches)))
+        return "ambiguous" if matches or opposite else None
 
 
 class Index:

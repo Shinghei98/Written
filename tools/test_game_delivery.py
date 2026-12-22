@@ -15,14 +15,14 @@ from test_swipe_feedback import OWNER, IMPORT, REV, database, permission, respon
 
 class GameDelivery(TestCase):
     def setUp(self):
-        data = report("Cloud Bay", "Day Hill", "Leaf Town", "Wind Band")
+        data = report("Cloud Bay", "Day Hill", "Leaf Town", "Aster Vale")
         for e in data["evidence"]:
             e.update(source="steam", action="Game in library")
         data["evidence"][0].update(action="Play time", context="Cloud Bay totals 80 hours")
-        data["evidence"][3].update(source="photos", action="Saved", context="Wind Band concert poster")
+        data["evidence"][3].update(source="photos", action="Saved", context="Poetry reading by Aster Vale")
         raw = receipts._json(bound(data, direct("game","Cloud Bay",1,"diagnostic","targeted"),
             direct("game","Day Hill",2,"targeted","targeted"), direct("game","Leaf Town",3),
-            direct("group","Wind Band",4))).encode()
+            direct("creator","Aster Vale",4,parent="Literature"))).encode()
         self.digest = receipts.sha256(raw).hexdigest()
         self.permission = permission()
         self.permission["inputs"][REV]["sources"].append("steam")
@@ -78,19 +78,16 @@ class GameDelivery(TestCase):
                                for v in labels], [(prior["provenance"]["receipt"], None),
                                                   (liked["provenance"]["receipt"], 0)])
 
-    def test_standalone_artist_retains_type_and_rejects_old_genre_gate(self):
-        artist = self.cards["Do you like Wind Band?"]
-        wire = self.bind(artist)
-        self.assertEqual(wire["artist_type"], "group")
-        self.assertFalse({"requires_yes", "requires_any_yes"} & wire.keys())
-        gated = deepcopy(artist)
-        gated["_trace"]["policy"]["requires_yes"] = gated["requires_yes"] = self.play["id"]
-        with self.assertRaises(ValueError):
-            card_delivery.validate([self.play, gated])
-        invalid = deepcopy(artist)
-        invalid["_trace"]["policy"].pop("artist_type")
-        with self.assertRaises(ValueError):
-            card_delivery.validate([invalid])
+    def test_live_publisher_rejects_artist_policy_even_on_a_current_person_receipt(self):
+        writer = self.cards["Do you like Aster Vale?"]
+        card_delivery.validate([writer])
+        for form in ("solo", "group"):
+            with self.subTest(form=form):
+                invalid = deepcopy(writer)
+                invalid.update(form=form, category="artist", artist_type=form)
+                invalid["_trace"]["policy"].update(category="artist", artist_type=form)
+                with self.assertRaises(ValueError):
+                    card_delivery.validate([invalid])
 
     def test_changed_gate_or_intent_fails_before_publication_and_on_receipt_read(self):
         for changes in (dict(requires_yes=self.other["id"]), dict(requires_yes=self.known["id"]),

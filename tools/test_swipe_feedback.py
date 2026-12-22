@@ -9,7 +9,7 @@ from uuid import UUID
 
 import swipe_feedback as sf
 import swipe_receipts as sr
-from source_files import job_folder
+from source_files import HISTORICAL_READERS, job_folder
 from test_run_sol_analysis import OWNER, IMPORT
 
 REV = "a"*64
@@ -221,7 +221,9 @@ class Receipts(TestCase):
     def test_pre_compaction_report_can_explain_an_old_swipe_but_cannot_resume(self):
         c, raw = packet()
         job = dict(import_id=IMPORT,revision=REV)
-        for generation in (True, "v8", "direct-evidence-v2"):
+        self.assertIn("global-investigation-v3", HISTORICAL_READERS)
+        self.assertIn("global-investigation-v4", HISTORICAL_READERS)
+        for generation in (True, "v8", *HISTORICAL_READERS):
             self.check_prior_generation(generation, c, raw, job)
 
     def check_prior_generation(self, generation, c, raw, job):

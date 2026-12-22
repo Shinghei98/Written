@@ -81,19 +81,16 @@ class Driver(unittest.TestCase):
         ids = {} if images else {row[1]:row[0] for row in evidence}
         if schema == runner.VISION:
             self.assertEqual(model, "gpt-6-luna")
-            if images:
-                self.assertEqual(data, {"evidence":[[1, ["Clay"]], [2, []]]})
-                self.assertEqual(len(images), len(evidence))
-                self.assertTrue(all(path.is_file() for path in images))
-                return dict(observations=[dict(id=1, observation="Clay tile"),
-                                          dict(id=2, observation="unresolved")])
-            self.assertEqual(set(ids), {"chatgpt"})
-            self.assertIn("Ceramics might appeal.", prompt)
-            return dict(observations=[dict(id=1, observation="Ceramics might appeal.")])
+            self.assertTrue(images)
+            self.assertEqual(data, {"evidence":[[1, ["Clay"]], [2, []]]})
+            self.assertEqual(len(images), len(evidence))
+            self.assertTrue(all(path.is_file() for path in images))
+            return dict(observations=[dict(id=1, observation="Clay tile"),
+                                      dict(id=2, observation="unresolved")])
         self.assertEqual(model, "gpt-6.2-sol")
         self.assertFalse(images)
         self.assertEqual(set(schema["properties"]), {"findings"})
-        self.assertEqual(set(data), {"evidence"})
+        self.assertEqual(set(data), {"evidence", "by_field"})
         self.assertIn("Ceramics might appeal.", prompt)
         self.assertIn("chatgpt", ids)
         targets = [ids["steam"], ids["amazon"]]
@@ -108,13 +105,13 @@ class Driver(unittest.TestCase):
         self.stage()
         with patch.object(runner, "_codex", side_effect=self.model) as transport:
             count = self.read()
-        self.assertEqual((count, transport.call_count), (1, 3))
+        self.assertEqual((count, transport.call_count), (1, 2))
         self.assertEqual([call.kwargs["model"] for call in transport.call_args_list],
-                         ["gpt-6-luna", "gpt-6-luna", runner.MODEL])
+                         ["gpt-6-luna", runner.MODEL])
         session = self.session()
         signed = [session._get(path.name) for path in session.root.glob("*.json")]
         self.assertEqual({r["task"]: r["model"] for r in signed},
-                         {"vision": "gpt-6-luna", "observe": "gpt-6-luna", "fusion": runner.MODEL})
+                         {"vision": "gpt-6-luna", "fusion": runner.MODEL})
         self.assertTrue(all(r["ontology"] == runner.DIRECT for r in signed))
         with patch.object(runner, "_codex", side_effect=AssertionError("cache should suffice")):
             self.assertEqual(self.read(), count)
@@ -161,28 +158,31 @@ class Driver(unittest.TestCase):
             runner._validate(job,dict(findings=findings,questions=[]))
 
     def test_model_selection_is_pinned_across_retries_and_cache_hits(self):
-        cards = [dict(id="e", source="chatgpt", action="Unverified AI interpretation",
-                      date=None, event=None, context="Clay workshop")]
-        payload = dict(evidence=runner._rows(cards))
-        first = runner.Job("observe", payload, cards, runner.VISION)
+        self.stage()
+        index = replay.source_index(self.run)
+        photo = next(c for c in index.values() if c.get("photo"))
+        scans = replay.scans(self.run, index)
+        path = self.run/"vision"/scans[photo["id"]]["image"]
+        def job():
+            return inc.visual_job([photo], scans, [path])
+        first = job()
         before = runner._request_key(first)
         with patch.dict(os.environ, WRITTEN_OBSERVATION_MODEL="gpt-5.6-luna"):
             self.assertEqual(runner._request_key(first), before)
-            second = runner.Job("observe", payload, cards, runner.VISION)
+            second = job()
             self.assertNotEqual(runner._request_key(second)[0], before[0])
-            self.assertEqual(runner.Job("vision", {}, [], runner.VISION).model, second.model)
-            self.assertEqual(direct_claims.investigation([dict(cards[0], observation="Clay")]).model,
-                             runner.MODEL)
+            report = next(c for c in index.values() if c["source"] == "chatgpt")
+            self.assertEqual(direct_claims.investigation([report]).model, runner.MODEL)
         raw = dict(observations=[dict(id=1, observation="Clay")])
         with (patch.object(runner.time, "sleep"),
               patch.object(runner, "_codex", side_effect=[runner.AnalysisError("network"), raw, raw]) as send):
             for job in (second, first, second, first):
-                self.assertEqual(runner._read(job, self.base)["observations"], {"e": "Clay"})
+                self.assertEqual(runner._read(job, self.base)["observations"], {photo["id"]: "Clay"})
             self.assertEqual([c.kwargs["model"] for c in send.call_args_list],
                              ["gpt-5.6-luna", "gpt-5.6-luna", "gpt-6-luna"])
         path = self.base/(before[0]+".json")
         original = replay.load(path)
-        for change in (dict(model=second.model), dict(task="vision"), dict(ontology="legacy")):
+        for change in (dict(model=second.model), dict(task="observe"), dict(ontology="legacy")):
             path.chmod(0o600)
             path.write_text(json.dumps(dict(original, **change)))
             with (patch.object(runner, "_codex") as send,
@@ -195,7 +195,7 @@ class Driver(unittest.TestCase):
             for model in ("", "unknown", runner.MODEL):
                 with (patch.dict(os.environ, WRITTEN_OBSERVATION_MODEL=model),
                       self.assertRaisesRegex(runner.AnalysisError, "invalid-observation-model")):
-                    runner.Job("observe", {}, [], runner.VISION)
+                    runner.Job("vision", {}, [], runner.VISION)
             fusion = direct_claims.schema()
             for task, schema, images in (
                 ("discover", fusion, ()), ("observe", fusion, ()), ("vision", fusion, ()),
@@ -240,7 +240,7 @@ class Driver(unittest.TestCase):
                     runner._run_codex("evidence", schema, [], model=model)
 
     def test_interruption_reuses_completed_calls_and_rejects_corrupted_owner_cache(self):
-        self.stage(False)
+        self.stage()
         def interrupted(prompt, schema, images, *, model):
             if model == runner.MODEL:
                 raise runner.AnalysisError("quota")
@@ -254,7 +254,8 @@ class Driver(unittest.TestCase):
             self.assertEqual(resumed.call_count, 1)
         # Corrupted owner caches matter when resuming an incomplete job.
         (self.run/"screen/verified.json").unlink()
-        path = next(self.session().root.glob("*.json"))
+        path = next(p for p in self.session().root.glob("*.json")
+                    if replay.load(p)["value"]["task"] == "fusion")
         entry = replay.load(path)
         # An empty source response is valid. Always change the signed bytes.
         entry["value"]["response"]["tampered"] = True
@@ -270,7 +271,7 @@ class Driver(unittest.TestCase):
         with patch.object(runner, "_codex", side_effect=self.model):
             self.read()
         files = [p for p in (self.run/".sol-jobs").glob("*.json") if p.name != "timing.json"]
-        self.assertEqual(len(files), 2)
+        self.assertEqual(len(files), 1)
         for path in files:
             path.chmod(0o600)
             path.write_text("{}")
@@ -280,12 +281,12 @@ class Driver(unittest.TestCase):
 
     def test_invalid_reader_is_quarantined_without_private_logs(self):
         self.stage(False)
-        with patch.object(runner, "_codex", return_value=dict(findings=[])) as model:
+        with patch.object(runner, "_codex", return_value=dict(observations=[])) as model:
             for _ in range(2):
                 with self.assertRaises(runner.RequestExhausted):
                     self.read()
         self.assertEqual(model.call_count, 1)
-        self.assertEqual(model.call_args.kwargs["model"], "gpt-6-luna")
+        self.assertEqual(model.call_args.kwargs["model"], runner.MODEL)
         self.assertFalse((self.run/"screen/verified.json").exists())
         self.assertNotIn("Clay", self.log.getvalue())
         self.assertNotIn("Private Title", self.log.getvalue())

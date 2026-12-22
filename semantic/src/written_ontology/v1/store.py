@@ -5,7 +5,7 @@ import json
 import sqlite3
 
 from . import diagnosticity, links
-from .catalogue import DIMENSIONS, INTERNAL, LEVELS, VERSION, validate_term
+from .catalogue import DIMENSIONS, INTERNAL, LEVELS, VERSION, card_identity_supported, validate_term
 from .claims import Packet, Proposition, alias_key, digest, encode, require_text
 
 
@@ -294,6 +294,12 @@ class Store:
     def review(self, owner, *, include_internal=False):
         """One private entry per proposition, with all supporting receipt references."""
         entries, _, _ = self._inventory(owner, include_internal=include_internal)
+        for entry in entries.values():
+            if entry["ask"] and entry["kind"] in {"person", "group"}:
+                term = self.term(entry["claim"]["term"])
+                meta = term["metadata"]
+                entry["ask"] = card_identity_supported(entry["kind"], meta["domains"],
+                                                       roles=meta["roles"], subtypes=meta["subtypes"])
         return list(entries.values())
 
     def _inventory(self, owner, *, include_internal):

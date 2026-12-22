@@ -25,7 +25,7 @@ Assess motive, strength and readings for the target itself. Support for the
 specific thing does not automatically establish a broader preference.
 For activities use subject {unit,term}. Use instrument with just the instrument
 name, language with the language being learned, collecting with the object in
-plural. For cooking and baking use that single word as both unit and term.
+plural. Preserve the reviewed experience at the level chosen by the investigator.
 For all other pursuits use pursuit with a standalone gerund phrase naming the
 sport, art or activity. Keep distinct independently chosen pursuits even if rare.
 Match the corresponding activity annotation to the same pursuit. Never split one
@@ -80,12 +80,6 @@ def resolve(form, subject, hints):
             if unit == "instrument" and text.isalpha() and text.istitle():
                 text = text.lower()
             text = f"{_ROLE[unit]} {text}"
-        elif unit in ("cooking", "baking"):
-            if name != unit:
-                return text, "recipe_detail"
-            text = unit
-        elif re.match(r"^(?:cooking|baking) .+", name):
-            return text, "recipe_detail"
         elif name.startswith("playing the "):
             text = "playing " + text.split(None, 2)[2]
         # The reviewed activity must be that pursuit or its supported parent.

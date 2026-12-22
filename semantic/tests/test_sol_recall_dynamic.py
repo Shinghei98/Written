@@ -118,18 +118,17 @@ class ParticipantRecall(TestCase):
             with self.subTest(notes=bad), self.assertRaises(ValueError):
                 recall.observe(index, bad, scans)
 
-    def test_ai_interpretation_preserves_original_and_only_accepts_exact_quotes(self):
+    def test_ai_interpretation_survives_without_extraction_and_rejects_stale_receipts(self):
         text = "The report suggests ceramics. It could be a gift."
         row = dict(id="T1", source="chatgpt", action="Unverified AI interpretation",
                    date=None, event=None, context=text)
-        excerpt = "It could be a gift."
-        observed = recall.observe({"T1": row}, {"T1": note(excerpt)}, {})
-        self.assertEqual(observed["T1"]["context"], text)
-        self.assertEqual(observed["T1"]["observation"], excerpt)
-        self.assertEqual(observed["T1"]["action"], row["action"])
-        for bad in ({}, {"T1": note("I love ceramics.")}):
-            with self.assertRaises(ValueError):
-                recall.observe({"T1": row}, bad, {})
+        index = {"T1": row}
+        observed = recall.observe(index, {}, {})
+        self.assertEqual(observed, index)
+        self.assertEqual(recall.investigable(observed), index)
+        for old_excerpt in ("unresolved", "It could be a gift."):
+            with self.subTest(old_excerpt=old_excerpt), self.assertRaises(ValueError):
+                recall.observe(index, {"T1": note(old_excerpt)}, {})
 
     def test_large_inventory_requires_the_final_partial_sheet_and_each_observation(self):
         count = 10001

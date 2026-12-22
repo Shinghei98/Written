@@ -6,37 +6,25 @@ import unittest
 from written_ontology.v1 import catalogue as c
 
 
-def handbook_table(handbook, heading):
-    section = handbook.split(f"### {heading}\n", 1)[1].split("\n### ", 1)[0]
-    rows = re.search(r"(?:^\|.*\n)+", section, flags=re.MULTILINE).group().splitlines()
-    return [[field.strip() for field in row.strip("|").split("|")] for row in rows[2:]]
-
-
 class CatalogueTests(unittest.TestCase):
     def test_handbook_alignment(self):
         handbook = (Path(__file__).resolve().parents[2] / "docs" / "WRITTEN-ONTOLOGY.md").read_text(
             encoding="utf-8"
         )
         self.assertTrue(handbook.startswith(f"# Written Ontology · v{c.VERSION}\n"))
-        names = handbook.split("**Ten types.** ", 1)[1].split(".", 1)[0]
-        self.assertEqual(c.TYPES, tuple(names.lower().replace(" and ", ", ").split(", ")))
-        domains = zip(*handbook_table(handbook, "Domains"), strict=True)
-        self.assertEqual(c.DOMAINS, tuple(label for column in domains for label in column))
-        self.assertEqual(len(set(c.DOMAINS)), 28)
-        roles = {
-            role: None if ceiling == "No deeper specialization" else ceiling
-            for ceiling, labels in handbook_table(handbook, "Person")
-            for role in labels.split(", ")
-        }
-        self.assertEqual(c.ROLES, roles)
-        self.assertEqual(len(c.ROLES), 74)
-        self.assertEqual(c.RELATIONSHIPS, tuple(
-            row[0].lower() for row in handbook_table(handbook, "User → Term")
-        ))
-        self.assertEqual(c.LINKS, tuple(
-            re.sub("[ /]", "_", row[0].lower()) for row in handbook_table(handbook, "Term → Term")
-        ))
-        self.assertEqual(len(set(c.LINKS)), 12)
+        rows = re.findall(r"^\| ([A-Za-z]+) \| (.+) \|$", handbook, re.MULTILINE)
+        types = [name.lower() for name, definition in rows if name != "Type" and definition.strip()]
+        self.assertCountEqual(c.TYPES, types)
+
+    def test_registry_vocabulary(self):
+        # The registry owns the detailed vocabulary independently of the term guide.
+        registry = c.registry()
+        self.assertEqual(len(set(registry["domains"])), 28)
+        self.assertEqual(len(registry["roles"]), 74)
+        self.assertEqual(len(set(registry["links"])), 12)
+        self.assertEqual(tuple(registry["relationships"]),
+                         ("interest", "dislike", "familiarity", "intention", "experience"))
+        c.validate_term("person", registry["domains"], [], dict.fromkeys(registry["roles"], ()))
 
     def test_registry_scope_and_isolation(self):
         export = c.registry()

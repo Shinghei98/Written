@@ -43,8 +43,7 @@ class SolPipelineTests(unittest.TestCase):
         one, two, many = (ranked(list(index)[:i]) for i in (1, 2, 100))
         self.assertGreater(two["score"], one["score"])
         self.assertLessEqual(many["score"], 72)
-        sparse = dict(one, label="Something else", sources=["other"])
-        self.assertIn("Something else", [c["label"] for c in pipeline._rank_order([many, sparse])])
+        self.assertEqual(many["event_count"], 100)
         for row in index.values():
             row.update(event="one outing", source="photos", action="On-device aggregate image label")
         self.assertEqual(ranked(index)["event_count"], 1)

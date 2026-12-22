@@ -5,9 +5,9 @@ from copy import deepcopy
 import re
 
 
-import card_learning
 import concise_profile as cp
 import concise_questions as cq
+import music_catalogue
 import ontology_deck
 from datetime import datetime, timezone
 import role_questions
@@ -29,8 +29,8 @@ VERSION = "written-card-policy-v2"
 FORMS = dict(city="visit", activity="participation", occasion="participation",
              screen="watch", game="play", book="read", topic="preference",
              specialty="preference", cuisine="preference", genre="preference",
-             group="preference", solo="preference", creator="preference")
-CATEGORIES = {"specialty": "topic", "group": "artist", "solo": "artist"}
+             creator="preference")
+CATEGORIES = {"specialty": "topic"}
 # Preserve the term type in the graph. Reuse existing phone intents for
 # typed preferences and public event actions from the direct reader.
 _RELATIONS = {**FORMS, **{f: "preference" for f in ontology_deck._FORMS if f.startswith("interest_")},
@@ -88,7 +88,7 @@ def _input(data, excluded):
                       for n,event,source,action,day,_ in (records[i] for i in ids)]
         rows.append(dict(id=key, rank=rank, kind=claim["kind"], label=claim["label"],
                          reason=claim["reason"], confidence=claim["confidence"], ids=ids, ontology=_hint(claim),
-                         sources=sorted({index[i]["source"] for i in ids}), score=claim.get("score", 0)))
+                         sources=sorted({index[i]["source"] for i in ids})))
     return rows, records, meta
 
 
@@ -107,8 +107,27 @@ def claim_digest(claim):
     return cp.digest({k:claim[k] for k in sol.CLAIM["properties"]})
 
 
-def _direct_selection(data, rows, records, meta, owner, scope_votes, directory):
-    """Resolve review-local numbers after ranking and filtering."""
+def _nonmusic_identity(decision, row, credited, directory):
+    form = decision["form"]
+    kind, _, domain, _ = ontology_deck._FORMS[form]
+    subject = decision.get("subject", row["label"])
+    label = public_names.display(subject)
+    if form == "creator":
+        kind = ontology_deck.creator_kind(label, (row["ontology"],))
+    if not catalogue.card_identity_supported(kind, (domain or decision.get("domain"),)):
+        return False
+    pair = public_names.pair(subject)
+    if any(public_names.key(name) in credited for name in (pair.variants() if pair else (label,))):
+        return False
+    classification = directory.music_identity(kind, subject) if directory else None
+    if classification is None:
+        # A sealed legacy decision attests only the role visible in the cited data.
+        return decision.get("nonmusic_identity") is True
+    return classification is False
+
+
+def _direct_selection(data, rows, records, meta, owner, directory, excluded):
+    """Resolve review-local numbers after filtering, in global finding order."""
     keys = {c["id"]: c.get("draft_key", c["id"]) for c in data["claims"]}
     canonical = {keys[c["id"]]: c for c in data["claims"]}
     if len(canonical) != len(data["claims"]):
@@ -116,9 +135,23 @@ def _direct_selection(data, rows, records, meta, owner, scope_votes, directory):
     eligible = sol.recall.investigable({e["id"]: e for e in data["evidence"]})
     reviews = sol.recall._eligibility(data["eligibility"], canonical, eligible, data.get("investigation"))
     reviewed, decisions = [], []
+    credited = music_catalogue.identity_keys(row for key, row in eligible.items() if key not in excluded)
+    off_deck = {}
     for row in rows:
         entry = reviews[keys[row["id"]]]
         d, = deepcopy(entry["decisions"])
+        d.pop("list_class", None)  # Display metadata stays on the sealed Memory.
+        form = d["form"]
+        if d.get("memory_only") is True:
+            if form != "record" or row["confidence"] != "supported":
+                raise ValueError("Invalid memory-only finding")
+            off_deck[row["id"]] = "internal"
+            continue
+        if form in {"creator", "interest_person", "interest_group", "group", "solo"}:
+            if not _nonmusic_identity(d, row, credited, directory):
+                off_deck[row["id"]] = "exclude"
+                continue
+            d["nonmusic_identity"] = True
         rank = row["rank"]
         numbers = {n:records[k][0] for n,k in enumerate(row["ids"], 1)}
         remap_observations(d, numbers)
@@ -130,7 +163,9 @@ def _direct_selection(data, rows, records, meta, owner, scope_votes, directory):
                  request_sha256=entry["request_sha256"], response_sha256=entry["response_sha256"])
         decisions.append(d)
         reviewed.append((rank,))
-    return _select(data, rows, records, meta, reviewed, decisions, owner, scope_votes, directory)
+    result = _select(data, rows, records, meta, reviewed, decisions, owner, directory)
+    result["outcomes"].update(off_deck)
+    return result
 
 
 def _scope(row, hints):
@@ -148,7 +183,7 @@ def _public_subjects(decisions, rows, records, directory=None):
         if "subject" not in d:
             continue
         original = d["subject"]
-        if form in ("solo", "group", "genre"):
+        if form == "genre":
             d["parents"] = list(dict.fromkeys(composition.music_name(p) for p in d["parents"]))
         if form in subjects.UNITS:
             hints = [sol._resolve(rows,n)["ontology"] for n in d["refs"]]
@@ -401,6 +436,8 @@ def _check_target(d, claims, evidence, roles, records, *, annotation=None):
         target = dict(target, composition=proof)
     resolution = composition.assess(target, hints, evidence, roles)
     d["structure"] = dict(action=resolution.action, rule=resolution.rule)
+    if d.get("nonmusic_identity") is True:
+        d["structure"]["nonmusic_identity"] = True
     if "name_resolution" in d:
         d["structure"]["name"] = d["name_resolution"]
     if not resolution.hold and isinstance(target.get("composition"), dict):
@@ -430,50 +467,7 @@ def _save_assessment(d, rows):
                    _review_evidence_ids=panel)
 
 
-def _choose_scope(eligible, scope_votes):
-    """Compare reviewed concept levels after pooling, never by splitting a name.
-
-    A subject-specific choice can justify a follow-up immediately. For ambiguous
-    deliberate choices prefer the simpler question on ties. Mere exposure
-    cannot become a distinctive choice through other people's answers.
-    """
-    concepts = [d for d in eligible if d["target_type"] == "concept"]
-    roots = {(d["category"], sq._norm(d["subject"])) for d in concepts if not d["parents"]}
-    # Prior sessions never determine music eligibility or starting weights.
-    if callable(scope_votes):
-        scope_votes = scope_votes() if any(d["parents"] and d["category"] != "genre" for d in concepts) else ()
-    priors = card_learning.scope_priors(scope_votes)
-    def utility(p):
-        return p.get("interest", .5) * p.get("non_neutral", .5)
-
-    redirect = {}
-    for d in concepts:
-        kind = d["category"]
-        detail = bool(d["parents"])
-        scope = d["structure"]["scope"] = dict(
-            version="scope-1", level="detail" if detail else "base")
-        if not detail:
-            continue
-        parents = sorted({p for p in d["parents"] if (kind, sq._norm(p)) in roots}, key=sq._norm)
-        levels = {} if kind == "genre" else priors
-        base = levels.get((kind, "base"), {})
-        narrow = levels.get((kind, "detail"), {})
-        roles = d["diagnosticity"]["roles"].values()
-        distinct = "diagnostic" in roles
-        learned = ("targeted" in roles and narrow
-                   and utility(narrow) > max(utility(base), utility({})))
-        scope.update(parents=parents, base=base, detail=narrow)
-        if not parents or not (distinct or learned):
-            d.update(status="hold", scope_reason="prefer_parent" if parents else "unbound_parent")
-            if kind == "genre" and parents:
-                redirect[sq._norm(d["subject"])] = parents
-        else:
-            scope["basis"] = "distinctive_choice" if distinct else "personal_feedback"
-            d["parents"] = parents[:1] if d["form"] == "specialty" else parents
-    return redirect
-
-
-def _assess(decisions, rows, records, meta, scope_votes):
+def _assess(decisions, rows, records, meta):
     for d in decisions:
         result = d["diagnosticity"] = _diagnose(d, rows, records)
         d["status"] = "candidate" if _eligible(d, rows, records) else "hold"
@@ -494,18 +488,22 @@ def _assess(decisions, rows, records, meta, scope_votes):
             continue
         seen.add(key)
         eligible.append(d)
-    redirect = _choose_scope(eligible, scope_votes)
-    genres = {sq._norm(d["subject"]): d["subject"] for d in eligible
-              if d["form"] == "genre" and d["status"] == "candidate"}
+    # Bind the reader's proposed relationships only to supported subjects in
+    # this response. A narrower finding keeps its own evidence and priority.
+    roots = {(d["category"], sq._norm(d["subject"])): d["subject"]
+             for d in eligible if not d["parents"]}
     pool = []
     for d in eligible:
-        if d["status"] != "candidate":
-            continue
-        if d["category"] == "artist":
-            # Classification describes a recording. It cannot answer a preference.
-            names = {sq._norm(p) for name in d["parents"]
-                     for p in redirect.get(sq._norm(name), [name])}
-            d["parents"] = [genres[k] for k in sorted(names & genres.keys())]
+        kind = d["category"]
+        if d["target_type"] == "concept":
+            detail = bool(d["parents"])
+            scope = d["structure"]["scope"] = dict(version="scope-1", level="detail" if detail else "base")
+            if detail:
+                parents = [roots[kind, sq._norm(p)] for p in d["parents"] if (kind, sq._norm(p)) in roots]
+                if not parents:
+                    d.update(status="hold", scope_reason="unbound_parent")
+                    continue
+                d["parents"] = scope["parents"] = parents[:1] if d["form"] == "specialty" else parents
         d["status"] = "ask"
         pool.append(d)
     return pool
@@ -548,8 +546,6 @@ def _proposals(rows, pool):
             parent = topics[sq._norm(d["parents"][0])]
             q["parents"] = [parent["subject"]]
             q["requires_yes"] = question_id(parent["wording"][0])
-        elif form in ("group", "solo"):
-            q["artist_type"] = form
         questions.append(q)
         if d["follow_up"]:
             verb = "like" if form == "game" else "enjoy"
@@ -630,7 +626,7 @@ def _places(decisions, rows):
     return places
 
 
-def select(data, cache=None, guard=None, *, excluded=(), owner=None, scope_votes=(), directory=None):
+def select(data, cache=None, guard=None, *, excluded=(), owner=None, directory=None):
     """Only complete direct findings may reach local pooling."""
     if "eligibility" not in data:
         raise ValueError("Missing direct findings")
@@ -638,10 +634,10 @@ def select(data, cache=None, guard=None, *, excluded=(), owner=None, scope_votes
                                  for e in data["evidence"]):
         raise ValueError("Mixed evidence owners")
     rows, records, meta = _input(data, excluded)
-    return _direct_selection(data, rows, records, meta, owner, scope_votes, directory)
+    return _direct_selection(data, rows, records, meta, owner, directory, set(excluded))
 
 
-def _select(data, rows, records, meta, reviewed_ranks, decisions, owner, scope_votes, directory=None):
+def _select(data, rows, records, meta, reviewed_ranks, decisions, owner, directory=None):
     _public_subjects(decisions, rows, records, directory)
     # Exclude mixed/withheld claims from the graph as well as the reader. Never
     # bring raw AI interpretations back into a redacted contextual review.
@@ -666,7 +662,7 @@ def _select(data, rows, records, meta, reviewed_ranks, decisions, owner, scope_v
     workload.checkpoint("pool_start")
     active = list(_pool(swipe, rows, records))
     workload.checkpoint("pool_done")
-    pool = _assess([d for d in active if d["form"] != "record"], rows, records, meta, scope_votes)
+    pool = _assess([d for d in active if d["form"] != "record"], rows, records, meta)
     proposals = _proposals(rows, pool)
     for d in active:
         if d["form"] == "record":

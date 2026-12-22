@@ -33,6 +33,49 @@ class FinalQuestions(TestCase):
         raw = receipts._json(data).encode()
         return card_delivery.sealed(raw,receipts.sha256(raw).hexdigest(),self.root,lambda:None,())[0]
 
+    def test_global_order_through_validation_pooling_and_delivery(self):
+        from test_composition_contract import reviewed_packet
+        from written_ontology.sol_standalone import ranking
+        evidence = report("Orchard workshop", "River Poems", "Lichen guide",
+                          "Lichen exhibit", "River Poems audiobook", "Forest ecology")["evidence"]
+        job, result = bound(evidence,
+            finding("activity", "grafting trees", 1, role="indirect"),
+            finding("city", "Absent", 99),
+            finding("book", "River Poems", 2),
+            finding("topic", "ecology", 3, 4, 6, role="diagnostic"),
+            finding("book", "River Poems", 5),
+            finding("specialty", "lichen ecology", 3, parent="ecology"))
+        self.assertEqual([i["slot"] for i in result["items"]], [1, 3, 4, 5, 6])
+        index = {e["id"]:e for e in evidence}
+        pool = sol.recall._investigated(dict(result["investigation"], claims=result["claims"]), index)
+        data, items = reviewed_packet(job, result, keys=list(pool))
+        data["claims"] = ranking(index, pool, data["snapshot"])
+        for row, item in zip(data["claims"], items, strict=True):
+            row["ontology"] = item["annotation"]
+        cards = self.sealed(data)
+        self.assertEqual([q["subject"] for q in cards],
+                         ["grafting trees", "River Poems", "ecology", "lichen ecology"])
+        self.assertEqual(cards[1]["claim_ids"], ["C002", "C004"])
+        self.assertEqual(cards[1]["evidence_ids"], ["e2", "e5"])
+        self.assertEqual(cards[3]["requires_yes"], cards[2]["id"])
+        self.assertEqual(cards[0]["confidence"], "tentative")
+        self.assertTrue(all("music_rank" not in q["_trace"] for q in cards))
+        card_delivery.validate(cards)
+
+    def test_specific_experience_can_stand_alone_without_claiming_completion_or_taste(self):
+        for form, activity in (("cooking", "Making dumplings"), ("baking", "Baking sourdough"),
+                               ("activity", "Cooking paella"), ("activity", "Building a canoe")):
+            with self.subTest(form=form):
+                evidence = report("Project kit and supplies")["evidence"]
+                evidence[0].update(source="amazon",action="Ordered")
+                data, _ = packet(evidence, finding(form, activity, 1))
+                card, = self.sealed(data)
+                self.assertEqual((card["subject"],card["intent"]), (activity,"activity_experience"))
+                self.assertEqual(card["strength"], "moderate")
+                self.assertEqual(card["confidence"], "tentative")
+                context, _ = packet(evidence, finding(form, activity, 1, role="context"))
+                self.assertFalse(self.sealed(context))
+
     def test_delivery_requires_global_receipt_and_sealed_stage(self):
         data = deepcopy(self.data)
         del data["investigation"]
@@ -45,34 +88,40 @@ class FinalQuestions(TestCase):
         with self.assertRaises(ValueError):
             card_delivery.validate(cards)
 
-    def test_soundtrack_keeps_work_and_artist_playable_and_genre_editable(self):
+    def test_artist_credits_remain_evidence_for_work_and_internal_genre(self):
         from test_music_catalogue import song
+        from test_composition_contract import reviewed_packet
         import claim_review
         item = song(1, title="From Hidden Bay")
-        data, inputs = packet([item], finding("group", "North Lights", 1, parent="Jazz"),
-                              finding("genre", "Jazz", 1),
-                              finding("interest_work", "Hidden Bay", 1))
+        item["music"] = dict(title="From Hidden Bay", artist="North Lights", composer="A. Stone")
+        job, result = bound([item], finding("group","North Lights",1),
+                            finding("solo","A. Stone",1),
+                            finding("genre","Jazz",1), finding("interest_work","Hidden Bay",1))
+        self.assertEqual([f["slot"] for f in result["items"]], [3,4])
+        self.assertEqual(job.payload["evidence"][0][4], item["music"])
+        data, _ = reviewed_packet(job, result)
         digest = receipts.digest(data)
-        final, view = card_delivery.sealed(receipts._json(data).encode(), digest, self.root,
+        cards, view = card_delivery.sealed(receipts._json(data).encode(), digest, self.root,
                                            lambda:None, (), owner=OWNER)
-        cards = final
-        self.assertCountEqual([q["subject"] for q in cards], ["Hidden Bay", "North Lights"])
-        work, = [q for q in cards if q["form"] == "interest_work"]
-        artist, = [q for q in cards if q["form"] == "group"]
+        work, = cards
         self.assertEqual(work["question"], "Are you interested in Hidden Bay?")
+        self.assertEqual(work["evidence_ids"], [item["id"]])
         self.assertNotIn("music_rank", work["_trace"])
-        self.assertEqual(work["evidence_ids"], artist["evidence_ids"])
-        self.assertEqual(len(artist["_trace"]["music_rank"]["genres"]), 1)
+        bad = deepcopy(cards)
+        bad[0]["_trace"]["music_rank"] = {"score": 1}
+        with self.assertRaises(ValueError):
+            card_delivery.validate(bad)
         row, = [r for r in view["ontology"]["rows"] if r["form"] == "genre"]
         self.assertEqual((row["outcome"], row["selected"]), ("internal", False))
         entries, _, _ = claim_review.inventory(data, digest, (), review=view)
-        summary, = [e for e in entries if e["kind"] == "other"]
+        summary, = [e for e in entries if e["id"] == "K" + row["proposition"][:32]]
+        self.assertEqual(summary["kind"], "interest")
         self.assertEqual(summary["confidence"], "tentative")
         self.assertEqual([e["action"] for e in summary["evidence"]], ["Explicit like"])
-        self.assertEqual(summary["id"], "K" + row["proposition"][:32])
+        self.assertNotIn("answer", summary)
 
     def test_stale_or_detached_provenance_cannot_refresh_or_trigger_a_reader(self):
-        for wrong in ("reader-0",None):
+        for wrong in ("reader-0","global-investigation-v2",None):
             with self.assertRaises(ValueError):
                 self.sealed(dict(self.data,review_mode=wrong))
             bad = deepcopy(self.data)

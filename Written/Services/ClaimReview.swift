@@ -22,12 +22,75 @@ struct ClaimReviewPage: Decodable, Sendable {
                   seen.insert(item.id).inserted, !item.label.isEmpty,
                   ClaimReviewWire.hex(item.receipt, count: 64),
                   item.evidenceCount >= 0, !(item.added && item.isQuestion),
+                  item.evidenceScore.map({ (0...100).contains($0) }) ?? true,
                   ["interest", "experience", "other", "question"].contains(item.kind),
                   item.answer.map({ ["yes", "no", "neutral"].contains($0) }) ?? true
             else { throw ClaimReviewError.invalidResponse }
         }
         return page
     }
+
+    func memoryLists(matching query: String) -> [MemoryList] {
+        var groups: [String: [ReviewClaim]] = [:]
+        for item in items where !item.hidden {
+            for title in Set(item.listTitles) {
+                groups[title, default: []].append(item)
+            }
+        }
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return MemoryList.sectionOrder.compactMap { title -> MemoryList? in
+            guard let members = groups[title] else { return nil }
+            let sorted = members.sorted { lhs, rhs in
+                if lhs.confidenceBand != rhs.confidenceBand { return lhs.confidenceBand > rhs.confidenceBand }
+                if lhs.rankingScore != rhs.rankingScore { return (lhs.rankingScore ?? -1) > (rhs.rankingScore ?? -1) }
+                let compared = lhs.displayLabel.localizedStandardCompare(rhs.displayLabel)
+                return compared == .orderedSame ? lhs.id < rhs.id : compared == .orderedAscending
+            }
+            var rank = 0
+            var previous: ReviewClaim?
+            var rows: [MemoryRow] = []
+            for item in sorted {
+                if item.rankingScore != nil,
+                   previous?.confidenceBand != item.confidenceBand || previous?.rankingScore != item.rankingScore {
+                    rank += 1
+                }
+                previous = item
+                if term.isEmpty || item.displayLabel.localizedStandardContains(term) {
+                    rows.append(MemoryRow(claim: item, rank: item.rankingScore == nil ? nil : rank))
+                }
+            }
+            return rows.isEmpty ? nil : MemoryList(title: title, rows: rows)
+        }
+    }
+}
+
+struct MemoryRow: Identifiable {
+    let claim: ReviewClaim
+    var rank: Int? = nil
+    var id: String { claim.id }
+}
+
+struct MemoryList: Identifiable {
+    let title: String
+    let rows: [MemoryRow]
+    var id: String { title }
+
+    fileprivate static let subjects: [String] = {
+        struct Section: Decodable { let title: String }
+        var url = Bundle.main.url(forResource: "memory-sections", withExtension: "json")
+        #if os(macOS)
+        // The standalone Swift checks run without an application bundle.
+        if url == nil {
+            url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+                .appendingPathComponent("Resources/memory-sections.json")
+        }
+        #endif
+        guard let url, let data = try? Data(contentsOf: url),
+              let sections = try? JSONDecoder().decode([Section].self, from: data),
+              !sections.isEmpty else { return ["Other experiences", "Other interests"] }
+        return sections.map(\.title)
+    }()
+    fileprivate static let sectionOrder = subjects + ["Your confirmations and edits", "Your answers"]
 }
 
 struct ReviewClaim: Decodable, Hashable, Identifiable, Sendable {
@@ -44,13 +107,60 @@ struct ReviewClaim: Decodable, Hashable, Identifiable, Sendable {
     let evidenceCount: Int
     let isQuestion: Bool
     private let claimKind: String
+    private let memoryLists: [String]?
+    fileprivate let evidenceScore: Int?
 
     var kind: String { isQuestion ? "question" : claimKind }
     var displayLabel: String { correction ?? label }
 
+    fileprivate var listTitles: [String] {
+        if isQuestion { return ["Your answers"] }
+        if added || correction != nil { return ["Your confirmations and edits"] }
+        if answer == "no" || answer == "neutral" { return ["Your answers"] }
+        let stored = memoryLists ?? []
+        let titles = stored.map { $0 == "Works & franchises" ? "Works" : $0 }
+            .filter { MemoryList.subjects.contains($0) }
+        if !titles.isEmpty { return titles }
+        if stored.isEmpty && answer == "yes" { return ["Your confirmations and edits"] }
+        return [kind == "experience" ? "Other experiences" : "Other interests"]
+    }
+
+    fileprivate var confidenceBand: Int {
+        guard !isQuestion, !added, correction == nil else { return 0 }
+        if answer == "yes" { return 3 }
+        guard answer == nil else { return 0 }
+        switch confidence {
+        case "supported": return 2
+        case "tentative": return 1
+        default: return 0
+        }
+    }
+
+    fileprivate var rankingScore: Int? {
+        guard answer == nil, confidenceBand > 0,
+              memoryLists?.contains(where: { !$0.isEmpty }) == true else { return nil }
+        return evidenceScore
+    }
+    var reviewStatus: String {
+        if correction != nil { return "Corrected" }
+        if added { return "You added" }
+        switch answer {
+        case "yes": return "True"
+        case "no": return "False"
+        case "neutral": return "I don’t care"
+        default:
+            switch confidence {
+            case "supported": return "Supported"
+            case "tentative": return "Tentative"
+            default: return "Unrated"
+            }
+        }
+    }
+
     private enum CodingKeys: String, CodingKey {
         case id, label, reason, confidence, receipt, answer, correction, hidden, added, edited
         case evidenceCount = "evidence_count", isQuestion = "question", claimKind = "kind"
+        case memoryLists = "memory_lists", evidenceScore = "evidence_score"
     }
 }
 

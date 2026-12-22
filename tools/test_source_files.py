@@ -70,8 +70,8 @@ class SourceTests(unittest.TestCase):
     def test_original_receipts_and_requested_jobs_are_isolated(self):
         job = {"import_id": OTHER, "revision": "a"*64}
         paths = {source_files.job_folder(self.project.root, job, historical=generation)
-                 for generation in (False, True, "v8", "direct-evidence-v2", "direct-evidence-v3")}
-        self.assertEqual(len(paths), 5)
+                 for generation in (False, True, "v8", *source_files.HISTORICAL_READERS)}
+        self.assertEqual(len(paths), 3 + len(source_files.HISTORICAL_READERS))
 
     def test_ineligible_connection_and_saved_decision(self):
         self.photos()

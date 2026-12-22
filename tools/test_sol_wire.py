@@ -37,16 +37,13 @@ class Wire(TestCase):
         return data
 
     def direct(self, task="fusion"):
-        if task in ("vision", "observe"):
-            if task == "vision":
-                from incremental_sol import visual_job
-                paths = [self.cache/(c["id"]+".jpg") for c in self.cards]
-                for path in paths:
-                    path.write_bytes(path.name.encode())
-                cards = [dict(c, image_sha256=sol.recall.sha(p)) for c, p in zip(self.cards, paths)]
-                job = visual_job(cards, {c["id"]:dict(ocr=[]) for c in cards}, paths)
-            else:
-                job = sol.Job(task, dict(evidence=sol._rows(self.cards)), self.cards, sol.VISION)
+        if task == "vision":
+            from incremental_sol import visual_job
+            paths = [self.cache/(c["id"]+".jpg") for c in self.cards]
+            for path in paths:
+                path.write_bytes(path.name.encode())
+            cards = [dict(c, image_sha256=sol.recall.sha(p)) for c, p in zip(self.cards, paths)]
+            job = visual_job(cards, {c["id"]:dict(ocr=[]) for c in cards}, paths)
             return job, dict(observations=[dict(id=i, observation="Atelier 手工") for i in (3, 1, 2)])
         job = direct_claims.investigation(self.cards)
         raw = dict(findings=[
@@ -54,20 +51,20 @@ class Wire(TestCase):
                  reason="Class booking, attendance uncertain",
                  evidence=[dict(role="targeted", ids=[2, 1]), dict(role="against", ids=[3]),
                            dict(role="enjoyment_indirect", ids=[1])]),
-            dict(target="group", name="Aube", original="暁", parent="Choral music",
+            dict(target="specialty", name="Aube", original="暁", parent="Photography",
                  reason="Deliberate saves", evidence=[dict(role="targeted", ids=[1, 2])]),
             dict(target="interest_work", name="Cliff Path", original="", parent="", reason="",
                  evidence=[dict(role="diagnostic", ids=[1, 3])])])
         return job, raw
 
     def test_direct_all_readers_roundtrip_with_strict_receipts(self):
-        for task in ("observe", "vision", "fusion"):
+        for task in ("vision", "fusion"):
             job, raw = self.direct(task)
             packed = self.check(job, raw)
             if task == "fusion":
                 self.assertEqual(set(packed), {"f"})
                 self.assertEqual(packed["f"][2]["s"], ["Cliff Path"])
-                self.assertEqual(packed["f"][1]["s"], ["Aube", "Deliberate saves", "暁", "Choral music"])
+                self.assertEqual(packed["f"][1]["s"], ["Aube", "Deliberate saves", "暁", "Photography"])
                 self.assertEqual(packed["f"][0]["r"], [
                     ["targeted", 2, 1], ["against", 3], ["enjoyment_indirect", 1]])
             else:
@@ -98,7 +95,7 @@ class Wire(TestCase):
     def test_only_rejected_slots_are_lost(self):
         job, raw = self.direct()
         first, *rest = self.check(job, raw)["f"]
-        invalid = [dict(first, extra=[]), dict(first, s=[]), dict(first, s=["foo"]*5),
+        invalid = [dict(first, extra=[]), dict(first, s=[]), dict(first, s=["foo"]*6),
                    dict(first, t="unknown"), dict(first, s=[3]), None, {},
                    *(dict(first, r=r) for r in [
                        [], [[]], [["targeted"]], [["targeted", 3, 3]], [["targeted", 0]],
@@ -137,19 +134,18 @@ class Wire(TestCase):
         self.assertEqual([c["ids"] for c in result["claims"]], [["a","b"], ["b","a","c"], ["a","c"]])
 
     def test_observation_envelope_requires_every_id_once_and_allows_explicit_abstention(self):
-        for task in ("vision", "observe"):
-            job, _ = self.direct(task)
-            notes = [[1, "Atelier"], [2, "手工"], [3, "Unresolved"]]
-            result = sol._validate(job, wire.decode(job, dict(o=notes)))
-            self.assertEqual(result["observations"], {"a": "Atelier", "b": "手工", "c": "unresolved"})
-            self.assertEqual((result["missing"], result["claims"], result["items"]), (0, [], []))
-            for incorrect in ([], [[3, "  "]], [[3, None]], [[4, "Atelier"]], [[]],
-                              [[3, "手工"], [3, "Atelier"]], [[3, "手工"], [3, "手工"]]):
-                with self.subTest(task=task, incorrect=incorrect):
-                    packed = dict(o=notes[:2] + incorrect)
-                    expanded = wire.decode(job, packed)
-                    self.assertEqual(wire.encode(job, expanded), packed)
-                    with self.assertRaises(ValueError):
-                        sol._validate(job, expanded)
-            with self.assertRaisesRegex(ValueError, "invalid-wire-envelope"):
-                wire.decode(job, dict(o=notes, f=[]))
+        job, _ = self.direct("vision")
+        notes = [[1, "Atelier"], [2, "手工"], [3, "Unresolved"]]
+        result = sol._validate(job, wire.decode(job, dict(o=notes)))
+        self.assertEqual(result["observations"], {"a": "Atelier", "b": "手工", "c": "unresolved"})
+        self.assertEqual((result["missing"], result["claims"], result["items"]), (0, [], []))
+        for incorrect in ([], [[3, "  "]], [[3, None]], [[4, "Atelier"]], [[]],
+                          [[3, "手工"], [3, "Atelier"]], [[3, "手工"], [3, "手工"]]):
+            with self.subTest(incorrect=incorrect):
+                packed = dict(o=notes[:2] + incorrect)
+                expanded = wire.decode(job, packed)
+                self.assertEqual(wire.encode(job, expanded), packed)
+                with self.assertRaises(ValueError):
+                    sol._validate(job, expanded)
+        with self.assertRaisesRegex(ValueError, "invalid-wire-envelope"):
+            wire.decode(job, dict(o=notes, f=[]))

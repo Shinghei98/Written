@@ -3,7 +3,7 @@ import CryptoKit
 import Photos
 import UIKit
 
-/// The private tester stream keeps a row for every visible, accessible still image.
+/// Upload one row per visible, accessible still image in the selected inventory.
 /// A row identifies one asset, not a subject or an outing. Even when JPEG
 /// bytes match, separate actions, dates and places remain in the inventory.
 /// Rendering and uploads are bounded independently of the size of the roll.
@@ -45,16 +45,25 @@ enum LibraryPhotoUploader {
     private static func generationKey(_ owner: String) -> String { "library-photo-generation.\(owner)" }
     private static func visionKey(_ owner: String) -> String { "library-vision-owed.\(owner)" }
 
-    /// A previous capped import leaves receipts but has no generation. Only
-    /// advance a device that already imported this account's library.
+    private static func currentScope(owner: String) -> Bool {
+        guard let generation = UserDefaults.standard.string(forKey: generationKey(owner)) else { return false }
+        #if WRITTEN_INTERNAL_RECALL
+        return generation.hasPrefix(PilotPhotoSample.policy + ":")
+        #else
+        return UUID(uuidString: generation) != nil
+        #endif
+    }
+
+    /// A connected account from an older build needs a new inventory, even
+    /// when the previous library upload completed.
     static func needsInventory(owner: String) -> Bool {
-        #if DEBUG && WRITTEN_PHOTO_TIMING && WRITTEN_PHOTO_SAMPLE
+        #if DEBUG && WRITTEN_PHOTO_TIMING
         if PhotoTiming.frozenSample { return false }
         #endif
         let defaults = UserDefaults.standard
-        return defaults.bool(forKey: visionKey(owner))
-            || (defaults.string(forKey: generationKey(owner)) == nil
-                && defaults.object(forKey: uploadedKey(owner)) != nil)
+        let didImportHere = defaults.string(forKey: generationKey(owner)) != nil
+            || defaults.object(forKey: uploadedKey(owner)) != nil
+        return defaults.bool(forKey: visionKey(owner)) || (didImportHere && !currentScope(owner: owner))
     }
 
     static func finishVision(owner: String) {
@@ -81,7 +90,7 @@ enum LibraryPhotoUploader {
         guard !queued.contains(where: {
             $0.hasPrefix("library-photos|\(key)|") || $0.hasPrefix("library-manifest|\(key)|")
         }) else { return false }
-        #if DEBUG && WRITTEN_PHOTO_TIMING && WRITTEN_PHOTO_SAMPLE
+        #if DEBUG && WRITTEN_PHOTO_TIMING
         if PhotoTiming.frozenSample { return !Task.isCancelled && AccountScope.current == owner }
         #endif
         let defaults = UserDefaults.standard
@@ -103,6 +112,9 @@ enum LibraryPhotoUploader {
         func busy(owner: String) -> Bool { running?.owner == owner || erasing.contains(owner) }
 
         func run(owner: String) async {
+            #if DEBUG && WRITTEN_PHOTO_TIMING
+            if PhotoTiming.frozenSample { return }
+            #endif
             #if DEBUG && WRITTEN_PHOTO_TIMING && WRITTEN_PHOTO_SAMPLE
             guard PhotoTiming.sampleRemaining > 0 else { return }
             #endif
@@ -138,6 +150,7 @@ enum LibraryPhotoUploader {
     static func resumeIfOwed() {
         guard let owner = SupabaseAuth.storedUserID else { return }
         #if WRITTEN_INTERNAL_RECALL
+        guard currentScope(owner: owner) else { return }
         // A profile picture or a different account's permission is not a library import.
         guard UserDefaults.standard.bool(forKey: owedKey(owner)) else { return }
         #else
@@ -152,11 +165,16 @@ enum LibraryPhotoUploader {
         // existing upload without invalidating its in-progress inventory.
         // Explicit imports and first-time upgrades still start a fresh pass.
         if resuming, UserDefaults.standard.bool(forKey: owedKey(owner)),
-           UserDefaults.standard.string(forKey: generationKey(owner)) != nil {
+           currentScope(owner: owner) {
             resumeIfOwed()
             return
         }
-        UserDefaults.standard.set(UUID().uuidString, forKey: generationKey(owner))
+        #if WRITTEN_INTERNAL_RECALL
+        let generation = PilotPhotoSample.policy + ":" + UUID().uuidString
+        #else
+        let generation = UUID().uuidString
+        #endif
+        UserDefaults.standard.set(generation, forKey: generationKey(owner))
         UserDefaults.standard.set(true, forKey: visionKey(owner))
         #if WRITTEN_INTERNAL_RECALL
         UserDefaults.standard.set(true, forKey: pendingLibraryKey(owner))
@@ -363,7 +381,7 @@ enum LibraryPhotoUploader {
         let file: String
         let revision: String
         init(_ asset: PHAsset) {
-            file = LibraryPhotoUploader.hash(asset.localIdentifier) + ".jpg"
+            file = LibraryPhotoUploader.fileName(for: asset.localIdentifier)
             revision = String((asset.modificationDate?.timeIntervalSince1970 ?? 0).bitPattern, radix: 16)
         }
     }
@@ -390,7 +408,7 @@ enum LibraryPhotoUploader {
         }
     }
 
-    private static func inventory(_ assets: PHFetchResult<PHAsset>, owner: String,
+    private static func inventory(_ assets: PhotosDistiller.Inventory, owner: String,
                                   receipts: [String: String], collectPlaces: Bool) async -> Inventory? {
         var result = Inventory()
         let places = PhotoPlaces.ownerLookup(owner: owner)
@@ -479,7 +497,7 @@ enum LibraryPhotoUploader {
         PhotoTiming.end("settle", pass, settle)
         let setup = PhotoTiming.start("setup", pass)
         #endif
-        let assets = PHAsset.fetchAssets(with: .image, options: PhotosDistiller.options())
+        let assets = PhotosDistiller.Inventory.images()
         guard current() else { return }
         let known = receipts(key: key)
         #if DEBUG && WRITTEN_PHOTO_TIMING
@@ -653,7 +671,7 @@ enum LibraryPhotoUploader {
         guard current() else { return }
         let confirmed = receipts(key: key)
         // A long import can outlive the snapshot that started it.
-        let visible = PHAsset.fetchAssets(with: .image, options: PhotosDistiller.options())
+        let visible = PhotosDistiller.Inventory.images()
         guard let final = await Self.inventory(visible, owner: userID, receipts: confirmed, collectPlaces: false),
               current(), await publish(final, owner: userID, placesOwed: placesOwed), current() else { return }
         #if WRITTEN_INTERNAL_RECALL
@@ -721,6 +739,10 @@ enum LibraryPhotoUploader {
     private static func publish(_ inventory: Inventory, owner: String, placesOwed: Int?) async -> Bool {
         var body: [String: Any] = ["photos_still_to_upload": inventory.missing,
                                    "visibility": "visible-only-v1"]
+        #if WRITTEN_INTERNAL_RECALL
+        body["selection"] = PilotPhotoSample.policy
+        body["count"] = inventory.count
+        #endif
         if let placesOwed, placesOwed > 0 { body["places_still_to_look_up"] = placesOwed }
         if inventory.pages.isEmpty {
             body["photos"] = inventory.flat
@@ -751,6 +773,8 @@ enum LibraryPhotoUploader {
     }
 
     private static let hex = Array("0123456789abcdef".utf8)
+
+    static func fileName(for identifier: String) -> String { hash(identifier) + ".jpg" }
 
     private static func hash(_ identifier: String) -> String {
         let digest = SHA256.hash(data: Data(identifier.utf8))

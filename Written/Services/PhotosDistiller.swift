@@ -5,9 +5,8 @@ import Photos
 import UIKit
 import Vision
 
-/// Local labels are supplemental. The uploader gets the complete inventory
-/// independently, including images that Vision cannot classify. A batch is
-/// only a memory and checkpoint boundary, never a selection criterion.
+/// Local labels and uploads use the same visible inventory. A missing Vision
+/// label does not remove the original image from the upload.
 struct PhotosDistiller {
     enum PhotosError: LocalizedError {
         case denied
@@ -34,6 +33,32 @@ struct PhotosDistiller {
         options.includeAllBurstAssets = true
         options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: !newestFirst)]
         return options
+    }
+
+    /// The original lazy fetch remains available outside the internal pilot.
+    struct Inventory {
+        let library: PHFetchResult<PHAsset>
+        var indices: [Int]? = nil
+        var count: Int { indices?.count ?? library.count }
+
+        func object(at position: Int) -> PHAsset {
+            library.object(at: indices?[position] ?? position)
+        }
+
+        static func images(newestFirst: Bool = true) -> Self {
+            let library = PHAsset.fetchAssets(with: .image, options: PhotosDistiller.options(newestFirst: newestFirst))
+            #if WRITTEN_INTERNAL_RECALL
+            var metadata = [PilotPhotoSample.Asset]()
+            metadata.reserveCapacity(library.count)
+            library.enumerateObjects { asset, _, _ in
+                metadata.append(.init(id: asset.localIdentifier, created: asset.creationDate, hidden: asset.isHidden))
+            }
+            let selected = PilotPhotoSample.indices(metadata)
+            return Self(library: library, indices: newestFirst ? Array(selected.reversed()) : selected)
+            #else
+            return Self(library: library)
+            #endif
+        }
     }
 
     // Fetch results are snapshots. Check current membership again before
@@ -74,8 +99,10 @@ struct PhotosDistiller {
         guard status == .authorized || status == .limited else { throw PhotosError.denied }
         // Oldest first keeps completed local batches stable when new photos
         // arrive. The JPEG stream independently starts from the newest end.
-        let images = PHAsset.fetchAssets(with: .image, options: Self.options(newestFirst: false))
+        let images = Inventory.images(newestFirst: false)
+        #if !WRITTEN_INTERNAL_RECALL
         guard images.count > 0 || replacing else { throw PhotosError.empty }
+        #endif
         try Task.checkCancellation()
         try await inventoryReady(images.count)
 
@@ -117,8 +144,12 @@ struct PhotosDistiller {
         for file in files where !retained.contains(file.lastPathComponent) && !Task.isCancelled {
             try? FileManager.default.removeItem(at: file)
         }
-        return Self.records(totals, imageCount: images.count,
-                            library: PHAsset.fetchAssets(with: Self.options()), collectedAt: Date())
+        #if WRITTEN_INTERNAL_RECALL
+        let summary = images
+        #else
+        let summary = Inventory(library: PHAsset.fetchAssets(with: Self.options()))
+        #endif
+        return Self.records(totals, imageCount: images.count, library: summary, collectedAt: Date())
     }
 
     // MARK: - Looking at the photos
@@ -235,10 +266,18 @@ struct PhotosDistiller {
         }
     }
 
-    private static func records(_ totals: Totals, imageCount: Int, library: PHFetchResult<PHAsset>,
+    private static func records(_ totals: Totals, imageCount: Int, library: Inventory,
                                 collectedAt: Date) -> [DistilledRecord] {
         var records: [DistilledRecord] = []
         let total = max(totals.analysed, 1)
+        let selected = library.indices.map { positions in
+            Set(positions.map { library.library.object(at: $0).localIdentifier })
+        }
+        let scope = selected.map { ids in
+            let files = ids.map { LibraryPhotoUploader.fileName(for: $0) }.sorted().joined(separator: "\n")
+            let digest = SHA256.hash(data: Data(files.utf8)).map { String(format: "%02x", $0) }.joined()
+            return ";photo_inventory=" + digest
+        } ?? ""
         func row(_ type: String, _ key: String, _ t: Tally) -> DistilledRecord {
             let share = Double(t.count) / Double(total)
             var extra = "photos=\(t.count);share=\(String(format: "%.4f", share))"
@@ -249,23 +288,34 @@ struct PhotosDistiller {
                 source: "photos", dataType: type, itemID: key,
                 name: key.replacingOccurrences(of: "_", with: " "),
                 creator: "", detail: "\(t.count) photo\(t.count == 1 ? "" : "s")",
-                extra: extra, collectedAt: collectedAt)
+                extra: extra + scope, collectedAt: collectedAt)
         }
         // Sorted, so `Array.sort`'s instability cannot reorder ties between
         // distillations of the same library.
         for (key, tally) in totals.labels.sorted(by: { $0.key < $1.key }) { records.append(row("photo_label", key, tally)) }
         for (key, tally) in totals.animals.sorted(by: { $0.key < $1.key }) { records.append(row("photo_animal", key, tally)) }
 
+        // In the pilot, only albums represented in the selected set contribute.
+        let albumOptions = visibleOptions()
+        func countInAlbum(_ album: PHAssetCollection) -> Int {
+            let members = PHAsset.fetchAssets(in: album, options: albumOptions)
+            guard let selected else { return members.count }
+            var count = 0
+            members.enumerateObjects { asset, _, _ in
+                if !asset.isHidden && selected.contains(asset.localIdentifier) { count += 1 }
+            }
+            return count
+        }
         // The user's own albums: names they chose, and how big each is.
         let albums = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .albumRegular, options: nil)
         albums.enumerateObjects { album, _, _ in
-            let count = PHAsset.fetchAssets(in: album, options: visibleOptions()).count
+            let count = countInAlbum(album)
             guard count > 0 else { return }
             records.append(DistilledRecord(
                 source: "photos", dataType: "album", itemID: album.localIdentifier,
                 name: album.localizedTitle ?? "Album", creator: "",
                 detail: "\(count) item\(count == 1 ? "" : "s")",
-                extra: "count=\(count)", collectedAt: collectedAt))
+                extra: "count=\(count)" + scope, collectedAt: collectedAt))
         }
 
         // One row of library totals.
@@ -273,8 +323,9 @@ struct PhotosDistiller {
         var favourites = 0, located = 0
         var places = Set<String>(), years = [Int: Int](), hours = [Int](repeating: 0, count: 24)
         let calendar = Calendar.current
-        library.enumerateObjects { asset, _, _ in
-            guard !asset.isHidden else { return }
+        for index in 0..<library.count {
+            let asset = library.object(at: index)
+            guard !asset.isHidden else { continue }
             if asset.mediaType == .video { videos += 1 }
             if asset.mediaSubtypes.contains(.photoLive) { live += 1 }
             if asset.mediaSubtypes.contains(.photoScreenshot) { screenshots += 1 }
@@ -295,7 +346,7 @@ struct PhotosDistiller {
         }
         let selfies = PHAssetCollection.fetchAssetCollections(
             with: .smartAlbum, subtype: .smartAlbumSelfPortraits, options: nil
-        ).firstObject.map { PHAsset.fetchAssets(in: $0, options: visibleOptions()).count } ?? 0
+        ).firstObject.map(countInAlbum) ?? 0
         let perYear = years.keys.sorted().map { "\($0):\(years[$0]!)" }.joined(separator: ",")
         var summary = "library_items=\(library.count);analysed=\(totals.analysed);videos=\(videos)"
         summary += ";unclassified=\(imageCount - totals.analysed)"
@@ -307,7 +358,7 @@ struct PhotosDistiller {
             source: "photos", dataType: "photo_summary", itemID: "library",
             name: "Photo library", creator: "",
             detail: "\(totals.analysed) photos looked at",
-            extra: summary, collectedAt: collectedAt))
+            extra: summary + scope, collectedAt: collectedAt))
         return records
     }
 }

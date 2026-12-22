@@ -1,6 +1,5 @@
-"""Shared Sol model identity, canonical serialization and display ranking."""
+"""Shared Sol model identity, canonical serialization and evidence diagnostics."""
 from __future__ import annotations
-import collections
 import hashlib
 import json
 from .sol_evidence import CALENDARS, PERSONAL, SOURCES
@@ -17,7 +16,7 @@ def _sha(data):
 
 
 def rank(claim, index, at, *, extra_layout=None):
-    """A presentation score with one vote per known event or undated content lineage."""
+    """Report evidence strength separately from the investigator's ordering."""
     from .mapping import SOURCE_LAYOUT
     from .models import Evidence
     from .scoring import FusionEngine
@@ -56,18 +55,3 @@ def rank(claim, index, at, *, extra_layout=None):
     return dict(claim, score=round(scale*100*score.strength), event_count=len(events),
                 evidence_basis="inference" if claim["kind"] != "experience" else "record-backed experience",
                 sources=sorted({c["source"] for c in cards}))
-
-
-def _rank_order(rows):
-    """Apply a small diminishing display bonus for source diversity. Never discard a row."""
-    result, counts = [], collections.Counter()
-    pool = list(rows)
-    while pool:
-        def priority(c):
-            novelty = sum(1/(1 + counts[s]) for s in c["sources"]) / len(c["sources"])
-            return c["score"] + 16 * novelty, c["confidence"] == "supported", c["label"].casefold()
-        best = max(pool, key=priority)
-        pool.remove(best)
-        result.append(dict(best, id=f"C{len(result)+1:03}"))
-        counts.update(best["sources"])
-    return result

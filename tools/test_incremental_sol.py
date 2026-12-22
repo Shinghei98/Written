@@ -49,17 +49,15 @@ class Lifecycle(TestCase):
         rows = data["evidence"]
         if schema == sol.VISION:
             self.assertIn(model, replay.OBSERVATION_MODELS)
-            self.calls.append(("vision" if images else "observe", rows, len(images)))
-            if images:
-                self.assertEqual(len(images), len(rows))
-                self.assertTrue(all(path.is_file() for path in images))
-                return dict(observations=[dict(id=r[0], observation="Clay vase") for r in rows])
-            self.assertEqual({r[1] for r in rows}, {"chatgpt"})
-            return dict(observations=[dict(id=r[0], observation="A speculative interpretation.") for r in rows])
+            self.assertTrue(images)
+            self.calls.append(("vision", rows, len(images)))
+            self.assertEqual(len(images), len(rows))
+            self.assertTrue(all(path.is_file() for path in images))
+            return dict(observations=[dict(id=r[0], observation="Clay vase") for r in rows])
         self.assertEqual(model, sol.MODEL)
         self.assertFalse(images)
         self.assertEqual(set(schema["properties"]), {"findings"})
-        self.assertEqual(set(data), {"evidence"})
+        self.assertEqual(set(data), {"evidence", "by_field"})
         self.calls.append(("fusion", rows, 0))
         ids = [r[0] for r in rows if r[1] in {"steam", "amazon", "photos"}]
         return dict(findings=[dict(target="activity", name="making ceramics", original="", parent="",
@@ -116,9 +114,14 @@ class Lifecycle(TestCase):
         self.assertFalse((self.run / "screen").exists())
         self.stage([REPORT,GLAZE,CLAY])
         self.assertEqual(self.read(),1)
-        self.assertEqual([c[0] for c in self.calls], ["observe", "fusion"])
+        self.assertEqual([c[0] for c in self.calls], ["fusion"])
         self.assertEqual({r[1] for r in self.calls[-1][1]}, {"steam", "amazon", "chatgpt"})
+        sent, = [r for r in self.calls[0][1] if r[1] == "chatgpt"]
+        self.assertEqual(sent[2:], ["Unverified AI interpretation", None, "A speculative interpretation.", None])
         report = self.seal()
+        report_card, = [c for c in report["evidence"] if c["source"] == "chatgpt"]
+        self.assertNotIn("extraction", report_card)
+        self.assertEqual(replay.load(self.run/"fusion"/"observations.json"), {})
         self.assertNotIn("summary",report)
         self.assertFalse((self.run/"editor").exists())
         self.assertEqual(report["questions"], [])
@@ -134,6 +137,27 @@ class Lifecycle(TestCase):
         self.assertEqual(self.read(before=lambda:self.fail("unchanged inputs require no requests")),1)
         self.assertEqual(self.calls,[])
         self.assertEqual(self.seal()["claims"],claims)
+
+    def test_failed_photo_packet_retries_alone_then_seals_with_explicit_gap(self):
+        self.stage([CLAY, REPORT], frames=[((n * 9, 100, 180), DATE) for n in range(26)])
+        sizes = []
+        def reader(prompt, schema, images, *, model):
+            if images:
+                sizes.append(len(images))
+                if len(images) == 1:
+                    return {"observations": []}
+            return self.model(prompt, schema, images, model=model)
+        with patch.object(sol, "_codex", side_effect=reader):
+            self.read()
+            self.assertCountEqual(sizes, [1, 1, 25])
+            notes = replay.load(self.run/"fusion"/"observations.json")
+            gaps = [n for n in notes.values() if "failures" in n]
+            self.assertEqual(len(gaps), 1)
+            self.assertEqual(gaps[0]["failures"], ["missing observation ids 1"] * 2)
+            self.assertNotIn("response", gaps[0])
+            self.assertEqual(len(self.seal()["claims"]), 1)
+            self.read(before=lambda: self.fail("restarted worker resent a finished packet"))
+        self.assertCountEqual(sizes, [1, 1, 25])
 
     def test_question_change_after_review_is_rejected(self):
         self.stage([CLAY,REPORT])
@@ -166,7 +190,7 @@ class Lifecycle(TestCase):
         self.assertEqual((result["missing_links"],result["uncaptured"]), (0,0))
         self.assertEqual((result["cross_source_pools"],result["selected"]), (1,1))
         self.assertEqual(result["sources"]["chatgpt"]["investigation"], {"uncited":1})
-        self.assertEqual(result["sources"]["chatgpt"]["extraction"], {"observed":1})
+        self.assertEqual(result["sources"]["chatgpt"]["extraction"], {"literal":1})
         for source in ("steam","amazon"):
             self.assertEqual(result["sources"][source]["extraction"], {"literal":1})
             self.assertEqual(result["sources"][source]["investigation"], {"cited":1})
@@ -189,7 +213,7 @@ class Lifecycle(TestCase):
         self.assertEqual(len([c for c in result["evidence"] if c["source"]=="steam"]),2)
         self.stage([CLAY,new,REPORT])
         self.read(secret=b"different-participant-secret")
-        self.assertEqual([c[0] for c in self.calls], ["observe", "fusion"])
+        self.assertEqual([c[0] for c in self.calls], ["fusion"])
 
     def test_changed_snapshot_rebuilds_full_visual_packet_and_deduplicates(self):
         self.stage([REPORT],frames=[("blue",DATE),("blue",DATE)])
@@ -303,7 +327,7 @@ class Lifecycle(TestCase):
         self.assertEqual(set(seal["eligibility"]), {"fusion-001"})
         metrics = replay.load(self.run/".sol-jobs"/"timing.json")
         self.assertEqual(metrics["investigation"], dict(received=3, unresolved=0, findings=1))
-        self.assertEqual(set(metrics["jobs"]), {"observe", "fusion"})
+        self.assertEqual(set(metrics["jobs"]), {"fusion"})
         self.assertEqual(len(seal["claims"][0]["ids"]), 2)
         self.assertEqual(len(seal["evidence"]), 3)
 
@@ -403,6 +427,17 @@ class ReaderCoverage(TestCase):
             scans[card["id"]] = {"ocr":[]}
         return incremental_sol.visual_job(cards, scans, paths)
 
+    def test_legacy_failed_batch_resumes_and_success_survives_restart(self):
+        job = self.visual_job()
+        key, _ = sol._request_key(job)
+        name = self.session._response_name(job, key)
+        self.session._put(name + ".rejected", key)
+        raw = dict(observations=[dict(id=i, observation="Landscape") for i in range(1, 4)])
+        result, _ = self.read(job, raw)
+        self.assertEqual(len(result["observations"]), 3)
+        self.read(job, None)
+        self.transport.assert_called_once()
+
     def test_changed_pixels_cannot_reuse_an_observation(self):
         job = self.visual_job()
         job.images[1].write_bytes(b"changed")
@@ -410,11 +445,15 @@ class ReaderCoverage(TestCase):
             self.session.read(job, self.root, None)
         self.transport.assert_not_called()
 
-    def test_incomplete_observations_block_the_whole_packet(self):
+    def test_incomplete_observations_are_recorded_as_failed_after_one_retry(self):
         job = self.visual_job()
         photos = job.cards
         raw = dict(observations=[dict(id=1, observation="unresolved"), dict(id=3, observation="PRIVATE view")])
-        _, event = self.read(job, raw, invalid=True)
+        result, event = self.read(job, raw)
+        self.assertEqual(self.transport.call_count, 2)
+        self.assertEqual(result["extraction"]["failures"], ["missing observation ids 2"] * 2)
+        self.assertEqual(self.session.coverage[-1]["accepted"], 0)
+        self.assertEqual(self.session.coverage[-1]["missing"], 3)
         self.assertEqual(event["rows"]["photos"], {"failed": list(map(incremental_sol.observation_tag, photos))})
         self.assertEqual(event["claims"], {})
 
@@ -435,7 +474,7 @@ class ReaderCoverage(TestCase):
                        ("apple_music", "Explicit like"), ("music_library", "Library track"),
                        ("apple_music", "Playlist item")))]
         job = direct_claims.investigation(records)
-        finding = dict(target="group", name="North Lights", original="North Lights", parent="",
+        finding = dict(target="interest_work", name="River", original="River", parent="",
                        evidence=[dict(role="targeted", ids=[1, 2])], reason="A single track.")
         _, event = self.read(job, dict(findings=[finding]))
         a, b, c = map(incremental_sol.observation_tag, records)
