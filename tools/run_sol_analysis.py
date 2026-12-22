@@ -31,6 +31,10 @@ class RequestExhausted(AnalysisError):
     """Do not resubmit this unchanged request on the next worker tick."""
 
 
+class PhotoReplyError(ValueError):
+    """Safe structural diagnostic, using batch-local positions only."""
+
+
 def reader_count():
     return min(10, max(1, int(os.environ.get("WRITTEN_SOL_WORKERS", "9"))))
 
@@ -159,7 +163,7 @@ class Job:
         # or make the model differ from the one bound by the request key.
         if self.task == "fusion":
             self._model = MODEL
-        elif self.task in ("vision", "observe"):
+        elif self.task == "vision":
             self._model = observation_model()
         else:
             raise AnalysisError("unsupported-reader")
@@ -174,8 +178,7 @@ class Job:
         if self.task == "fusion":
             valid = self.model == MODEL and not self.images and self.schema == direct_claims.schema()
         else:
-            valid = (self.task in ("vision", "observe") and self.model in OBSERVATION_MODELS
-                     and self.schema == VISION and (self.task == "vision" or not self.images))
+            valid = self.task == "vision" and self.model in OBSERVATION_MODELS and self.schema == VISION
         return DIRECT if valid else None
 
     def prompt(self):
@@ -198,7 +201,7 @@ def _validate(job, raw):
     result = direct_claims.validate(job, raw)
     # Recheck the ordered, model-visible ledger before binding local citation
     # numbers. In-bounds IDs alone cannot detect reordered or edited actions.
-    if job.task == "fusion" and job.payload != {"evidence": observation_rows.rows(job.cards)}:
+    if job.task == "fusion" and _json(job.payload) != _json(observation_rows.packet(job.cards)):
         raise AnalysisError("changed-investigation-evidence")
     return result
 
@@ -257,6 +260,15 @@ def _read(job, cache, before_send=None, *, prepared=None):
             continue
         except (ValueError, ValidationError) as error:
             workload.mark("response_rejected", attempt=attempt)
+            if job.task == "vision":
+                if isinstance(error, PhotoReplyError):
+                    raise
+                if isinstance(error, json.JSONDecodeError):
+                    raise PhotoReplyError(f"invalid JSON at line {error.lineno} column {error.colno}") from error
+                if str(error) in {"invalid-wire-envelope", "invalid-response-envelope"}:
+                    raise PhotoReplyError("response must contain exactly one observations array") from error
+                # Local evidence and integrity errors must still stop the run.
+                raise
             raise RequestExhausted("invalid-envelope") from error
         workload.mark("response_validated")
         workload.findings(raw, result)

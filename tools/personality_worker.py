@@ -34,14 +34,14 @@ from psycopg.types.json import Jsonb
 import export_internal_recall as ex
 import claim_review
 import card_delivery
-import card_learning
+import personality_reply
 from source_verification import SourceGuard, Changed as SourcesChanged
 import swipe_receipts
 import source_files
 import sol_workload as workload
 from photo_verification import PENDING_SQL, Verifier, SnapshotReads, read_controls, controls_snapshot
 from private_storage import PrivateStorage, StorageFailure, is_manifest_page, manifest_pages
-from prepare_internal_recall import PHOTO_VISIBILITY, _bytes, prepare
+from prepare_internal_recall import PHOTO_VISIBILITY, PILOT_PHOTO_LIMIT, PILOT_PHOTO_POLICY, _bytes, prepare
 from publish_personality_result import _publish, verified_proof, verified_receipt
 from run_sol_analysis import DIRECT, RequestExhausted
 from written_ontology import sol_recall
@@ -89,7 +89,7 @@ def published_names(project):
     """One immutable public dictionary per worker. No account data or feedback."""
     from written_ontology import public_names
     with database(project) as db:
-        db.read_only = True
+        db.execute("set transaction isolation level repeatable read, read only")
         rows = db.execute("""
             select distinct t.family, t.promoted_concept_id::text, t.english_label,
                    t.original_label, r.preferred_label, r.concept_kind
@@ -100,7 +100,54 @@ def published_names(project):
              where t.canonical_term_id is null and t.excluded_reason is null
                and t.english_label is not null
         """).fetchall()
-    return public_names.Catalogue.published(rows)
+        # Classify the identity across its published roles. A primary hub or
+        # winning occupation would hide a second career. UNION makes the
+        # ancestry walk finite even when two published paths form a cycle.
+        identities = db.execute("""
+            with recursive active as (
+                select r.concept_id,r.ontology_version_id,r.concept_kind,r.preferred_label,c.concept_key
+                  from ontology.concept_revisions r
+                  join ontology.concepts c on c.id=r.concept_id and c.retired_at is null
+                  join ontology.versions v on v.id=r.ontology_version_id and v.status='published'
+                 where r.status='active'
+            ), terms as (
+                select t.id,t.promoted_concept_id,t.family,t.person_subtype from semantic_private.presumed_terms t
+                  join active a on a.concept_id=t.promoted_concept_id
+                 where t.canonical_term_id is null and t.excluded_reason is null
+            ), edges as (
+                select e.subject_concept_id as subject,e.object_concept_id as object,e.predicate_key
+                  from ontology.concept_edges e
+                  join active s on s.concept_id=e.subject_concept_id and s.ontology_version_id=e.ontology_version_id
+                  join active o on o.concept_id=e.object_concept_id
+                 where e.status='active' and e.predicate_key in ('broader','member_of_group','performed_by','composed_by')
+            ), anchors(id,music) as (
+                select concept_id,concept_key='hub:music' from active where concept_kind='hub'
+                union select object,true from edges where predicate_key='composed_by'
+                union select promoted_concept_id,true from terms
+                       where family in ('album','music_work','music_recording') or person_subtype='composer'
+                union select t.promoted_concept_id,true from terms t
+                       join semantic_private.person_category_support s on s.term_id=t.id
+                       where s.category='composer' and s.support>0
+            ), links(child,parent) as (
+                select subject,object from edges where predicate_key in ('broader','member_of_group')
+                union select object,subject from edges where predicate_key='performed_by'
+            ), ancestry(id,music) as (
+                select id,music from anchors
+                union select l.child,a.music from ancestry a join links l on l.parent=a.id
+            ), roles as (
+                select id,bool_or(music) as music from ancestry group by id
+            )
+            select coalesce(t.family,'creator'),a.concept_id::text,r.music,
+                   array_prepend(a.preferred_label,array(
+                      select l.label from ontology.concept_labels l
+                       where l.concept_id=a.concept_id and l.ontology_version_id=a.ontology_version_id
+                         and l.status='active'))
+              from active a left join roles r on r.id=a.concept_id
+              left join (select distinct promoted_concept_id,family from terms where family in ('person','group')) t
+                on t.promoted_concept_id=a.concept_id
+             where a.concept_kind='creator'
+        """).fetchall()
+    return public_names.Catalogue.published(rows, identities=identities)
 
 
 class Project:
@@ -259,6 +306,10 @@ class Live(ex.Supabase):
             if link["source"] == "photos":
                 check(source_files.MANIFEST in self.inventory, "Waiting for photo manifest")
                 manifest = source_files._manifest(self, owner)
+                count = manifest.get("count")
+                check(manifest.get("selection") == PILOT_PHOTO_POLICY and type(count) is int
+                      and count == len(manifest["photos"]) <= PILOT_PHOTO_LIMIT,
+                      "Waiting for the current pilot photo inventory")
                 # Place lookups may retry independently after the final upload.
                 check(not manifest.get("photos_still_to_upload"), "Waiting for photo uploads")
                 names = {photo["file"] for photo in manifest["photos"]}
@@ -484,7 +535,14 @@ def current(project, folder, job, *, export=False, verification=None):
 def prepare_job(project, folder, job, *, verification=None):
     sources, _ = current(project, folder, job, export=True, verification=verification)
     dest, run = folder/"export", folder/"run"
-    if not run.exists():
+    if run.exists():
+        try:
+            personality_reply.check_prepared(json.loads(_bytes(run/"evidence.json")))
+        except personality_reply.PromptOnly:
+            raise
+        except (ValueError, OSError, KeyError, TypeError) as exc:
+            raise Rebuild("Superseded or invalid prepared evidence") from exc
+    else:
         with tempfile.TemporaryDirectory(dir=folder) as tmp:
             staging = Path(tmp)/"run"
             prepare(owner_id=str(project.owner), snapshot=dest/"snapshot.json",
@@ -532,7 +590,7 @@ def _replace_questions(db, owner, import_id, revision, cards, digest, review):
     return True
 
 
-def focused_deck(folder, digest, guard, *, owner=None, scope_votes=(), directory=None):
+def focused_deck(folder, digest, guard, *, owner=None, directory=None):
     """Derive the questions from this exact receipt without changing the blind inventory."""
     from refresh_personality_deck import prior_exclusions
     raw = _bytes(folder/"sealed"/"predictions.json")
@@ -547,7 +605,7 @@ def focused_deck(folder, digest, guard, *, owner=None, scope_votes=(), directory
     # Only the private intermediate receipt can use a local check.
     local = guard.local if isinstance(guard,SourceGuard) else None
     cards, view = card_delivery.sealed(raw, digest, folder/"live-card-cache", guard, excluded,
-                                       owner=owner, before_local_record=local, scope_votes=scope_votes,
+                                       owner=owner, before_local_record=local,
                                        directory=directory)
     with tempfile.TemporaryDirectory(dir=folder) as tmp:
         path = Path(tmp)/"reviewed-deck.json"
@@ -572,13 +630,9 @@ def finish(project, folder, job, *, verification=None):
     if verification is None:
         current(project, folder, job)
 
-    def scope_votes():
-        with project.connection() as db:
-            return card_learning.scope_votes(db, owner)
-
     with workload.selection(project, "sealed"):
         cards, review = focused_deck(folder, digest, verification or send_guard(project, job),
-                                     owner=owner, scope_votes=scope_votes,
+                                     owner=owner,
                                      directory=getattr(project, "name_directory", None))
     if verification is None:
         _, files = current(project, folder, job)
@@ -693,6 +747,9 @@ def drain(project, *, check_only=False):
         except RequestExhausted:
             project.paused_job = job
             raise
+        except personality_reply.PromptOnly as exc:
+            project.paused_job = job
+            raise NotReady(str(exc)) from exc
         except (Rebuild, SourcesChanged):
             folder.rename(project.root / f"superseded-{time.time_ns()}")
             raise

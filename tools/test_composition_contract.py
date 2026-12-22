@@ -10,7 +10,7 @@ import swipe_receipts as sr
 from test_direct_pooling import direct
 
 
-def finding(target, name, *ids, role="targeted", original=None, parent="", enjoyment="context"):
+def finding(target, name, *ids, role="targeted", original=None, parent=None, enjoyment="context"):
     """A direct response against a packet with one or many observations."""
     _, row = direct(target, name, 1, role, enjoyment, parent)
     for group in row["evidence"]:

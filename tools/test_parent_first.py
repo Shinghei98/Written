@@ -14,20 +14,19 @@ def proof(term, base, *qualifiers):
 
 
 class ParentFirst(TestCase):
-    def test_level_feedback_distinguishes_interest_from_question_quality(self):
+    def test_supported_detail_retains_its_prerequisite_without_previous_swipes(self):
         from test_direct_pooling import bound
         data = bound(report("Glazing course", "Wheel class"),
                      direct("topic", "ceramics", 1),
                      direct("specialty", "raku", 2, parent="ceramics"))
-        def choose(*votes):
-            return policy.select(data, owner="fixture", scope_votes=votes)["questions"]
-        self.assertEqual(len(choose()), 1)
-        self.assertEqual(len(choose(("genre","detail","yes"))), 1)
-        self.assertEqual(len(choose(("topic","detail","neutral"))), 1)
-        root, follow = choose(("topic","detail","yes"))
+        root, follow = policy.select(data, owner="fixture")["questions"]
         self.assertEqual(follow["requires_yes"], root["id"])
-        self.assertEqual(follow["structure"]["scope"]["basis"], "personal_feedback")
-        priors = policy.card_learning.scope_priors([
+        self.assertEqual(follow["structure"]["scope"]["level"], "detail")
+        self.assertEqual(follow["evidence_ids"], ["e2"])
+
+    def test_offline_scope_feedback_distinguishes_interest_from_question_quality(self):
+        import card_learning
+        priors = card_learning.scope_priors([
             ("topic","detail","neutral"), ("topic","base","no")])
         self.assertEqual(priors["topic","detail"], dict(interest=.5, non_neutral=.4))
         self.assertEqual(priors["topic","base"], dict(interest=.4, non_neutral=.6))
@@ -38,15 +37,15 @@ class ParentFirst(TestCase):
             result = select(report("A saved item"), direct(form,term,1,parent=parent),
                             direct(form,parent,1))
             self.assertEqual([q["subject"] for q in result["questions"]],
-                             [] if form == "genre" else [parent])
-            self.assertEqual(result["outcomes"], {"c1":"internal","c2":"internal" if form=="genre" else "ask"})
+                             [] if form == "genre" else [term, parent])
+            self.assertEqual(result["outcomes"], dict.fromkeys(["c1","c2"], "internal" if form=="genre" else "ask"))
             self.assertEqual(len(result["ontology"]["rows"]), 2)
             self.assertTrue(all(r["direct_ids"]==["e1"] for r in result["ontology"]["rows"]))
 
     def test_ungated_terms_do_not_need_a_feedback_read(self):
         from test_direct_pooling import bound
         data = bound(report("Rare sound"), direct("genre", "zydeco", 1, "indirect"))
-        result = policy.select(data, owner="fixture", scope_votes=lambda:self.fail("unnecessary read"))
+        result = policy.select(data, owner="fixture")
         self.assertFalse(result["questions"])
         self.assertEqual(result["decisions"][0]["subject"], "zydeco")
 

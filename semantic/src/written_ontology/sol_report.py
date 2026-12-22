@@ -105,7 +105,7 @@ def _claim(claim: dict, index: int, evidence: dict[str, dict]) -> str:
       <h3>{_text(claim["label"])}</h3>
       <p class="context">{_text(claim["reason"])}</p>
       <p class="meta">{_text(claim["id"])} · {_text(events)} ·
-        Rank score {_text(claim["score"])}/100 · {_text(", ".join(sources))}</p>
+        Evidence score {_text(claim["score"])}/100 · {_text(", ".join(sources))}</p>
       {grouped}<details>
         <summary>Cited evidence ({len(cited)})</summary>
         {"".join(_evidence(row) for row in cited)}

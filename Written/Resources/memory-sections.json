@@ -1,0 +1,11 @@
+[
+  {"id":"composers","title":"Composers"},
+  {"id":"performers","title":"Performers"},
+  {"id":"influencers","title":"Influencers"},
+  {"id":"works","title":"Works"},
+  {"id":"franchises","title":"Franchises"},
+  {"id":"travel_experiences","title":"Travel experiences"},
+  {"id":"other_experiences","title":"Other experiences"},
+  {"id":"concepts","title":"Concepts"},
+  {"id":"other_interests","title":"Other interests"}
+]

@@ -214,18 +214,17 @@ class DeckTests(unittest.TestCase):
             deck.respond(pending["id"], "true", event_id="stale")
         self.assertIsNone(deck.next_card())
 
-    def test_music_genres_stay_in_review_without_blocking_the_act(self):
+    def test_internal_music_genres_and_musical_groups_never_generate_cards(self):
         for name in ("Genre A", "Genre B"):
             self.add(name, domains=["Music"], subtypes=["Genre"])
-        self.add("Ensemble", kind="group", subtypes=["Musical group"])
+        self.add("Ensemble", kind="group", subtypes=["Musical group"], domains=["Visual arts"])
+        self.add("Composer and filmmaker", kind="person", domains=["Music", "Film & television"])
         for name in ("Genre A", "Genre B"):
             self.link("Ensemble", "classified_as", name)
         deck = self.deck()
         rows, _, _ = deck.schedule()
-        self.assertEqual(sum(r["decision"] == "review_only" for r in rows.values()), 2)
-        card = deck.next_card()
-        self.assertIn("Ensemble", card["question"])
-        deck.respond(card["id"], "true", event_id="yes")
+        self.assertEqual(len(rows), 4)
+        self.assertEqual({r["decision"] for r in rows.values()}, {"review_only"})
         self.assertIsNone(deck.next_card())
 
     def test_only_reviewed_specialty_after_broader_yes(self):
@@ -244,8 +243,8 @@ class DeckTests(unittest.TestCase):
 
     def test_stale_chain_does_not_open_later_cards(self):
         a = self.add("A")
-        b = self.add("B", kind="person", requires=[Proposition("A", "interest").key("reader")])
-        self.add("C", kind="person", requires=[Proposition("B", "interest").key("reader")])
+        b = self.add("B", kind="person", domains=["Sports"], requires=[Proposition("A", "interest").key("reader")])
+        self.add("C", kind="person", domains=["Sports"], requires=[Proposition("B", "interest").key("reader")])
         self.store.respond("reader", a, "true", event_id="a")
         self.store.respond("reader", b, "true", event_id="b")
         self.store.respond("reader", a, "hide", event_id="hide")
@@ -273,14 +272,14 @@ class DeckTests(unittest.TestCase):
         self.assertIsNone(next(self.store.examples("reader"))["truth"])
         self.assertFalse(scoring.fit(self.store, {"reader": ()}).adjustments)
 
-    def test_member_remains_tentative_and_independent_evidence_opens_own_card(self):
-        group = self.add("Group", kind="group", subtypes=["Musical group"])
-        self.add("Member", kind="person", question="", detail_of=group)
+    def test_detail_remains_tentative_and_independent_evidence_opens_own_card(self):
+        field = self.add("Field", subtypes=["Discipline"])
+        self.add("Topic", question="", detail_of=field)
         deck = self.deck()
-        deck.respond(deck.next_card()["id"], "true", event_id="group")
+        deck.respond(deck.next_card()["id"], "true", event_id="field")
         self.assertIn("linked_tentative", {r["decision"] for r in deck.review()})
-        self.add("Member", kind="person", token="solo")
-        self.assertIn("Member", self.deck().next_card()["question"])
+        self.add("Topic", token="article")
+        self.assertIn("Topic", self.deck().next_card()["question"])
 
     def test_diagnostic_singleton_survives_representative_sampling(self):
         for name in ("General", "Specific"):
@@ -320,7 +319,7 @@ class DeckTests(unittest.TestCase):
     def test_current_authorization_enforced_on_every_swipe(self):
         self.store = self.enterContext(Store(synthetic=False))
         a = self.add("A")
-        b = self.add("B", kind="person", requires=[Proposition("A", "interest").key("reader")])
+        b = self.add("B", kind="person", domains=["Sports"], requires=[Proposition("A", "interest").key("reader")])
         self.assertEqual(self.deck().review(), [])
         grants = {self.store.inspect("reader", r)["packet"] for r in (a, b)}
         deck = self.deck(eligible_packets=grants)

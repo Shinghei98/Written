@@ -47,11 +47,9 @@ class FirstPackets(TestCase):
                 observed = self.session.observe(Path(tmp), inventory)
             job = direct_claims.investigation(list(observed.values()))
             self.assertEqual(job.model, sol.MODEL)
-            self.assertEqual(list(job.payload), ["evidence"])
-            self.assertEqual([r[1] for r in job.payload["evidence"]], sources)
-            self.assertEqual([r[0] for r in job.payload["evidence"]], list(range(1, len(sources)+1)))
-            self.assertEqual([r[2:5] for r in job.payload["evidence"]],
-                             [[r["action"], r["date"], r["context"]] for r in records])
+            self.assertEqual(set(job.payload), {"evidence", "by_field"})
+            self.assertEqual(job.payload["by_field"], [])
+            self.assertEqual(sorted(job.payload["evidence"]), sol._rows(records))
 
     def test_structured_sources_require_no_extraction_requests(self):
         records = rows(600, "music_library") + rows(60, "youtube") + rows(5)
@@ -60,12 +58,12 @@ class FirstPackets(TestCase):
             observed = self.session.observe(self.root, index)
         self.assertEqual(observed, index)
         review = direct_claims.investigation(list(observed.values()))
-        self.assertEqual(review.payload["evidence"], sol._rows(records))
+        self.assertEqual(sorted(review.payload["evidence"]), sol._rows(records))
         self.assertEqual(len(review.cards), 665)
 
     def test_single_global_packet_preserves_every_source_row_across_chunk_boundaries(self):
         cards = rows(900) + rows(450, "youtube")
         review = direct_claims.investigation(cards)
-        self.assertEqual(review.payload["evidence"], sol._rows(cards))
-        self.assertEqual(review.payload["evidence"][-1][0], 1350)
+        self.assertEqual(sorted(review.payload["evidence"]), sol._rows(cards))
+        self.assertEqual(max(row[0] for row in review.payload["evidence"]), 1350)
         self.assertEqual(review.task, "fusion")

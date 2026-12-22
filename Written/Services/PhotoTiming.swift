@@ -5,17 +5,17 @@ import UIKit
 /// Local timing only. Rows are monotonic microseconds, event, transient ID, numeric value.
 /// No asset IDs, file paths, URLs, account fields, locations or response bodies.
 enum PhotoTiming {
-    #if WRITTEN_PHOTO_SAMPLE
     // A frozen trial reuses the worker's verified 50-photo set. Leave the
     // full-library queue and its completion flags untouched for later.
     static let frozenSample = ProcessInfo.processInfo.arguments.contains("--written-frozen-photo-sample")
 
+    #if WRITTEN_PHOTO_SAMPLE
     // One device benchmark. Reserve before decoding so a failed transfer,
     // foreground notification or restart cannot silently extend the sample.
     // The regular uploader and TestFlight never use this flag.
     private static let sampleKey = "written.debug.photo-sample-reserved.v1"
     static var sampleRemaining: Int {
-        guard !frozenSample, ProcessInfo.processInfo.arguments.contains("--written-photo-sample") else { return 0 }
+        guard ProcessInfo.processInfo.arguments.contains("--written-photo-sample") else { return 0 }
         return max(0, 50 - UserDefaults.standard.integer(forKey: sampleKey))
     }
     static func reserveSample(_ requested: Int) -> Int {

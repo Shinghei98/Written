@@ -41,7 +41,10 @@ class RecallChecks(TestCase):
         many["rare"]=self.pool["single"]
         rows=ranking(self.idx,many,"2025-05-06")
         self.assertEqual(len(rows),101)
-        self.assertIn("rare",{r["draft_key"] for r in rows})
+        self.assertEqual([r["draft_key"] for r in rows], list(many))
+        first = ranking(self.idx, dict(rare=self.pool["single"], repeated=proposal("P1","Z")), "2025-05-06")
+        self.assertLess(first[0]["score"], first[1]["score"])
+        self.assertEqual([(r["id"],r["draft_key"]) for r in first], [("C001","rare"),("C002","repeated")])
 
     def test_families_normalize_mirrors(self):
         self.assertEqual(family("google_calendar"),family("outlook_calendar"))
@@ -94,7 +97,7 @@ class RecallChecks(TestCase):
     def test_only_one_global_response_can_cite_resolved_rows(self):
         from written_ontology.sol_recall import _investigated
         receipt = dict(request="a"*64, response="b"*64, claims=[proposal("P1")])
-        idx = dict(self.idx, P2=dict(self.idx["P2"], context="unresolved", extraction={"model":"test"}))
+        idx = dict(self.idx, P2=dict(self.idx["P2"], photo=True, context="unresolved", extraction={"model":"test"}))
         self.assertEqual(_investigated(receipt, idx), {"fusion-001":proposal("P1")})
         for invalid in (receipt["claims"], dict(receipt, keep=["old-lead"]),
                         dict(receipt, request=""), dict(receipt, claims=[proposal("P2")]),

@@ -1,0 +1,8 @@
+{
+  "prefix": "^[\\W_]*(?:(?:ai[\\W_]+report|you[\\W_]+said|user|my[\\W_]+prompt|prompt|instructions|copy[\\W_]+code|text)\\b[\\W_]*)*",
+  "families": [
+    ["extract evidence about me for a private personal profile", "omit personality labels confidence scores interpretations and summaries"],
+    ["what have you come to understand about me across our conversations", "citations evidence tables confidence scores or json"]
+  ],
+  "separator": "^[\\s.!?*_>\\x22'’”–—-]*(?:```(?=\\s|$)(?![\\s\\S]*```)[\\s]*)?(?:(?:(?:chatgpt|claude|gemini)[\\s]+said|assistant|reply|response|answer)\\s*:[\\s]*)?"
+}

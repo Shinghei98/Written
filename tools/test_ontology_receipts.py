@@ -30,18 +30,20 @@ def issuance():
 
 
 class OntologyReceipts(TestCase):
-    def test_database_and_worker_use_the_same_two_stage_generation(self):
+    def test_database_and_worker_use_the_same_selection_generation(self):
         migrations = Path(sr.__file__).parents[1] / "supabase" / "migrations"
-        sql = (migrations / "0525_two_stage_investigation.sql").read_text()
+        sql = (migrations / "0528_subject_identity_cards.sql").read_text()
         self.assertIn(f"select '{cards.POLICY}'::text", sql)
-        self.assertIn("q.answer is null and q.neutral_at is null", sql)
+        self.assertNotIn("delete from", sql.lower())
+        previous = (migrations / "0525_two_stage_investigation.sql").read_text()
+        self.assertIn("q.answer is null and q.neutral_at is null", previous)
 
     def test_implementation_includes_full_selector_extraction_and_scoring(self):
         original = Path.read_bytes
         package = Path(cards.__file__).parent
         tools = Path(sr.__file__).parent
         paths = [tools/"ontology_deck.py", tools/"live_card_policy.py", tools/"run_sol_analysis.py", tools/"sol_wire.py",
-                 tools/"direct_claims.py", tools/"incremental_sol.py", package.parent/"observation_rows.py",
+                 tools/"direct_claims.py", tools/"music_works.py", tools/"music_dictionary.py", tools/"incremental_sol.py", package.parent/"observation_rows.py",
                  package.parent/"sol_recall.py", package.parent/"model_v0"/"scoring.py",
                  sr.WEIGHTS_FILE, *(path for path in package.rglob("*.py")
                     if path.name not in {"evaluation.py","pseudoalignment.py","claim_regions.py","__main__.py"})]
@@ -123,10 +125,10 @@ class OntologyReceipts(TestCase):
 
     def test_mirrored_library_entry_requires_both_grants_but_counts_once(self):
         row = dict(id="track", source="music_library", action="Library track", date="2025-04-02",
-                   context="Coast · North Lights · album=Harbour", event="one track",
-                   music=dict(title="Coast",artist="North Lights",album="Harbour"))
+                   context="Coast (From Harbour Road) · North Lights", event="one track",
+                   music=dict(title="Coast (From Harbour Road)",artist="North Lights",album="Harbour"))
         row["mirror"] = dict(row, id="cloud", source="apple_music")
-        data, _ = packet([row], finding("group", "North Lights", 1))
+        data, _ = packet([row], finding("interest_work", "Harbour Road", 1))
         with TemporaryDirectory() as root:
             cards, _ = card_delivery.sealed(sr._json(data).encode(), sr.digest(data), root, lambda: None, (), owner=OWNER)
         card, = cards

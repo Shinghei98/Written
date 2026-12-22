@@ -192,6 +192,16 @@ def _score(row, votes, weights, album=False):
                 importance=100. if row.get("favorite") and strongest else round(importance, 4))
 
 
+def direct_support(records, readings, tag, confidence, as_of):
+    """Ordinal evidence support for one reviewed claim, independent of deck priority."""
+    roles = diagnosticity.roles_for(records, tag["type"], tag["relationship"], tag["action"],
+                                   readings=readings)
+    row = dict(claim=tag, dimensions={}, confidence=confidence, diagnosticity={"roles": roles},
+               kind=tag["type"], basis=tag["basis"], receipt=None)
+    weights = Weights(False)
+    return round(_aggregate(_votes(row, records, as_of, weights), weights)["support"])
+
+
 def _plain_interest(row):
     return row["claim"] == vars(Proposition(row["claim"]["term"], "interest"))
 
@@ -212,13 +222,13 @@ def rank(store, owner, *, as_of, weights=None, eligible_packets=(), freeze=False
     Contextual links require an explicit match per origin receipt and direction.
     A derived row has no receipt and is never a training label or an automatic card.
     """
-    ranked, _, _ = _rank_inventory(store, owner, as_of=as_of, weights=weights,
+    ranked, _, _ = _score_inventory(store, owner, as_of=as_of, weights=weights,
                                    eligible_packets=eligible_packets, freeze=freeze,
                                    contexts=contexts, graph=graph)
-    return ranked
+    return sorted(ranked, key=lambda r: (-r["importance"], -r["support"], r["key"]))
 
 
-def _rank_inventory(store, owner, *, as_of, weights, eligible_packets, freeze, contexts, graph,
+def _score_inventory(store, owner, *, as_of, weights, eligible_packets, freeze, contexts, graph,
                     assessments=None):
     """Return scores with the exact review rows and known prerequisites used for this plan."""
     require_text(owner)
@@ -278,7 +288,6 @@ def _rank_inventory(store, owner, *, as_of, weights, eligible_packets, freeze, c
                             diagnosticity=row.get("diagnosticity"), as_of=as_of.isoformat()))
     if freeze:
         _freeze(store, owner, results)
-    results.sort(key=lambda r: (-r["importance"], -r["support"], r["key"]))
     return results, inventory, known
 
 

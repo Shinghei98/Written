@@ -6,7 +6,7 @@ import direct_claims
 import live_card_policy as policy
 import music_catalogue as music
 import run_sol_analysis as sol
-from test_composition_contract import packet, finding
+from test_composition_contract import packet, finding, bound
 
 
 def song(n, action="Explicit like", title="River", artist="North Lights", event=None):
@@ -27,8 +27,8 @@ class Catalogue(TestCase):
             ["Explicit like", "Playlist item", "Recently played", "Playlist addition"], 1)]
         records.append(song(5, title="Other", artist="Western Clouds"))
         review = direct_claims.investigation(records)
-        self.assertEqual(set(review.payload), {"evidence"})
-        self.assertEqual(review.payload["evidence"], sol._rows(records))
+        self.assertEqual(set(review.payload), {"evidence", "by_field"})
+        self.assertEqual(sorted(review.payload["evidence"]), sol._rows(records))
         self.assertFalse(hasattr(music, "jobs"))
         for old in ("discover", "music"):
             with self.assertRaises(sol.AnalysisError):
@@ -36,32 +36,28 @@ class Catalogue(TestCase):
         with self.assertRaises(ValueError):
             sol._validate(review, dict(music=dict(work=[], genre=[], group=[])))
         group = finding("group","North Lights",1,2,3,4)
-        act, = self.select(records, group)["questions"]
-        self.assertEqual(act["evidence_ids"], ["m1","m2","m3","m4"])
+        self.assertFalse(sol._validate(review, dict(findings=[group]))["claims"])
 
-    def test_foreign_credits_merge_across_sources_once(self):
+    def test_foreign_credits_stay_in_evidence_under_both_spellings(self):
         records = [song(1, artist="Mira Han"),dict(song(2,title="South",artist="한미라"),source="music_library")]
         for refs in ((1,2),(2,1)):
-            artist, = self.select(records, *(finding("solo","Mira Han",n,original="한미라") for n in refs))["questions"]
-            self.assertEqual(artist["question"], "Do you like Mira Han (한미라)?")
-            self.assertCountEqual(artist["evidence_ids"], ["m1","m2"])
-            self.assertNotIn("additional_reviews", artist)
+            job, result = bound(records, *(finding("solo","Mira Han",n,original="한미라") for n in refs))
+            self.assertFalse(result["claims"])
+            self.assertEqual(sum(result["rejected"].values()), 2)
+            self.assertEqual(sorted(job.payload["evidence"]), sol._rows(records))
 
     def test_no_catalogue_override_can_authorize_an_unrelated_public_identity(self):
-        for kind in ("solo","group","interest_work"):
+        for kind in ("interest_work","screen"):
             item = finding(kind, "Imaginary Sky", 1)
             self.assertFalse(self.select([song(1)], item)["questions"])
             self.assertEqual(sol._validate(direct_claims.investigation([song(1)]),
                 dict(findings=[dict(item, catalogue_link=True)]))["rejected"], {"finding-shape":1})
 
-    def test_music_does_not_establish_gameplay_and_styles_do_not_gate_artists(self):
+    def test_music_does_not_establish_gameplay_and_styles_remain_internal(self):
         records = [song(1,title="Harbour Theme"),song(2,title="Rain")]
         review = self.select(records, finding("game","Harbour",1),
-                             finding("genre","Jazz",1,2),
-                             finding("group","North Lights",1,2,parent="Jazz"))
-        artist, = review["questions"]
-        self.assertEqual(artist["subject"], "North Lights")
-        self.assertNotIn("requires_yes", artist)
+                             finding("genre","Jazz",1,2))
+        self.assertFalse(review["questions"])
         self.assertTrue(any(r["form"]=="genre" and not r["selected"] for r in review["ontology"]["rows"]))
 
     def test_recurring_actions_are_separate_from_credit_grouping(self):

@@ -7,7 +7,7 @@ import json
 import re
 import unicodedata
 from .sol_evidence import purchase_order
-from .sol_pipeline import _json, _rank_order, rank
+from .sol_pipeline import _json, rank
 
 
 def text(t):
@@ -305,11 +305,13 @@ def document(path, value):
 
 
 def ranking(idx, claims, at):
+    """Number the accepted global findings in response order, retaining evidence diagnostics."""
     extra={s:(s,s) for s in {c["source"]for c in idx.values()}}
     extra.update({"profile_photos":("photos","photos"),"health":("fitness","fitness")})
     output=[]
-    for code,claim in claims.items():
+    for position,(code,claim) in enumerate(claims.items(), 1):
         row=rank(claim,idx,at,extra_layout=extra)
+        row["id"]=f"C{position:03}"
         row["draft_key"]=code
         row["basis"]="inferred" if row["kind"]!="experience" else "interpretation of records"
         row["group_word"]="evidence group"
@@ -318,4 +320,4 @@ def ranking(idx, claims, at):
                                   "music" if s in {"apple_music","music_library"} else s)
                                  for s in row["sources"]})
         output.append(row)
-    return _rank_order(output)
+    return output

@@ -95,6 +95,65 @@ class CorrectionTests(TestCase):
 
 
 class ReviewTests(TestCase):
+    def test_confidence_lists_use_only_the_sealed_findings_and_positive_choices(self):
+        from test_composition_contract import bound, finding, reviewed_packet
+        from sol_wire import encode, decode
+        evidence = [dict(id=f"c{i}", source="apple_music", action="Explicit like",
+                         context="Avery Field", date="2025-04-01", event=f"track{i}")
+                    for i in range(3)]
+        proposal = finding("memory_person", "Avery Field", 1, 2, parent="Music")
+        def project(facts, row):
+            job, result = bound(facts, row)
+            self.assertEqual(decode(job, encode(job, {"findings": [row]}))["findings"], [row])
+            data, _ = reviewed_packet(job, result)
+            item, = review.project(data, "1"*64, ())[0]
+            return item
+        without = project(evidence, proposal)
+        for classification, names in (("performer_composer", ["Composers", "Performers"]),
+                                      ("composer", ["Composers"]), ("unknown", ["Other interests"])):
+            typed = project(evidence, dict(proposal, list_class=classification))
+            self.assertEqual(typed["memory_lists"], names)
+            self.assertEqual(typed["evidence_score"], without["evidence_score"])
+            self.assertEqual(typed["receipt"], without["receipt"])
+        more = dict(proposal, evidence=[dict(role="targeted", ids=[1, 2, 3])])
+        self.assertGreater(project(evidence, more)["evidence_score"], without["evidence_score"])
+        repeated = [*evidence[:2], dict(evidence[2], event=evidence[0]["event"])]
+        self.assertEqual(project(repeated, more)["evidence_score"], without["evidence_score"])
+        context = dict(proposal, evidence=[*proposal["evidence"], dict(role="context", ids=[3])])
+        self.assertEqual(project(evidence, context)["evidence_score"], without["evidence_score"])
+
+    def test_work_scope_controls_only_the_display_list(self):
+        from test_composition_contract import packet, finding
+        evidence = [dict(id="x", source="youtube", action="Liked video", date=None,
+                         context="Copper Sky series premiere", event="premiere")]
+        for label, expected in (("work", "Works"), ("franchise", "Franchises"),
+                                ("composer", "Works")):
+            data, _ = packet(evidence, dict(finding("screen", "Copper Sky", 1), list_class=label))
+            item, = review.project(data, "2"*64, ())[0]
+            self.assertEqual(item["memory_lists"], [expected])
+            self.assertEqual(item["kind"], "experience")
+
+    def test_fixed_sections_follow_the_proposition(self):
+        from memory_lists import SECTIONS, lists_for
+        cases = (
+            ("place", "experience", "visited", None, "Travel experiences"),
+            ("place", "experience", "lived_in", None, "Other experiences"),
+            ("activity", "experience", "tried", "travel_experience", "Travel experiences"),
+            ("activity", "experience", "tried", None, "Other experiences"),
+            ("place", "interest", "", "travel_experience", "Other interests"),
+            ("work", "experience", "watched", None, "Works"),
+            ("work", "interest", "", "franchise", "Franchises"),
+            ("person", "interest", "", "influencer", "Influencers"),
+            ("person", "interest", "", None, "Other interests"),
+            ("organization", "interest", "", "influencer", "Other interests"),
+            ("concept", "interest", "", "influencer", "Concepts"),
+        )
+        for kind, relation, action, classification, section in cases:
+            with self.subTest(kind=kind, relation=relation, classification=classification):
+                tag = dict(type=kind, relationship=relation, action=action)
+                self.assertIn(section, SECTIONS.values())
+                self.assertEqual(lists_for(tag, classification), [section])
+
     def setUp(self):
         self.rows = [
             dict(id="r1",source="library",action="saved",date="2026-02",context=" Clay\nforms ",
@@ -148,6 +207,22 @@ class ReviewTests(TestCase):
             with self.assertRaisesRegex(ValueError, "Changed review evidence"):
                 review.question_evidence([{}], wire, {"r1": dict(row, context=row["context"] + " Changed")})
 
+    def test_full_report_preview_binds_the_entire_attributed_body(self):
+        row = self.rows[0]
+        row.update(source="chatgpt", action="Unverified AI interpretation",
+                   context="An ordinary hobby. "*24 + "Final detail.")
+        ref = receipts.record(row)
+        claims, index, _ = self.run_review()
+        expected = claims[0]["evidence"][0]
+        self.assertEqual(expected["action"], row["action"])
+        self.assertEqual(expected["context"], row["context"][:319].rstrip()+"…")
+        proof = dict(stage="sealed", records=[ref], evidence_ids=[ref["id"]], receipt="b"*64)
+        wire = [dict(provenance=proof)]
+        self.assertEqual(review.question_evidence([{}], wire, index),
+                         [dict(receipt=proof["receipt"], evidence=[expected])])
+        with self.assertRaisesRegex(ValueError, "Changed review evidence"):
+            review.question_evidence([{}], wire, {"r1": dict(row, context=row["context"] + " Changed")})
+
     def test_never_fall_back_to_an_unquoted_report_or_display_a_structured_record_id(self):
         row = self.rows[0]
         row.update(source="chatgpt", action="Unverified AI interpretation", context="PRIVATE")
@@ -158,14 +233,15 @@ class ReviewTests(TestCase):
         row.update(action="said", context="Clay forms", observation="e01")
         self.assertEqual(self.run_review()[0][0]["evidence"][0]["context"], "Clay forms")
 
-    def test_routes_preserve_identity_and_evidence_without_promoting_details(self):
+    def test_off_card_claim_preserves_kind_confidence_and_evidence(self):
         view = dict(outcomes={"c1":"internal","c2":"exclude","c3":"ask"}, questions=[],
                     prediction_sha256=self.digest, excluded_evidence_ids=[])
         claims, index, _ = review.inventory(self.report, self.digest, (), review=view)
         self.assertEqual(len(claims), 2)
         self.assertEqual(claims[0]["id"], review.claim_id(self.claims[0]))
-        self.assertEqual(claims[0]["kind"], "other")
-        self.assertTrue(all(c["confidence"] == "tentative" for c in claims))
+        self.assertEqual(claims[0]["kind"], "interest")
+        self.assertEqual(claims[0]["confidence"], "supported")
+        self.assertNotIn("answer", claims[0])
         self.assertEqual(set(index), {"r1","r2","r3"})
         with self.assertRaises(ValueError):
             review.inventory(self.report, "other", (), review=view)
@@ -175,9 +251,10 @@ class ReviewTests(TestCase):
                     questions=[dict(auto_verify_ids=["c1"], inherit_ids=["c2"])],
                     prediction_sha256=self.digest, excluded_evidence_ids=[])
         claims, _, _ = review.inventory(self.report, self.digest, (), review=view)
-        self.assertEqual([c["kind"] for c in claims[:2]], ["other","other"])
-        self.assertTrue(all(c["confidence"] == "tentative" for c in claims))
-        self.assertTrue(all(c["confidence"] == "tentative" for c in self.run_review()[0]))
+        self.assertEqual([c["kind"] for c in claims[:2]], ["interest","experience"])
+        self.assertEqual(claims[0]["confidence"], "supported")
+        self.assertNotIn("answer", claims[0])
+        self.assertEqual([c["confidence"] for c in self.run_review()[0]], ["supported","tentative","tentative"])
         self.assertEqual(self.claims[0]["confidence"], "supported")
 
     def test_same_claim_after_reordering_has_new_receipt_and_stable_identity(self):
@@ -195,7 +272,7 @@ class ReviewTests(TestCase):
         claims, _, _ = self.run_review()
         self.assertEqual(len(claims),3)
         self.assertEqual(len(claims[0]["evidence"]),3)
-        self.assertEqual(claims[0]["confidence"],"tentative")
+        self.assertEqual(claims[0]["confidence"],"supported")
         self.assertNotEqual(claims[0]["id"],claims[1]["id"])
 
     def test_exclusion_retires_all_mixed_claims_and_reports_the_precise_retired_id(self):

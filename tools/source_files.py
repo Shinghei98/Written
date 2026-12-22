@@ -58,16 +58,27 @@ def _digest(value):
     return sha256(_json(value).encode()).hexdigest()
 
 
+HISTORICAL_READERS = ("calendar-duty", "music-evidence-only", "full-personality-report", "global-investigation-v4", "global-investigation-v3", "global-investigation-v2",
+                      "global-investigation-v1", "direct-evidence-v3", "direct-evidence-v2")
+
+
 def job_folder(root, job, *, historical=False):
     # Pending jobs can resume only within the same reader generation.
     # Prior folders are read solely to explain signed historical swipes.
     scope = [PHOTO_VISIBILITY, job]
     if historical == "v8":
         scope.append("direct-v8-compact-1")
-    elif historical in ("direct-evidence-v2", "direct-evidence-v3", "global-investigation-v1"):
+    elif historical == "calendar-duty":
+        scope.extend(("global-investigation-v4", "full-personality-report", "written-cards-14", historical))
+    elif historical == "music-evidence-only":
+        scope.extend(("global-investigation-v4", "full-personality-report", "written-cards-14"))
+    elif historical == "full-personality-report":
+        scope.extend(("global-investigation-v4", historical))
+    elif historical in HISTORICAL_READERS:
         scope.append(historical)
     elif not historical:
-        scope.append(DIRECT)
+        from written_ontology.v1.cards import POLICY
+        scope.extend((DIRECT, "full-personality-report", POLICY, "calendar-duty"))
     return root / ("run-" + _digest(scope))
 
 

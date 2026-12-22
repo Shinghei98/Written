@@ -30,12 +30,12 @@ class LivePolicy(TestCase):
         self.finding = finding
         self.enterContext(patch.object(policy.sol, "_codex", side_effect=AssertionError("offline only")))
 
-    def test_single_subjects_ask_even_when_weak_but_a_refinement_must_add_information(self):
+    def test_supported_subjects_and_bound_refinements_ask_even_when_weak(self):
         subjects = dict(city="Seabrook", activity="canoeing", occasion="sailed across the Atlantic",
                         screen="Seven Bridges", game="Orchard Gate", book="Quiet Roads", topic="botany",
                         specialty="marine ecology", cuisine="Georgian food", genre="swing",
-                        group="Copper Lakes", solo="Morgan Dale", creator="Sky Vale")
-        self.assertEqual(subjects.keys(), policy.FORMS.keys())
+                        creator="Sky Vale")
+        self.assertEqual(subjects.keys(), set(policy.FORMS) - {"group", "solo"})
         for form, name in subjects.items():
             with self.subTest(form=form):
                 data = report(name, "ecology") if form == "specialty" else report(name)
@@ -50,16 +50,19 @@ class LivePolicy(TestCase):
                         self.assertEqual(result["outcomes"], {"c1":"internal"})
                         self.assertFalse(result["questions"])
                         continue
-                    if form == "specialty" and role == "indirect":
-                        self.assertEqual(result["outcomes"], {"c1":"internal", "c2":"ask"})
-                        self.assertEqual([q["subject"] for q in result["questions"]], ["ecology"])
-                        continue
+                    if form == "specialty":
+                        parent, child = result["questions"]
+                        self.assertEqual(parent["subject"], "ecology")
+                        self.assertEqual(child["requires_yes"], parent["id"])
                     self.assertEqual(result["outcomes"]["c1"], "ask")
-                    card, = [q for q in result["questions"] if q["form"] == form]
+                    expected = "interest_person" if form == "creator" else form
+                    card, = [q for q in result["questions"] if q["form"] == expected]
+                    if form == "creator":
+                        self.assertIs(card["structure"]["nonmusic_identity"], True)
                     self.assertEqual(card["evidence_ids"], ["e1"])
                     self.assertTrue(all(r["outcome"] == "ask" for r in result["ontology"]["rows"]))
                     cards.append(card)
-                if form in ("specialty", "genre"):
+                if form == "genre":
                     continue
                 strong, weak = cards
                 self.assertEqual(weak["strength"], "weak")
@@ -120,14 +123,12 @@ class LivePolicy(TestCase):
         self.assertEqual(q["question"], "Do you like Mira Vale?")
         self.assertEqual(q["evidence_ids"], ["e1"])
 
-    def test_genre_rewording_preserves_classification_without_artist_gates(self):
-        genre = self.finding("genre","Acoustic guitar repertoire",1)
-        artist = self.finding("solo","River Oaks",2,parent="Acoustic guitar repertoire")
-        result = evaluate(report("Acoustic guitar","River Oaks"), genre, artist)
-        c, = result["questions"]
-        self.assertEqual(result["outcomes"], {"c1":"internal", "c2":"ask"})
-        self.assertNotIn("requires_yes", c)
-        self.assertEqual(c["parents"],["acoustic guitar music"])
+    def test_genre_rewording_preserves_the_internal_classification(self):
+        result = evaluate(report("Acoustic guitar"), self.finding("genre","Acoustic guitar repertoire",1))
+        self.assertFalse(result["questions"])
+        self.assertEqual(result["outcomes"], {"c1":"internal"})
+        decision, = result["decisions"]
+        self.assertEqual(decision["subject"], "acoustic guitar music")
 
     def test_pursuit_keeps_the_action_and_specialization(self):
         for unit,term,expected in (("instrument","oboe","playing oboe"),
@@ -210,16 +211,11 @@ class LivePolicy(TestCase):
         self.assertEqual(trip["evidence_ids"], ["e1", "e2"])
         self.assertEqual([q["subject"] for q in result["questions"]], ["Lisbon"])
 
-    def test_pooled_genre_parent_and_group_keep_their_own_evidence(self):
+    def test_multiple_music_events_can_support_one_internal_genre(self):
         data = report("Cloud Owls", "Cloud Owls", "Cloud Owls", "Folk")
-        result = evaluate(data, self.finding("group","Cloud Owls",1),
-                          self.finding("group","Cloud Owls",2,parent="folk"),
-                          self.finding("group","Cloud Owls",3,parent="Folk"),
-                          self.finding("genre","Folk",4))
-        group, = result["questions"]
-        genre, = [r for r in result["ontology"]["rows"] if r["form"]=="genre"]
-        self.assertNotIn("requires_yes", group)
-        self.assertCountEqual(group["evidence_ids"], ["e1","e2","e3"])
-        self.assertEqual(genre["direct_ids"], ["e4"])
-        self.assertEqual(result["outcomes"], {"c1":"ask","c2":"ask","c3":"ask","c4":"internal"})
-        self.assertEqual([group],review_state(result["questions"], {genre["question_id"]: "no"})["questions"])
+        result = evaluate(data, self.finding("genre","Folk",1,2,3,4))
+        genre, = result["ontology"]["rows"]
+        self.assertEqual(genre["form"], "genre")
+        self.assertCountEqual(genre["direct_ids"], ["e1","e2","e3","e4"])
+        self.assertEqual(result["outcomes"], {"c1":"internal"})
+        self.assertFalse(result["questions"])

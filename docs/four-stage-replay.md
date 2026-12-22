@@ -2,7 +2,7 @@
 
 Use the [internal worker](../semantic/docs/INTERNAL_RECALL_TESTFLIGHT.md) for new profiles.
 It uses one [direct reader](../tools/direct_claims.py) for the initial and final decks.
-The [ontology book](WRITTEN-ONTOLOGY.md) defines claim and question policy.
+The [ontology handbook](WRITTEN-ONTOLOGY.md) defines what counts as one term.
 
 The historical comparison tools read already saved artifacts. They have no model
 transport, extraction prompts or authority to publish cards. Keep the original

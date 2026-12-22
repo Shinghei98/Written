@@ -346,23 +346,6 @@ def scope_prior(counts):
                 non_neutral=_adjust_counts(.5, valid, valid + counts.get("neutral", 0)))
 
 
-def scope_votes(db, owner):
-    """Only unambiguous, visible answers on the current concept scope can inform ranking."""
-    return db.execute("""
-        select category, level, response from (
-            select h.provenance#>>'{policy,category}' as category,
-                   h.provenance#>>'{structure,scope,level}' as level, h.response,
-                   h.hidden, h.provenance,
-                   count(*) over (partition by coalesce(h.concept_key, h.question_id)) as matches
-              from private.personality_effective_responses(%s) h where h.recency=1
-        ) latest
-        where matches=1 and not hidden and provenance->>'intent'='concept_preference'
-          and provenance#>>'{structure,scope,version}'='scope-1'
-          and category in ('topic','cuisine') and level in ('base','detail')
-          and response in ('yes','no','neutral')
-    """, (owner,)).fetchall()
-
-
 def scope_priors(votes):
     """Owner-local interest and question validity. No answers enter discovery."""
     groups = defaultdict(Counter)

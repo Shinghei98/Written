@@ -39,18 +39,30 @@ class IncrementalReasoning(TestCase):
     def test_malformed_name_never_reenters_through_pooled_context(self):
         from test_composition_contract import bound
         rows = report("River","River")["evidence"]
-        for target in ("creator","solo","interest_work","topic"):
+        for target in ("creator","interest_work","topic"):
             _, result = bound(rows,finding(target,"River",1,original="???"),
                               finding(target,"River",2,role="context"),finding("topic","geology",2))
+            if target == "creator":
+                self.assertEqual(result["rejected"], {"invalid-finding":1, "unsupported-identity-role":1})
+                self.assertEqual([item["slot"] for item in result["items"]], [3])
+                continue
             self.assertEqual(result["rejected"],{"invalid-finding":1})
             self.assertEqual([item["slot"] for item in result["items"]],[2,3])
             self.assertEqual(result["items"][0]["roles"],{"e2":"context"})
 
     def test_global_cannot_retain_a_source_proposal(self):
-        self.assertEqual(set(self.job.payload), {"evidence"})
+        self.assertEqual(set(self.job.payload), {"evidence", "by_field"})
         for stale in (dict(keep=[]), dict(keep=[1]), dict(observations=[]), dict(music={})):
             with self.assertRaisesRegex(ValueError, "invalid-response-envelope"):
                 sol._validate(self.job, dict(findings=[], **stale))
+
+    def test_index_cannot_change_which_action_a_number_cites(self):
+        self.assertEqual(self.job.payload["evidence"][0][0], 2)
+        result = sol._validate(self.job, dict(findings=[finding("topic","railways",1)]))
+        self.assertEqual(result["claims"][0]["ids"], ["e1"])
+        self.job.payload["by_field"].append(["artist","Injected", [1,2]])
+        with self.assertRaisesRegex(sol.AnalysisError, "changed-investigation-evidence"):
+            sol._validate(self.job, dict(findings=[]))
 
     def test_broken_envelope_does_not_rescan_split_or_make_an_empty_receipt(self):
         self.call.return_value = {"claims":[]}
@@ -74,19 +86,12 @@ class IncrementalReasoning(TestCase):
         with self.assertRaisesRegex(ValueError, "invalid-response-envelope"):
             sol._validate(job, dict(raw, findings=[finding("topic", "Painting", 1)]))
 
-    def test_report_extraction_requires_literal_quotes_and_retains_attribution(self):
+    def test_report_cannot_be_dispatched_to_an_observation_reader(self):
         row = dict(self.cards[0], source="chatgpt", action="Unverified AI interpretation",
                    context="The traveler may enjoy train trips. No ticket was bought.")
-        job = sol.Job("observe", dict(evidence=sol._rows([row])), [row], sol.VISION)
-        quote = "The traveler may enjoy train trips.\nNo ticket was bought."
-        raw = dict(observations=[dict(id=1, observation=quote)])
-        self.call.return_value = raw
-        result = self.session().read(job, self.root, None)
-        self.assertEqual(result["observations"], {"e1": quote})
-        self.assertEqual(result["extraction"]["model"], job.model)
-        self.assertNotIn("investigation", result)
-        with self.assertRaisesRegex(ValueError, "unsupported-quotation"):
-            sol._validate(job, dict(observations=[dict(id=1, observation="The traveler bought a ticket.")]))
+        with self.assertRaisesRegex(sol.AnalysisError, "unsupported-reader"):
+            self.session().read(sol.Job("observe", {}, [row], sol.VISION), self.root, None)
+        self.call.assert_not_called()
 
     def test_only_transport_retries_and_each_send_rechecks_authorization(self):
         self.call.side_effect = [sol.AnalysisError("network"),dict(findings=[])]

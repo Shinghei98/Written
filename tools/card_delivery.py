@@ -9,7 +9,6 @@ from psycopg.types.json import Jsonb
 from written_ontology.question_concepts import translated_keys
 from written_ontology.sol_recall import DIRECT, _check_investigation
 import live_card_policy as policy
-import music_questions
 import sol_workload as workload
 import swipe_receipts as sr
 import topic_taxonomy as taxonomy
@@ -32,9 +31,9 @@ def validate(cards):
     for card in cards:
         trace = card["_trace"]
         rule = trace["policy"]
-        require(rule["category"] != "genre")
+        require(rule["category"] not in {"genre", "artist"} and "artist_type" not in rule and "artist_type" not in card)
         require(trace.get("stage") == "sealed"
-                and not any({"_refresh", "additional_reviews"}.intersection(entry) for entry in (card, trace))
+                and not any({"_refresh", "additional_reviews", "music_rank"}.intersection(entry) for entry in (card, trace))
                 and not {"inherit_ids", "auto_verify_ids"}.intersection(rule))
         require("ontology" in trace and card.get("ontology_trace", trace["ontology"]) == trace["ontology"])
         require(trace["ontology"].get("selection_version") == SELECTION
@@ -42,8 +41,10 @@ def validate(cards):
         sr._verify_ontology(trace["ontology"], trace["records"])
         require(card.get("intent", trace["intent"]) == trace["intent"]
                 and card.get("category", rule["category"]) == rule["category"]
-                and all(card.get(k) == rule.get(k) for k in ("requires_yes","requires_any_yes","artist_type")
+                and all(card.get(k) == rule.get(k) for k in ("requires_yes","requires_any_yes")
                         if "form" in card or k in card))
+        if rule["category"] == "creator":
+            require((trace.get("structure") or {}).get("nonmusic_identity") is True)
         if play_id := sr._verify_game(trace, card["question"]):
             play = by_id.get(play_id)
             require(play and rule.get("requires_yes") == play_id
@@ -72,22 +73,15 @@ def validate(cards):
         require("requires_any_yes" not in rule and "requires_any_yes" not in card)
         if "requires_yes" in rule:
             require(rule["requires_yes"] in seen)
-        if rule["category"] == "artist":
-            require(rule.get("artist_type") in ("group", "solo") and "requires_yes" not in rule)
         seen.add(card["id"])
         concepts.add(key)
 
 
-def _review(data, cache, guard, excluded=(), *, owner=None, before_local_record=None, scope_votes=(), directory=None):
+def _review(data, cache, guard, excluded=(), *, owner=None, before_local_record=None, directory=None):
     cache = Path(cache)
     cache.mkdir(mode=0o700, exist_ok=True, parents=True)
     require(not cache.is_symlink() and not cache.stat().st_mode & 0o077)
-    result = policy.select(data, excluded=excluded, owner=owner, scope_votes=scope_votes, directory=directory)
-    styles = {r["question_id"]: r["direct_ids"] for r in result["ontology"]["rows"]
-              if r.get("form") == "genre" and r["decision"] == "review_only"}
-    # Rank the globally supported candidates from this snapshot alone.
-    music_questions.arrange(result["questions"], data["evidence"], {},
-                            session=sr.digest([str(owner), sr.IMPLEMENTATION]), styles=styles)
+    result = policy.select(data, excluded=excluded, owner=owner, directory=directory)
     result = _record(result, cache, before_local_record or guard)
     workload.routing(data, result)
     return result
@@ -124,14 +118,12 @@ def _links(q, claims):
 
 
 def _attach(q, trace):
-    if "music_rank" in q:
-        trace["music_rank"] = q["music_rank"]
     if "structure" in q:
         trace["structure"] = q["structure"]
     if "public_name" in q:
         trace["public_name"] = q["public_name"]
     rule = dict(policy_version=VERSION, category=q["category"])
-    for k in ("requires_yes","requires_any_yes","artist_type"):
+    for k in ("requires_yes","requires_any_yes"):
         if q.get(k):
             rule[k] = q[k]
     trace.update({k:q[k] for k in ("request_sha256","response_sha256","dimensions","strength","counts")})
@@ -159,14 +151,14 @@ def remember_public_names(db, owner, delivery):
 
 
 def sealed(raw, digest, cache, guard, excluded, stage="sealed", *, owner=None, before_local_record=None,
-           scope_votes=(), directory=None):
+           directory=None):
     require(stage == "sealed" and sha256(raw).hexdigest() == digest)
     report = json.loads(raw)
     require(report["model"] == MODEL and report.get("review_mode") == DIRECT)
     investigation = report.get("investigation")
     _check_investigation(investigation)
     result = _review(report, cache, guard, excluded, owner=owner, before_local_record=before_local_record,
-                     scope_votes=scope_votes, directory=directory)
+                     directory=directory)
     pair = investigation["request"], investigation["response"]
     for q in result["questions"]:
         # Pooled claims still point to the same single response.

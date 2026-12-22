@@ -171,13 +171,6 @@ private struct PersonalityImportSheet: View {
             errorMessage = "Couldn’t paste any text. Copy the full reply in \(provider.name), then tap Paste."
             return
         }
-        if reply == ChatGPTImport.prompt {
-            #if DEBUG && WRITTEN_PHONE_TIMING
-            PhoneCardClock.stage(.prompt)
-            #endif
-            errorMessage = "You copied the prompt. Send it in \(provider.name), then copy the reply and tap Paste."
-            return
-        }
         connect(reply)
     }
 
@@ -216,7 +209,11 @@ private struct PersonalityImportSheet: View {
                 dismiss()
             } catch {
                 #if DEBUG && WRITTEN_PHONE_TIMING
-                PhoneCardClock.stage(error is ChatGPTImport.ImportError ? .formatError : .saveError)
+                if let issue = error as? ChatGPTImport.ImportError {
+                    PhoneCardClock.stage(issue == .promptOnly ? .prompt : .formatError)
+                } else {
+                    PhoneCardClock.stage(.saveError)
+                }
                 #endif
                 isSaving = false
                 errorMessage = error.localizedDescription

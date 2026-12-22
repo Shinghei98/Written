@@ -141,6 +141,11 @@ def _catalogue(store, owner, questions, hints):
         domain = domain or q.get("domain")
         if domain:
             meta["domains"].add(domain)
+        elif kind in {"person", "group"}:
+            # One pooled identity can have several independently supported public roles.
+            meta["domains"].update(h["domain"] for ref in q["claim_ids"]
+                                   if (h := hints.get(ref)) and h["type"] == kind
+                                   and h["domain"] in catalogue.DOMAINS)
         if subtype:
             meta["subtypes"].add(subtype)
 
@@ -236,7 +241,10 @@ def select(questions, data, *, owner, as_of, study=False):
                        if study and q and q["form"] == "specialty"}
         deck = cards.Deck(store, owner, as_of=as_of, eligible_packets=grants, weights=weights,
                           sample=False, assessments=assessments)
-        rows, scores, selected = deck.schedule(comparisons=comparisons, after=after)
+        # Registration needs parents first. Preserve the investigator's original
+        # order for delivery, subject only to actual answer prerequisites.
+        rows, scores, selected = deck.schedule(comparisons=comparisons, after=after,
+                                                proposal_order=origins)
         output = {}
         for key, score in scores.items():
             row, (q, prop, refs) = rows[key], origins[key]

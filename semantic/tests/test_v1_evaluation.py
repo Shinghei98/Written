@@ -167,25 +167,25 @@ class EvaluationTests(unittest.TestCase):
         self.assertNotIn(stop.key(self.owner), last["asserted"])
         self.assertIsNone(result["audit"][stop.key(self.owner)]["shown_rank"])
 
-    def test_supported_member_remains_tentative_after_confirming_group(self):
-        band = Proposition("band", "interest")
-        artist = Proposition("artist", "interest")
+    def test_supported_dish_remains_tentative_after_confirming_cuisine(self):
+        cuisine = Proposition("cuisine", "interest")
+        dish = Proposition("dish", "interest")
         with Store(synthetic=True) as store:
-            store.register("band", "group", "Band", subtypes=["Musical group"])
-            store.register("artist", "person", "Artist")
-            receipt = store.record(self.packet, band, ["0"], reason="Saved concert.",
-                                   question="Do you like Band?", value="Check group preference.")
-            store.record(self.packet, artist, ["1"], reason="Solo performance.", detail_of=receipt,
+            store.register("cuisine", "concept", "Cuisine", subtypes=["Cuisine"])
+            store.register("dish", "object", "Dish", subtypes=["Food"])
+            receipt = store.record(self.packet, cuisine, ["0"], reason="Restaurant booking.",
+                                   question="Do you like this cuisine?", value="Check cuisine preference.")
+            store.record(self.packet, dish, ["1"], reason="Tasting menu.", detail_of=receipt,
                          confidence="supported")
             result = evaluate(store, [self.packet], version="fixture", as_of=date(2030, 5, 1),
-                              reference={band: Fact(True, ("0",)), artist: Fact(False)},
-                              responses={band: "true"})
+                              reference={cuisine: Fact(True, ("0",)), dish: Fact(False)},
+                              responses={cuisine: "true"})
         last = result["checkpoints"][-1]
         self.assertEqual(last["shown"], 1)
         self.assertEqual(last["by_origin"]["explicit"]["correct"], 1)
-        self.assertEqual(last["decisions"][artist.key(self.owner)], "linked_tentative")
-        self.assertEqual(last["asserted"], {band.key(self.owner): "explicit"})
-        self.assertIsNone(result["audit"][artist.key(self.owner)]["shown_rank"])
+        self.assertEqual(last["decisions"][dish.key(self.owner)], "linked_tentative")
+        self.assertEqual(last["asserted"], {cuisine.key(self.owner): "explicit"})
+        self.assertIsNone(result["audit"][dish.key(self.owner)]["shown_rank"])
 
     def test_every_eligible_self_report_is_asked_by_default(self):
         with Store(synthetic=True) as store:

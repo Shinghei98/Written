@@ -9,7 +9,7 @@ import re
 import shutil
 
 from .sol_contract import DISCOVERY_POLICY, validate_claims
-from .observation_rows import needs_observation, has_photo_facts
+from .observation_rows import has_photo_facts
 from .sol_pipeline import MODEL, _json, _sha
 from .sol_standalone import document, load, ranking
 
@@ -171,7 +171,7 @@ def scans(root, index, *, allow_aliases=True):
 
 
 def quoted_observation(card, note):
-    """Only contiguous passages of this exact report, preserving its attribution."""
+    """Verify stored excerpts when displaying an older receipt."""
     if note == "unresolved":
         return note
     quotes = [part.strip() for part in note.splitlines() if part.strip()]
@@ -182,25 +182,30 @@ def quoted_observation(card, note):
 
 def observe(index, notes, scans):
     """Rebind the observation ledger to verified originals. No model-derived action or date."""
-    required = {k for k, c in index.items() if c.get("photo") or needs_observation(c)}
+    required = {k for k, c in index.items() if c.get("photo")}
     if not isinstance(notes, dict) or notes.keys() != required:
         raise ValueError("Incomplete or unexpected observations")
-    if scans.keys() != {k for k, c in index.items() if c.get("photo")}:
+    if scans.keys() != required:
         raise ValueError("Mismatched photo metadata")
     observed = index.copy()
     for key, note in notes.items():
-        _check_investigation(note)
-        if (set(note) != {"observation", "request", "response", "model"}
+        if "failures" in note:
+            if (set(note) != {"observation", "request", "model", "failures"}
+                    or note["observation"] != "unresolved" or note["model"] not in OBSERVATION_MODELS
+                    or not isinstance(note["request"], str) or not re.fullmatch("[0-9a-f]{64}", note["request"])
+                    or not isinstance(note["failures"], list) or len(note["failures"]) != 2
+                    or not all(isinstance(x, str) and x for x in note["failures"])):
+                raise ValueError("Invalid failed photo receipt")
+        else:
+            _check_investigation(note)
+        if (("failures" not in note and set(note) != {"observation", "request", "response", "model"})
                 or note["model"] not in OBSERVATION_MODELS
                 or not isinstance(note["observation"], str) or not note["observation"].strip()):
             raise ValueError("Invalid observation")
         card = index[key]
         receipt = {k: v for k, v in note.items() if k != "observation"}
         value = note["observation"]
-        if card.get("photo"):
-            observed[key] = dict(card, context=value, scan=scans[key], extraction=receipt)
-        else:
-            observed[key] = dict(card, observation=quoted_observation(card, value), extraction=receipt)
+        observed[key] = dict(card, context=value, scan=scans[key], extraction=receipt)
     return observed
 
 
@@ -214,8 +219,7 @@ def save_observations(root, index, notes, scans):
 def investigable(observed):
     """A visual abstention does not erase independently recorded OCR or places."""
     return {k: c for k, c in observed.items()
-            if not c.get("extraction") or c.get("observation", c["context"]) != "unresolved"
-            or (c.get("photo") and has_photo_facts(c))}
+            if not c.get("photo") or c["context"] != "unresolved" or has_photo_facts(c)}
 
 
 def _check_investigation(receipt):
@@ -389,7 +393,7 @@ def seal(root,out):
     images = sum(bool(c.get("photo")) for c in idx.values())
     included = len(investigable(idx))
     logs = dict(observations=dict(received=len(idx), deterministic=len(idx)-len(notes),
-                                  photos=images, extracted=len(notes), unresolved=len(idx)-included),
+                                  photos=images, extracted=sum("response" in n for n in notes.values()), unresolved=len(idx)-included),
                 fusion=dict(received=included, proposed=len(pool), request_sha256=receipt["request"],
                             response_sha256=receipt["response"], cited=counts["final"]["cited"]))
     info = proof["image_review"]
@@ -397,7 +401,7 @@ def seal(root,out):
     repeats = len(plan["aliases"]) + proof["projected_duplicate_count"]
     coverage={
         "Scope":"One participant’s authorized snapshot. Missing source coverage is unknown.",
-        "Observations":"One global investigation used current source facts and literal extractions only.",
+        "Observations":"One global investigation used source records, visual observations and any submitted AI interpretation.",
         "Support":"Evidence groups count distinct items or events where possible. A claim remains a hypothesis.",
         "Images":(f"{images} distinct image records. Text recognition covered {info['ocr_scanned']} "
                   f"of {info['uploaded']} uploaded records. Nearby places are estimates."

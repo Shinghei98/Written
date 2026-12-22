@@ -4,10 +4,10 @@ from collections import Counter, defaultdict
 import json
 
 from . import links, scoring
-from .catalogue import INTERNAL
+from .catalogue import INTERNAL, card_identity_supported
 from .claims import Proposition, digest, encode, require_text
 
-POLICY = "written-cards-12"
+POLICY = "written-cards-15"
 
 
 def check_detail(store, owner, receipt, child, cited):
@@ -105,6 +105,9 @@ def _question_subject(row, metadata):
     claim = row["claim"]
     if row["kind"] == "character" or claim["relationship"] not in ("interest", "experience", "pet_ownership"):
         return False
+    if not card_identity_supported(row["kind"], metadata["domains"], roles=metadata["roles"],
+                                   subtypes=metadata["subtypes"]):
+        return False
     # Musical genres describe the listening history. Keep the scored term and
     # its classification edges for private review without scheduling a swipe.
     if row["kind"] == "concept" and "Genre" in metadata["subtypes"] and "Music" in metadata["domains"]:
@@ -148,13 +151,13 @@ class Deck:
         self._current = None
         self._skipped = {}
 
-    def _plan(self, *, schedule=False, comparisons=()):
+    def _plan(self, *, schedule=False, comparisons=(), proposal_order=None):
         store, owner = self.store, self.owner
-        ranked, inventory, known = scoring._rank_inventory(
+        assessed, inventory, known = scoring._score_inventory(
             store, owner, as_of=self.as_of, weights=self.weights, eligible_packets=self.eligible_packets,
             contexts=self.contexts, graph=self.graph, freeze=schedule,
             assessments=self._assessments if schedule else None)
-        scores = {s["key"]: s for s in ranked if s["receipt"]}
+        scores = {s["key"]: s for s in assessed if s["receipt"]}
         rows = {k: r for k, r in inventory.items()
                 if k in scores and r["claim"]["relationship"] not in INTERNAL}
         meta = {k: store.term(r["claim"]["term"])["metadata"] for k, r in rows.items()}
@@ -225,25 +228,34 @@ class Deck:
                     group = _pattern(row, meta[k], scores[k], gates[k])
                 patterns[group].append(k)
 
-        def order(k):
-            # Resolve the broadest open decision first. Prefer stronger direct evidence on ties.
-            return (-(unlocks[k] + unlocks[rows[k]["receipt"]]), -scores[k]["importance"], k)
+        def unlock_count(k):
+            return unlocks[k] + unlocks[rows[k]["receipt"]]
+
+        def study_order(k):
+            # Standalone graph studies have no global investigation.
+            return (-unlock_count(k), -scores[k]["importance"], k)
 
         options = {}
         for group in patterns.values():
-            chosen = (self._current[0] if self._current and self._current[0] in group
-                      else min(group, key=order))
+            chosen = group[0]
+            if len(group) > 1:
+                chosen = (self._current[0] if self._current and self._current[0] in group
+                          else min(group, key=study_order))
             for k in group:
                 if k != chosen:
                     rows[k]["decision"] = "alternative"
             rows[chosen]["ask"] = rows[chosen]["decision"] == "ready"
             options[chosen] = dict(policy=POLICY, origin=rows[chosen]["receipt"],
-                score=digest(scores[chosen]), unlocks=-order(chosen)[0],
+                score=digest(scores[chosen]), unlocks=unlock_count(chosen),
                 prerequisites=sorted({rows[p]["receipt"] for g in gates[chosen] for p in g & yes}),
                 represented=sorted(rows[k]["receipt"] for k in group if k != chosen))
-        return rows, scores, {k: options[k] for k in sorted(options, key=order)}
+        if proposal_order is None:
+            proposal_order = sorted(options, key=study_order)
+        elif not options.keys() <= proposal_order.keys():
+            raise ValueError("Selected question outside investigation")
+        return rows, scores, {k: options[k] for k in proposal_order if k in options}
 
-    def schedule(self, *, comparisons=(), after=None):
+    def schedule(self, *, comparisons=(), after=None, proposal_order=None):
         """Freeze and sample a fresh, unanswered inventory for conditional delivery.
 
         Return review rows, scores and ordered selections. A conditional row
@@ -254,7 +266,8 @@ class Deck:
         if self._current or self._skipped or self.closed or self.store.db.execute(
                 "SELECT 1 FROM feedback WHERE owner=? LIMIT 1", (self.owner,)).fetchone():
             raise ValueError("Scheduling requires an unanswered inventory")
-        rows, scores, options = self._plan(schedule=True, comparisons=comparisons)
+        rows, scores, options = self._plan(schedule=True, comparisons=comparisons,
+                                           proposal_order=proposal_order)
         gates = {k: [(p,) for p in (*rows[k]["requires"], *(after or {}).get(k, ()))]
                  for k in options}
         ordered = {k: options[k] for k in _unlock(gates)}

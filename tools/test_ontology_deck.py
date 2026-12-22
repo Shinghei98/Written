@@ -56,7 +56,7 @@ class OntologyDeck(TestCase):
         q = proposal("city", "Lake City", 0, evidence_ids=["e0", "e1", "e2"],
                      _review_evidence_ids=[e["id"] for e in data["evidence"]])
         before = deepcopy((q, data))
-        with patch.object(scoring, "_rank_inventory", wraps=scoring._rank_inventory) as rank:
+        with patch.object(scoring, "_score_inventory", wraps=scoring._score_inventory) as rank:
             (card,), audit = select([q], data)
         self.assertEqual(before, (q, data))
         self.assertTrue(rank.call_args.kwargs["freeze"])
@@ -98,15 +98,16 @@ class OntologyDeck(TestCase):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 select([dict(q, **field)], inventory(2))
 
-    def test_importance_orders_cards_without_retiring_similar_subjects(self):
+    def test_proposal_order_survives_different_graph_scores_and_recency(self):
         data = inventory(4)
         data["evidence"][0]["date"] = "2005-01"
         common = [proposal("creator", f"Creator {i}", i, domain="Visual arts") for i in range(4)]
         common[2]["dimensions"]["specificity"] = "high"
         common[3]["domain"] = "Performing arts"
         selected, audit = select(common, data)
-        self.assertEqual([q["subject"] for q in selected[:1]], ["Creator 2"])
-        self.assertCountEqual([q["id"] for q in selected], [q["id"] for q in common])
+        self.assertEqual([q["id"] for q in selected], [q["id"] for q in common])
+        self.assertLess(float(selected[0]["ontology_trace"]["importance"]),
+                        float(selected[2]["ontology_trace"]["importance"]))
         self.assertTrue(all(r["selected"] and r["outcome"] == "ask" for r in audit["rows"]))
         self.assertEqual(select(common, data), (selected, audit))
 
@@ -130,7 +131,7 @@ class OntologyDeck(TestCase):
         extra, = [r for r in audit["rows"] if r["question_id"] is None]
         self.assertEqual(extra["claim_ids"], ["c3"])
 
-    def test_music_graph_corrects_order_without_manufacturing_votes(self):
+    def test_artists_and_genres_retain_classification_evidence_without_cards_or_votes(self):
         data = inventory(5)
         folk, jazz = [proposal("genre", name, i) for i, name in enumerate(("Folk", "Jazz"))]
         band = proposal("group", "North Owls", 2, parents=[folk, jazz])
@@ -142,16 +143,16 @@ class OntologyDeck(TestCase):
         del band["requires_any_yes"], artist["requires_yes"]
         with patch.object(Store, "respond", side_effect=AssertionError("Fabricated vote")):
             selected, audit = select([band, artist, folk, jazz], data)
-        self.assertEqual(len(conditional_questions.visible_questions(selected, {})), 2)
-        opened = conditional_questions.visible_questions(selected, {folk["id"]:"no", jazz["id"]:"no"})
-        self.assertCountEqual([q["id"] for q in opened], [band["id"], artist["id"]])
-        self.assertTrue(all(q["ontology_trace"]["decision"] == "ready" for q in opened))
+        self.assertEqual(selected, [])
         self.assertEqual([e["relation"] for e in audit["links"]], ["classified_as"] * 3)
         by_id = {r["question_id"]: r for r in audit["rows"]}
+        self.assertEqual(set(by_id), {q["id"] for q in (band, artist, folk, jazz)})
+        for row in by_id.values():
+            self.assertEqual((row["decision"], row["outcome"], row["selected"]),
+                             ("review_only", "internal", False))
         self.assertEqual(by_id[band["id"]]["direct_ids"], ["e2"])
+        self.assertEqual(by_id[artist["id"]]["direct_ids"], ["e3"])
         broad = by_id[folk["id"]]
-        self.assertEqual((broad["decision"], broad["outcome"], broad["selected"]),
-                         ("review_only", "internal", False))
         self.assertEqual((broad["episodes"], broad["direct_episodes"]), (3, 1))
         self.assertEqual({v["id"] for v in broad["contributions"]}, {"e0", "e2", "e3"})
         self.assertTrue(any(v["path"] == ["classified_as"] for v in broad["contributions"]))
@@ -191,7 +192,7 @@ class OntologyDeck(TestCase):
                      proposal("game", "Paper Clouds", 2), proposal("book", "PAPER CLOUDS", 0)]
         data = inventory(3)
         data["synthetic"] = False
-        with patch.object(scoring, "_rank_inventory", wraps=scoring._rank_inventory) as rank:
+        with patch.object(scoring, "_score_inventory", wraps=scoring._score_inventory) as rank:
             selected, audit = select(questions, data)
         self.assertEqual(len(rank.call_args.kwargs["eligible_packets"]), 3)
         self.assertEqual(len(selected), 3)

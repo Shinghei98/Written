@@ -22,19 +22,6 @@ private struct ClaimSelection: Identifiable {
     var id: String { claim?.id ?? "add-\(kind)" }
 }
 
-private extension ReviewClaim {
-    var reviewStatus: String {
-        if correction != nil { return "Corrected" }
-        if added { return "You added" }
-        switch answer {
-        case "yes": return "True"
-        case "no": return "False"
-        case "neutral": return "I don’t care"
-        default: return "Tentative"
-        }
-    }
-}
-
 private struct ClaimCards: View {
     let owner: String
     let importID: UUID
@@ -117,22 +104,34 @@ private struct ClaimCards: View {
     private func cards(_ page: ClaimReviewPage) -> some View {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let hidden = page.items.filter(\.hidden)
-        let visible = page.items.filter {
-            !$0.hidden && (term.isEmpty || $0.displayLabel.localizedStandardContains(term))
-        }
-        let groups = Dictionary(grouping: visible, by: \.kind)
+        let lists = page.memoryLists(matching: term)
         if page.items.count > hidden.count || !query.isEmpty {
             search
-            Text(visible.isEmpty ? "No matches in visible claims." : "Tap a claim to see why or make a correction.")
+            let ranked = lists.contains { $0.rows.contains { $0.rank != nil } }
+            Text(lists.isEmpty ? "No matches in visible claims." : ranked
+                 ? "Ranked by confidence. Tap a claim to see evidence or edit it."
+                 : "Tap a claim to see evidence or edit it.")
                 .font(.system(size: 13))
                 .foregroundStyle(GardenPalette.muted)
         } else if page.ready, hidden.isEmpty {
             Text("No claims yet. Add something Written missed.")
         }
-        section("Interests", icon: "heart", rows: groups["interest"] ?? [], add: term.isEmpty ? "interest" : nil)
-        section("Experiences", icon: "calendar", rows: groups["experience"] ?? [], add: term.isEmpty ? "experience" : nil)
-        section("Other", icon: "tag", rows: groups["other"] ?? [])
-        section("Your answers", icon: "bubble.left", rows: groups["question"] ?? [])
+        ForEach(lists) { list in
+            VStack(alignment: .leading, spacing: 0) {
+                heading(list.title, count: list.rows.count)
+                    .padding(.bottom, 12)
+                    .accessibilityAddTraits(.isHeader)
+                entries(list.rows)
+            }
+            .memoryCard()
+        }
+        if term.isEmpty {
+            HStack {
+                addButton("interest", title: "Add interest")
+                addButton("experience", title: "Add experience")
+            }
+            .memoryCard()
+        }
         if term.isEmpty, !hidden.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
                 Button { showHidden.toggle() } label: {
@@ -145,7 +144,7 @@ private struct ClaimCards: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityValue(showHidden ? "Expanded" : "Collapsed")
-                if showHidden { entries(hidden) }
+                if showHidden { entries(hidden.map { MemoryRow(claim: $0) }) }
             }
             .memoryCard()
         }
@@ -175,38 +174,22 @@ private struct ClaimCards: View {
         .background(GardenPalette.card, in: Capsule())
     }
 
-    @ViewBuilder
-    private func section(_ title: String, icon: String, rows: [ReviewClaim], add: String? = nil) -> some View {
-        if !rows.isEmpty || add != nil {
-            VStack(alignment: .leading, spacing: 0) {
-                heading(title, icon: icon, count: rows.count)
-                    .padding(.bottom, 12)
-                    .accessibilityAddTraits(.isHeader)
-                if !rows.isEmpty { entries(rows) }
-                if let add {
-                    Divider().overlay(GardenPalette.ink.opacity(0.08))
-                    Button {
-                        searching = false
-                        selection = ClaimSelection(kind: add, claim: nil)
-                    } label: {
-                        Image(systemName: "plus.circle")
-                            .font(.system(size: 26, weight: .light))
-                            .foregroundStyle(GardenPalette.muted)
-                            .frame(maxWidth: .infinity, minHeight: 48)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(add == "interest" ? "Add interest" : "Add experience")
-                    .accessibilityIdentifier("claims.add.\(add)")
-                }
-            }
-            .memoryCard()
+    private func addButton(_ kind: String, title: String) -> some View {
+        Button {
+            searching = false
+            selection = ClaimSelection(kind: kind, claim: nil)
+        } label: {
+            Label(title, systemImage: "plus.circle")
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("claims.add.\(kind)")
     }
 
-    private func heading(_ title: String, icon: String, count: Int) -> some View {
+    private func heading(_ title: String, icon: String? = nil, count: Int) -> some View {
         HStack(spacing: 6) {
-            Image(systemName: icon).font(.system(size: 12, weight: .medium))
+            if let icon { Image(systemName: icon).font(.system(size: 12, weight: .medium)) }
             Text(title.uppercased()).font(.system(size: 13, weight: .semibold)).kerning(0.8)
             Spacer(minLength: 6)
             Text("\(count)").font(.system(size: 13).monospacedDigit())
@@ -215,20 +198,34 @@ private struct ClaimCards: View {
     }
 
     @ViewBuilder
-    private func entries(_ rows: [ReviewClaim]) -> some View {
+    private func entries(_ rows: [MemoryRow]) -> some View {
         Divider().overlay(GardenPalette.ink.opacity(0.08))
         ScrollView {
             LazyVStack(spacing: 0) {
-                ForEach(rows) { row in
+                ForEach(rows) { entry in
+                    let row = entry.claim
                     Button {
                         searching = false
                         selection = ClaimSelection(kind: row.kind, claim: row)
                     } label: {
                         HStack(spacing: 8) {
-                            Text(verbatim: row.displayLabel)
-                                .font(.system(size: 16))
-                                .multilineTextAlignment(.leading)
-                                .lineLimit(2)
+                            if let rank = entry.rank {
+                                Text("\(rank).")
+                                    .font(.subheadline.monospacedDigit())
+                                    .foregroundStyle(GardenPalette.muted)
+                                    .accessibilityLabel("Rank \(rank)")
+                            }
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(verbatim: row.displayLabel)
+                                    .font(.system(size: 16))
+                                    .multilineTextAlignment(.leading)
+                                    .lineLimit(2)
+                                if row.kind == "experience" || row.kind == "interest" {
+                                    Text(row.kind == "interest" ? "Interest" : "Experience")
+                                        .font(.caption)
+                                        .foregroundStyle(GardenPalette.muted)
+                                }
+                            }
                             Spacer(minLength: 0)
                             Text(row.reviewStatus)
                                 .font(.system(size: 12, weight: .medium))

@@ -38,6 +38,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from uuid import UUID
+import personality_reply
 
 from written_ontology.sol_evidence import CALENDARS as LEGACY_CALENDARS, SOURCES, _clean, prepare as minimize, purchase_order
 from written_ontology.sol_calendar_context import internal_events
@@ -81,6 +82,8 @@ DISTILLED = {
 }
 ACTIONS = {"captured": "Camera capture", "screenshot": "Screenshot", "saved": "Saved image"}
 PHOTO_VISIBILITY = "visible-only-v1"
+PILOT_PHOTO_POLICY = "visible-timeline-500-v1"
+PILOT_PHOTO_LIMIT = 500
 
 
 def hidden_photo(row):
@@ -275,12 +278,24 @@ def _personality(row, key):
                 or not isinstance(fields[5], str) or "\0" in fields[5]):
             raise ValueError("Invalid Personality AI report")
         # Remove the potentially identifying title before collapsing whitespace.
-        lines = fields[5].lstrip("\ufeff").strip().splitlines()
+        original = fields[5].lstrip("\ufeff").strip()
+        body = personality_reply.reply(original)
+        # A pasted transcript has already been split at the end of the prompt.
+        # Its first remaining line can be part of the actual response.
+        echoed = body != original
+        lines = body.splitlines()
+        if echoed and not lines[0].lstrip().startswith("#"):
+            lines.insert(0, "AI report")
         # iOS can wrap a smart-quoted V4 paste as prose. Only recover a complete
         # block of rows and pass it through the ordinary V4 validation below.
         rows = [line.strip() for line in lines[1:] if line.strip()]
+        if (echoed and len(rows) > 2 and rows[0].lower() in {"```", "```jsonl", "```json", "```ndjson"}
+                and rows[-1] == "```"):
+            rows = rows[1:-1]
         if rows and lines[0] == "AI report" and all(re.match(r'^\[\s*“e[0-9]+”\s*,', line) for line in rows):
             entries = map(_copied_observation, rows)
+        elif echoed and rows and all(re.match(r'^\[\s*"e[0-9]+"\s*,', line) for line in rows):
+            entries = map(json.loads, rows)
         else:
             body = text(" ".join(rows))
             if not body:
@@ -552,7 +567,11 @@ def _photo_inventory(photos, receipt, owner, *, internal):
             raise ValueError("Photo manifest does not match the verified export")
     rows = visible_photos(manifest, internal=internal)
     # Aggregate labels and albums cannot be attributed to particular files.
-    return rows, bool(rows) and len(rows) == len(manifest["photos"])
+    photo_scope = None
+    if manifest.get("selection") == PILOT_PHOTO_POLICY:
+        files = sorted(row["file"] for row in rows)
+        photo_scope = sha256("\n".join(files).encode()).hexdigest()
+    return rows, bool(rows) and len(rows) == len(manifest["photos"]), photo_scope
 
 
 def _images(root, photos, receipt, owner, key, full_context, *, rows, internal=False, ocr_cache=None):
@@ -655,12 +674,13 @@ def prepare(*, owner_id, snapshot, consent, key, sources=None, output, connectio
     scoped = hmac.digest(secret, owner.bytes, "sha256")
     if photos:
         receipt = json.loads(_bytes(photo_receipt)) if photo_receipt else None
-        photo_rows, allow_summaries = _photo_inventory(photos, receipt, owner, internal=internal)
+        photo_rows, allow_summaries, photo_scope = _photo_inventory(photos, receipt, owner, internal=internal)
         if receipt and receipt.get("missing"):
             visible = {r["file"] for r in photo_rows}
             receipt = dict(receipt, missing=[name for name in receipt["missing"] if name in visible])
-        if not allow_summaries:
-            data = dict(data, records=[r for r in data["records"] if r["source"] != "photos"])
+        if not allow_summaries or photo_scope is not None:
+            data = dict(data, records=[r for r in data["records"] if r["source"] != "photos" or
+                                       (allow_summaries and _extra(r).get("photo_inventory") == photo_scope)])
     rows, personality = _records(data, owner, selected, scoped, at, full_context, internal=internal)
     root = output.absolute()
     root.mkdir(mode=0o700)

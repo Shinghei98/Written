@@ -173,10 +173,10 @@ def eval_demo():
     output = []
     for owner, exception in (("sample-a", False), ("sample-b", True)):
         with Store(synthetic=True) as store:
-            names = ["Alder Duo", "Salt Trio", "Sky Quartet", "Pine Ensemble",
-                     "Fern Duo", "Echo Trio", "Ash Quartet", "Elm Ensemble"]
-            rows = [dict(id=name, owner=owner, synthetic=True, event=f"show-{i}",
-                         source="video", action="Watched", context=name + " live")
+            names = ["Alder Owls", "Salt Sharks", "Sky Hawks", "Pine Foxes",
+                     "Fern Wolves", "Echo Swifts", "Ash Bears", "Elm Badgers"]
+            rows = [dict(id=name, owner=owner, synthetic=True, event=f"match-{i}",
+                         source="video", action="Watched", context=name + " match")
                     for i, name in enumerate(names)]
             rows.append(dict(id="workshop", owner=owner, synthetic=True, event="class",
                              source="calendar", action="Booking recorded", context="Stained glass class"))
@@ -184,9 +184,9 @@ def eval_demo():
                             synthetic=True)
             reference, script, reviews = {}, {}, {}
             for i, name in enumerate(names):
-                store.register(name, "group", name, domains=["Music"], subtypes=["Musical group"])
+                store.register(name, "group", name, domains=["Sports"], subtypes=["Competitive team"])
                 prop = Proposition(name, "interest")
-                store.record(packet, prop, [name], reason="Watched a live set.", confidence="supported",
+                store.record(packet, prop, [name], reason="Watched a match.", confidence="supported",
                              dimensions={"commitment": "high" if i == 0 else "medium"},
                              question=f"Do you like {name}?", value="Check inferred preference.")
                 likes = not (exception and i == len(names)-1)

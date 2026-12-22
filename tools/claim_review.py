@@ -4,6 +4,7 @@ import json
 import unicodedata
 
 import ontology_deck
+import memory_lists
 import swipe_receipts as receipts
 from written_ontology import public_names, sol_recall, observation_rows
 from written_ontology.v1 import diagnosticity
@@ -20,9 +21,10 @@ def _display(row, expected=None):
     ref = receipts.record(row)
     if expected is not None and ref != expected:
         raise ValueError("Changed review evidence")
-    if sol_recall.needs_observation(row):
-        # The record digest covers the complete report. Show only the quoted
-        # passages seen by the investigator, marking gaps between excerpts.
+    if row.get("action") == "Unverified AI interpretation" and (
+            "observation" in row or "extraction" in row):
+        # Older receipts bind specific passages. New report rows use the
+        # complete prepared context and the ordinary source preview below.
         note = row.get("observation")
         if not isinstance(note, str) or note.strip().casefold() == "unresolved":
             raise ValueError("Missing report observation")
@@ -94,7 +96,7 @@ def _correction_ids(claims, review):
     return {ref: "K"+keys[0][:32] for ref, keys in matches.items() if len(keys) == 1}
 
 
-def project(report, digest, excluded, *, details=(), names=None, correction_ids=None):
+def project(report, digest, excluded, *, names=None, correction_ids=None):
     """Preserve rank and all cited records, independent of the much smaller swipe deck."""
     excluded = set(excluded)
     index = {r["id"]:r for r in report["evidence"]}
@@ -103,6 +105,7 @@ def project(report, digest, excluded, *, details=(), names=None, correction_ids=
     for key in excluded:
         del index[key]
     groups, origins, seen, displays = {}, {}, set(), {}
+    rankings = defaultdict(list)
     for c in report["claims"]:
         ids = c["ids"]
         if c["id"] in seen or not ids or len(ids) != len(set(ids)):
@@ -124,14 +127,13 @@ def project(report, digest, excluded, *, details=(), names=None, correction_ids=
             raise ValueError("Invalid review claim")
         key = (correction_ids or {}).get(c["id"]) or claim_id(c)
         group = groups.setdefault(key, dict(id=key, kind=kind, label=label,
-            # Confidence describes the evidence. Only owner feedback can confirm a profile entry.
-            reason=_line(c["reason"]), confidence="tentative", model=report["model"], evidence={}))
-        # The stable correction key always uses the original proposition.
-        if c["id"] not in details:
-            group["kind"] = kind
-        elif key not in origins:
-            group["kind"] = "other"
+            reason=_line(c["reason"]), confidence=c["confidence"], model=report["model"], evidence={}))
+        # Evidence strength and user confirmation are independent. Where the
+        # same proposition has several readings, keep the strongest explanation.
+        if group["confidence"] == "tentative" and c["confidence"] == "supported":
+            group.update(confidence="supported", reason=_line(c["reason"]))
         origins.setdefault(key, []).append(c["id"])
+        rankings[key].append((c["confidence"], memory_lists.metadata(report, c, index)))
         for i in ids:
             if i not in index:
                 raise ValueError("Missing review evidence")
@@ -142,6 +144,12 @@ def project(report, digest, excluded, *, details=(), names=None, correction_ids=
     for key, group in groups.items():
         group["evidence"] = list(group["evidence"].values())
         group["receipt"] = receipts.digest(["written-claim-v1", digest, origins[key], group])
+        # List coordinates describe the existing claim. Editing and evidence
+        # drill-down still use the same receipt, including for archived reports.
+        ranked = [entry for tier, entry in rankings[key] if tier == group["confidence"]]
+        group["memory_lists"] = sorted({label for entry in ranked for label in entry["memory_lists"]})
+        group["evidence_score"] = max((entry["evidence_score"] for entry in ranked
+                                       if entry["evidence_score"] is not None), default=None)
     return list(groups.values()), index
 
 
@@ -163,7 +171,6 @@ def question_evidence(cards, delivery, index):
 
 
 def inventory(report, digest, excluded, *, review=None):
-    details = set()
     names = {}
     correction_ids = {}
     if review is not None and "outcomes" in review:
@@ -184,16 +191,11 @@ def inventory(report, digest, excluded, *, review=None):
                 name = public_names.pair(q["public_name"])
                 for key in q["claim_ids"]:
                     names[key] = name
-        claims = []
-        for c in report["claims"]:
-            route = routes.get(c["id"])
-            if route in ("ask", "internal", "infer"):
-                # Retain old automatic assertions for inspection as unconfirmed evidence.
-                if route != "ask":
-                    details.add(c["id"])
-                claims.append(c)
+        # Swipe routing says which questions to ask. The independently
+        # reviewed claims keep their own kind and their evidence strength.
+        claims = [c for c in report["claims"] if routes.get(c["id"]) in ("ask", "internal", "infer")]
         report = dict(report, claims=claims)
         correction_ids = _correction_ids(claims, review)
-    claims, index = project(report, digest, excluded, details=details, names=names, correction_ids=correction_ids)
+    claims, index = project(report, digest, excluded, names=names, correction_ids=correction_ids)
     withheld = [receipts.record(row)["id"] for row in report["evidence"] if row["id"] in excluded]
     return claims, index, withheld

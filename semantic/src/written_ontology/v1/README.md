@@ -1,6 +1,6 @@
 # Running Written Ontology v1.1 locally
 
-The [handbook](../../../../docs/WRITTEN-ONTOLOGY.md) defines the design. Stage 1 checks structured proposals and keeps an auditable history. Stage 2 adds ontology guidance to the worker's Sol evidence review. Stage 3 ranks evidence and fits candidate weights offline. Stage 4 selects questions and records feedback. All demos use synthetic data and make no model calls.
+The [handbook](../../../../docs/WRITTEN-ONTOLOGY.md) defines term boundaries. The [catalogue](catalogue.py) lists the registry vocabulary. Stage 1 checks structured proposals and keeps an auditable history. Stage 2 adds ontology guidance to the worker's Sol evidence review. Stage 3 ranks evidence and fits candidate weights offline. Stage 4 selects questions and records feedback. All demos use synthetic data and make no model calls.
 
 From the repository root with Python 3.11 or later, run the following commands. Only the standard library is required.
 
@@ -23,7 +23,7 @@ The example supplies the proposed answers, wording and reasons. It checks the me
 
 ## Stage 2 · Observation and global investigation
 
-`extract-demo` shows a multilingual match and an unfamiliar subject supported by one save. The pilot uses `global-investigation-v2`. After Personality and all connected imports finish, the worker projects permitted structured records into observations. A lightweight reader transcribes visible image content and selects exact excerpts from unstructured reports. Only the global Sol request proposes subjects, relationships, evidence roles and reasons. It sees no prior profile, swipe history or personal examples.
+`extract-demo` shows a multilingual match and an unfamiliar subject supported by one save. The pilot uses `global-investigation-v4`. After Personality and all connected imports finish, the worker projects permitted structured records into observations. A lightweight reader transcribes visible image content and selects exact excerpts from unstructured reports. Only the global Sol request proposes subjects, relationships, evidence roles and reasons. It considers personal history, attachments, routines and intellectual pursuits, uses the handbook to name subjects, then orders findings by what each adds to the portrait. The handbook examples are illustrative. Prior profiles, swipe history and personal examples stay outside the request.
 
 `fusion/observations.json` binds extracted observations to their model and request and response digests. Written uses the original records directly for structured observations. `fusion/extra.json` contains the global findings. `screen/ontology-v1.json` stores their annotations and `screen/eligibility.json` binds each to that same global response and its citations. Inspect `.sol-jobs/timing.json` for extraction, global investigation and local binding times.
 
@@ -59,7 +59,7 @@ review = deck.review()
 
 Open one deck per app opening. Keep packet grants current. Ask about prerequisites and parents with the most pending checks first. A Yes can unlock a different question. A No on trying something leaves enjoyment unanswered. Each swipe rechecks authorization and prerequisites. A finished session stays closed.
 
-Under `written-cards-12`, general interest and participation can each stand alone. Use an explicit `requires` link for enjoyment of doing the activity or liking a game after playing it. Only a reachable Yes opens the follow-up. Only the answer to that follow-up resolves enjoyment. A matching name creates no prerequisite.
+Under `written-cards-15`, general interest and participation can each stand alone. Use an explicit `requires` link for enjoyment of doing the activity or liking a game after playing it. Only a reachable Yes opens the follow-up. Only the answer to that follow-up resolves enjoyment. A matching name creates no prerequisite.
 
 The pilot queues each distinct eligible proposition, including direct reports. The default is `sample=False`. Representative sampling is available for explicit offline comparisons only. A True or False labels only the exact question. Neutral retires it without answering it. Skip leaves it unanswered for another opening.
 
@@ -67,9 +67,9 @@ Use `detail_of=parent_receipt` only for a reviewed city stop on the same trip, d
 
 ### Live selection
 
-Pool evidence for each reviewed proposition and score it once. `tools/ontology_deck.py` calls `Deck.schedule()` on the unanswered inventory, including conditional follow-ups. A reachable Yes can unlock a dependent question already in the completed deck. Scheduling creates no answers.
+Pool evidence for each reviewed proposition at its first appearance. Record evidence scores for feedback. `tools/ontology_deck.py` passes the global response order to `Deck.schedule()` and binds conditional follow-ups. Graph scores, unlock counts and music replay strategies do not reorder the live deck. A reachable Yes can unlock a dependent question already in the completed deck. Scheduling creates no answers.
 
-Apply migrations through 0525 with the matching worker and app. `private.personality_card_selection()` and `cards.POLICY` must agree. A single transaction publishes the completed report, claims, evidence and questions. Earlier answers retain their original receipts. A restored report must match the authorized inputs, review and current policy before display.
+Apply migrations through 0526 with the matching worker and app. `private.personality_card_selection()` and `cards.POLICY` must agree. A single transaction publishes the completed report, claims, evidence and questions. Earlier answers retain their original receipts. A restored report must match the authorized inputs, review and current policy before display.
 
 ## Evaluating one change
 

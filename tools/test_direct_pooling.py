@@ -8,11 +8,16 @@ import run_sol_analysis as sol
 from test_live_card_policy import report
 
 
-def direct(target, name, rank, role="targeted", enjoyment="context", parent=""):
+def direct(target, name, rank, role="targeted", enjoyment="context", parent=None):
+    if parent is None:
+        parent = "Visual arts" if target in {"creator", "interest_person", "interest_group"} else ""
     evidence = [dict(role=role, ids=[1])]
     if enjoyment != "context":
         evidence.append(dict(role="enjoyment_" + enjoyment, ids=[1]))
     original = name if target in policy._PUBLIC and not policy.public_names.non_latin(name) else ""
+    # Synthetic responses use the current reader's explicit identity targets.
+    target = {"creator":"nonmusic_person", "interest_person":"nonmusic_person",
+              "interest_group":"nonmusic_group"}.get(target, target)
     return rank, dict(target=target, name=name, original=original, parent=parent, evidence=evidence,
                       reason="A chosen activity, possibly a gift.")
 
@@ -119,19 +124,13 @@ class DirectPooling(TestCase):
         self.assertEqual(trace["direct_ids"], ["e1"])
         self.assertEqual(trace["direct_episodes"], 1)
 
-    def test_artist_independent_of_genre_does_not_promote_private_detail(self):
-        data = report("Cloud Owls", "Folk", "Cloud Owls", "Cloud Owls")
-        genre = direct("genre", "Folk", 2)
-        group = direct("group", "Cloud Owls", 1, parent="Folk")
-        detail = direct("interest_character", "Cloud Owls", 3, "diagnostic")
-        independent, = select(data, group, detail)["questions"]
-        self.assertEqual(independent["evidence_ids"], ["e1"])
-        result = select(data, group, genre, detail, direct("group", "Cloud Owls", 4))
-        child, = result["questions"]
-        parent, = [r for r in result["ontology"]["rows"] if r["form"] == "genre"]
-        self.assertNotIn("requires_yes", child)
-        self.assertEqual(child["evidence_ids"], ["e1", "e4"])
-        self.assertEqual(parent["direct_ids"], ["e2"])
+    def test_private_character_and_genre_do_not_create_music_identity_questions(self):
+        data = report("Cloud Owls", "Folk")
+        result = select(data, direct("genre", "Folk", 2),
+                        direct("interest_character", "Cloud Owls", 1, "diagnostic"))
+        self.assertFalse(result["questions"])
+        self.assertEqual({r["type"]:r["direct_ids"] for r in result["ontology"]["rows"]},
+                         {"concept":["e2"],"character":["e1"]})
 
     def test_specialty_distinction_uses_only_its_own_reviewed_choices(self):
         data = report("Ecology", "Reef study", "Tidal pools")
@@ -140,9 +139,9 @@ class DirectPooling(TestCase):
         def child(i, role="targeted"):
             return direct("specialty", "marine ecology", i, role, parent="ecology")
 
-        for rows, expected in (((child(2),), 1), ((child(2, "diagnostic"),), 2),
-                               ((child(2, "indirect"),), 1), ((child(2, "context"),), 1),
-                               ((child(2), child(3)), 1), ((child(2), child(2)), 1)):
+        for rows, expected in (((child(2),), 2), ((child(2, "diagnostic"),), 2),
+                               ((child(2, "indirect"),), 2), ((child(2, "context"),), 1),
+                               ((child(2), child(3)), 2), ((child(2), child(2)), 2)):
             self.assertEqual(len(select(data, parent, *rows)["questions"]), expected)
         data["evidence"][2]["event"] = data["evidence"][1]["event"]
         root, follow = select(data, parent, child(2), child(3,"diagnostic"))["questions"]
@@ -174,10 +173,10 @@ class DirectPooling(TestCase):
              "Are you interested in City Cup?"])
         self.assertEqual({r["action"] for r in result["ontology"]["rows"]}, {"attended","participated",""})
 
-    def test_invalid_genre_cannot_block_an_independent_artist(self):
-        data = report("M.R.", "genre detail")
-        group = direct("group", "M.R.", 1, "indirect", parent="Jazz recordings")
+    def test_invalid_genre_cannot_block_an_independent_activity(self):
+        data = report("Piano lesson", "genre detail")
+        activity = direct("instrument", "piano", 1, "indirect")
         detail = direct("genre", "Jazz recordings", 2, "indirect")
-        artist, = select(data, group, detail)["questions"]
-        self.assertEqual(artist["question"], "Do you like M.R.?")
-        self.assertFalse(artist["parents"])
+        q, = select(data, activity, detail)["questions"]
+        self.assertEqual(q["question"], "Have you ever tried playing piano?")
+        self.assertFalse(q["parents"])

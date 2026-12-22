@@ -63,6 +63,7 @@ class WorkerTests(unittest.TestCase):
 
     def test_equal_source_counts_cannot_substitute_for_matching_sources(self):
         (self.folder/"run").mkdir()
+        (self.folder/"run"/"evidence.json").write_text(json.dumps([dict(action="said", context="Walked outdoors.")]))
         proof = dict(chatgpt_import_id=self.job["import_id"], sources=["claude", "steam"],
                      personality_provider="claude", cards_by_source={"claude": 1, "steam": 1})
         with (patch.object(worker, "current", return_value=({"chatgpt","amazon"}, {})) as snapshot,
@@ -71,6 +72,21 @@ class WorkerTests(unittest.TestCase):
                 worker.prepare_job(self.project, self.folder, self.job)
             snapshot.return_value = ({"chatgpt","steam"}, {})
             self.assertEqual(worker.prepare_job(self.project, self.folder, self.job), self.folder/"run")
+
+    def test_pending_job_with_cached_prompt_stops_before_reader_or_publication(self):
+        run = self.folder/"run"
+        (run/"screen").mkdir(parents=True)
+        (run/"screen"/"verified.json").write_text("{}")
+        invalid = dict(source="chatgpt", action="Unverified AI interpretation",
+                       context="Extract evidence about me for a private personal profile.")
+        (run/"evidence.json").write_text(json.dumps([dict(action="saved", context="A movie"), invalid]))
+        with (patch.object(worker, "current", return_value=(["chatgpt", "photos"], None)),
+              patch("run_sol_analysis.analyze") as analyze, patch.object(worker, "finish") as finish,
+              self.assertRaisesRegex(worker.NotReady, "paste the assistant")):
+            worker.drain(self.project)
+        self.assertEqual(self.project.paused_job, self.job)
+        analyze.assert_not_called()
+        finish.assert_not_called()
 
     def test_verified_filename_alone_does_not_resume_a_legacy_job(self):
         run = self.folder/"run"
@@ -108,6 +124,47 @@ class WorkerTests(unittest.TestCase):
         session.assert_not_called()
         finish.assert_not_called()
         self.assertFalse((self.folder/"anchor.json").exists())
+
+    def test_pilot_holds_previous_full_inventory_and_only_reads_current_subset(self):
+        self.photo_import()
+        legacy = json.loads(self.original)
+        del legacy["selection"]
+        for count, pending in ((5432, 4042), (5432, 0), (1, 0)):
+            with self.subTest(count=count, pending=pending):
+                self.rewrite(encoded(dict(legacy, count=count, photos_still_to_upload=pending)))
+                with self.assertRaisesRegex(worker.NotReady, "current pilot photo inventory"):
+                    worker.current(self.project, self.folder, self.job, export=True)
+        marked = dict(legacy, selection=worker.PILOT_PHOTO_POLICY)
+        with self.subTest("over 500"):
+            self.rewrite(encoded(dict(marked, count=501, photos=[dict(file=f"{i:032x}.jpg", kind="saved")
+                                                                  for i in range(501)])))
+            with self.assertRaisesRegex(worker.NotReady, "current pilot photo inventory"):
+                worker.current(self.project, self.folder, self.job, export=True)
+        with self.subTest("unavailable former full upload does not block subset"):
+            self.data["b"*32+".jpg"] = b"unrelated previously uploaded asset"
+            self.rewrite(self.original)
+            worker.current(self.project, self.folder, self.job, export=True)
+            receipt = json.loads((self.folder/"export"/"photo-receipt.json").read_bytes())
+            self.assertEqual(set(receipt["files"]), {PHOTO})
+            self.assertFalse((self.folder/"objects"/("b"*32+".jpg")).exists())
+
+    def test_pilot_summary_must_match_exact_selected_files(self):
+        self.photo_import()
+        def summary(tag, scope):
+            return dict(user_id=str(self.owner), source="photos", data_type="album", name=tag,
+                        item_id=tag, collected_at=AT, extra=dict(photo_inventory=scope))
+        rows = [summary("Fresh album",sha256(PHOTO.encode()).hexdigest()),
+                summary("Prior full library album",None), summary("Other sample","a"*64)]
+        report = dict(user_id=str(self.owner), source="chatgpt", item_id="current", data_type="personality_v4",
+                      detail=json.dumps(["e01",None,None,None,"did","Made a ceramic bowl."]),
+                      extra=dict(import_id=self.job["import_id"]))
+        with (patch.object(worker.Live, "records", side_effect=lambda owner,src,kinds: rows if src=="photos" else [report]),
+              patch("prepare_internal_recall._images", return_value=[])):
+            run = worker.prepare_job(self.project, self.folder, self.job)
+        text = (run/"evidence.json").read_text()
+        self.assertIn("Fresh album",text)
+        self.assertNotIn("Prior full library album",text)
+        self.assertNotIn("Other sample",text)
 
     def test_optional_place_retries_do_not_hold_a_complete_photo_inventory(self):
         self.photo_import()
@@ -222,8 +279,9 @@ class WorkerTests(unittest.TestCase):
         remote = Fake()
         stream = BytesIO()
         Image.new("RGB", (4, 4), "blue").save(stream, "JPEG")
-        self.original = encoded(dict(remote.manifest, written_at=AT))
-        self.rewritten = encoded(dict(remote.manifest, written_at="2025-02-03T04:05:07.123Z"))
+        scoped = dict(remote.manifest, selection=worker.PILOT_PHOTO_POLICY, count=len(remote.manifest["photos"]))
+        self.original = encoded(dict(scoped, written_at=AT))
+        self.rewritten = encoded(dict(scoped, written_at="2025-02-03T04:05:07.123Z"))
         self.data = {MANIFEST: self.original, PHOTO: stream.getvalue(),
                      worker.ex.IMPORT: encoded(dict(remote.marker, owner_id=str(self.owner)))}
         self.version = "initial"
@@ -269,7 +327,8 @@ class WorkerTests(unittest.TestCase):
 
     def test_empty_visible_inventory_keeps_nonphoto_evidence_only(self):
         self.photo_import()
-        self.rewrite(encoded(dict(visibility="visible-only-v1", photos=[], photos_still_to_upload=0)))
+        self.rewrite(encoded(dict(visibility="visible-only-v1", selection=worker.PILOT_PHOTO_POLICY,
+                                 count=0, photos=[], photos_still_to_upload=0)))
         report = dict(user_id=str(self.owner), source="chatgpt", item_id="current", data_type="personality_v4",
                       detail=json.dumps(["e01",None,None,None,"did","Tried making a ceramic bowl."]),
                       extra=dict(import_id=self.job["import_id"]))

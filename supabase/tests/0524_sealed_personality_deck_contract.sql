@@ -95,6 +95,7 @@ begin
       into cards,items,claims from terms;
 
     perform set_config('written.card_selection',case private.personality_card_selection()
+        when 'written-cards-13' then 'written-cards-12'
         when 'written-cards-12' then 'written-cards-11' else 'written-cards-10' end,true);
     if private.replace_personality_questions(who,reply,rev,cards,digest) is not false
        or private.replace_personality_questions(who,reply,rev,'[]',digest) is not false

@@ -1,6 +1,6 @@
 # Learning from ambiguity cards
 
-## Choosing music questions within one session
+## Comparing music questions offline
 
 Use `music_questions.prepare` once for one verified inventory, one set of
 proposals, the reviewed subjects, the saved work links and one scoring date.
@@ -26,19 +26,9 @@ separately from the number of confirmed subjects.
 When a caller supplies a comparable priority from another domain,
 `Session.next_card(alternative=...)` yields if that priority is higher.
 The deferred card remains unanswered. Music-only replays cannot calibrate
-cross-domain priorities. On the phone, music candidates compete within their
-existing slots. Other domains keep their original positions.
-
-The sealed deck uses `music_questions.arrange`. The phone uses
-overlap reduction by default. Genre is classification evidence. A negative
-genre answer cannot block an artist supported by its own evidence. Each
-receipt includes a fixed-point score, the ranking strategy, and the features
-needed to reconstruct the order. The signed-in deck RPC introduced in 0523
-returns opaque release IDs and the visible, unedited live answers for this
-account, import, implementation and ranking session. The app recalculates on
-each swipe before the network round trip. Duplicate prevention uses prior
-answers separately from learning. The latter starts empty for each import.
-
+cross-domain priorities. Live decks retain the global order across all domains. The worker omits
+`music_rank` so the phone preserves the supplied positions across swipes.
+Music genres remain classifications. Musicians and music groups can be supported private Memories. They never become swipe subjects.
 
 Run `PYTHONPATH=tools:semantic/src python3 -B -m unittest test_music_questions`
 from the repository root to check these properties with synthetic data.
@@ -174,7 +164,7 @@ Run `update` after revoking a grant or removing data. It rebuilds weights and qu
 
 ## TestFlight feedback
 
-With migration **0525** and `written-cards-12`, analysis starts after Personality is connected and all imports have finished. The worker keeps structured observations directly and extracts image details and exact report excerpts with a lightweight model. Sol evaluates the combined observations once. The worker commits one sealed deck with its conditional questions, completion receipt, evidence and Memories report. A swipe updates the answer without another investigation.
+With migration **0528** and `written-cards-15`, analysis starts after Personality is connected and all imports have finished. The worker keeps structured observations directly and uses a lightweight model for images. The complete prepared Personality report enters the investigation as one unverified AI interpretation. Sol evaluates the combined observations once and orders the findings by what each adds to the portrait. Evidence diagnostics remain in the receipt. Comparisons of identity value never count as swipe answers. The worker commits one sealed deck with its conditional questions, completion receipt, evidence and Memories report. A swipe updates the answer without another investigation.
 
 Each accepted swipe retains its [private delivery receipt](../semantic/docs/INTERNAL_RECALL_TESTFLIGHT.md#inspecting-the-evidence-behind-a-swipe). This binds the exact wording, input revision, model, review hashes including the global investigation, evidence and deck. Original records remain in the private participant folder. Past answers and edits survive a new import. Historical preview receipts remain readable only for their original answers. A response without a receipt stays outside training.
 

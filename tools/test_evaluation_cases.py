@@ -43,10 +43,10 @@ class EvaluationCases(TestCase):
     def setUp(self):
         self.enterContext(patch.object(sol, "_codex", side_effect=AssertionError("offline only")))
 
-    def test_performer_over_video_format(self):
+    def test_creator_over_video_format(self):
         cards, view = self.deliver(
-            [observation("a", "youtube", "Liked video", "Mira Vale — concert close-up", "view")],
-            finding("solo", "Mira Vale", 1),
+            [observation("a", "youtube", "Liked video", "Mira Vale — painting demonstration", "view")],
+            finding("creator", "Mira Vale", 1),
             finding("topic", "concert close-up clips", 1))
         self.assertEqual(view["outcomes"], {"c1": "ask", "c2": "internal"})
         self.assertEqual([c["subject"] for c in cards], ["Mira Vale"])
@@ -86,12 +86,12 @@ class EvaluationCases(TestCase):
         self.assertEqual((same["direct_episodes"], different["direct_episodes"]), (1, 2))
         self.assertGreater(float(different["support"]), float(same["support"]))
 
-    def test_one_artist_across_languages(self):
+    def test_one_author_across_languages(self):
         cards, _ = self.deliver(
             [observation("a", "youtube", "Liked video", "Han Mira", "view"),
              observation("b", "x", "Bookmark", "한미라", "save")],
-            finding("solo", "Han Mira", 1),
-            finding("solo", "Han Mira", 2, original="한미라"))
+            finding("creator", "Han Mira", 1),
+            finding("creator", "Han Mira", 2, original="한미라"))
         card, = cards
         self.assertCountEqual(card["evidence_ids"], ["a", "b"])
 
@@ -131,7 +131,7 @@ class EvaluationCases(TestCase):
 
     def test_frozen_review_does_not_reselect_or_promote_an_ask(self):
         self.deliver([observation("a", "youtube", "Liked video", "Avalon", "video")],
-                     finding("solo", "Avalon", 1))
+                     finding("creator", "Avalon", 1))
         key = self.view["questions"][0]["ontology_trace"]["proposition"]
         run = self.grade({key: "true"}, reference={key: Fact(True, ("a",))},
                          reviews={key: Review(("a",), ("ask",), True, True)})

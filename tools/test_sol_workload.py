@@ -81,15 +81,14 @@ class Workload(TestCase):
         self.assertEqual(rows[-1]["contributors"], {next(r["request"] for r in rows if "request" in r):1})
 
     def test_observation_timings_log_counts_and_no_text(self):
-        for task in ("vision", "observe"):
-            job = sol.Job(task, {}, self.rows, sol.VISION)
-            with trace.reader(self.root, job, 0):
-                trace.findings({"observations": []}, {"observations": {"PRIVATE": "PRIVATE", "b": "unresolved"}})
+        job = sol.Job("vision", {}, self.rows, sol.VISION)
+        with trace.reader(self.root, job, 0):
+            trace.findings({"observations": []}, {"observations": {"PRIVATE": "PRIVATE", "b": "unresolved"}})
         rows = self.events()
-        self.assertEqual([r["task"] for r in rows if r["step"] == "reader_start"], ["vision", "observe"])
+        self.assertEqual([r["task"] for r in rows if r["step"] == "reader_start"], ["vision"])
         self.assertEqual({r["model"] for r in rows if r["step"] == "reader_start"}, {sol.observation_model()})
         self.assertEqual([(r["observations"],r["unresolved"]) for r in rows if r["step"] == "decoded"],
-                         [(2, 1), (2, 1)])
+                         [(2, 1)])
 
     def test_unknown_model_and_task_names_are_not_logged(self):
         job = SimpleNamespace(task="PRIVATE", model="PRIVATE", cards=self.rows, images=())
