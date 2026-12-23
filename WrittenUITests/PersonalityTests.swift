@@ -22,7 +22,8 @@ final class PersonalityTests: XCTestCase {
 
     func testPetsStaysVisibleAfterGamesAndPersonality() {
         let app = launch(stage: 5, receipt: "complete", submit: true)
-        XCTAssertTrue(app.staticTexts["In bloom"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Blooming"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Click reveal to discover yourself."].exists)
         // The plant badges share these labels. Only the scrolling cards are prompts.
         let cards = app.scrollViews.buttons
         let pets = cards["Connect Pets"]
@@ -34,7 +35,7 @@ final class PersonalityTests: XCTestCase {
 
     func testNoOptionalPromptWhenBothAreConnected() {
         let app = launch(stage: 6, receipt: "complete", submit: true)
-        XCTAssertTrue(app.staticTexts["In bloom"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Blooming"].waitForExistence(timeout: 15))
         let cards = app.scrollViews.buttons
         XCTAssertTrue(cards["Connected to Pets"].exists)
         XCTAssertTrue(cards["Connected to Games"].exists)
@@ -95,7 +96,7 @@ final class PersonalityTests: XCTestCase {
             tapPaste(app.buttons["\(key).paste"])
             XCTAssertTrue(app.staticTexts["Your flowerbud"].waitForExistence(timeout: 6))
             XCTAssertFalse(open.exists)
-            XCTAssertTrue(app.staticTexts["In bloom"].waitForExistence(timeout: 8))
+            XCTAssertTrue(app.staticTexts["Blooming"].waitForExistence(timeout: 8))
             app.scrollViews.buttons["Connected to Personality"].tap()
             XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS 'Connected'", name))
                 .firstMatch.waitForExistence(timeout: 4))
@@ -146,7 +147,7 @@ final class PersonalityTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Your flowerbud"].waitForExistence(timeout: 7))
         XCTAssertFalse(paste.exists)
         XCTAssertFalse(open.exists)
-        XCTAssertTrue(app.staticTexts["In bloom"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Blooming"].waitForExistence(timeout: 8))
     }
     #endif
 
@@ -156,7 +157,7 @@ final class PersonalityTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Your flowerbud"].waitForExistence(timeout: 12))
         XCTAssertTrue(app.staticTexts["Your flower will open after your first round of questions…"].exists ||
                       app.staticTexts["Your flower will open when Written finishes reading what you have shared…"].exists)
-        XCTAssertFalse(app.staticTexts["In bloom"].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.staticTexts["Blooming"].waitForExistence(timeout: 6))
         XCTAssertTrue(app.staticTexts["Your flowerbud"].exists)
         #if targetEnvironment(simulator)
         capture(app, "Flowerbud")
