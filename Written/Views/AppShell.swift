@@ -141,7 +141,7 @@ struct AppShell: View {
                         guard tab == .distill, scenePhase == .active else { return }
                         withAnimation(.easeInOut(duration: 0.32)) { tab = .dashboard }
                     },
-                    onBloom: offerCard,
+                    onRevealCard: offerCard,
                     // Only ever used during onboarding — `canReveal` is false
                     // afterwards, so these are never called in regular use.
                     onRevealDrag: {

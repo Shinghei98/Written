@@ -15,7 +15,7 @@ struct GrowProfileView: View {
         isOnboarding: Bool = false,
         isVisible: Bool = true,
         onReviewFinished: @escaping () -> Void = {},
-        onBloom: @escaping (String, UUID) -> Void = { _, _ in },
+        onRevealCard: @escaping (String, UUID) -> Void = { _, _ in },
         onRevealDrag: @escaping (CGFloat) -> Void = { _ in },
         onRevealEnd: @escaping (Bool) -> Void = { _ in }
     ) {
@@ -23,7 +23,7 @@ struct GrowProfileView: View {
         self.isOnboarding = isOnboarding
         self.isVisible = isVisible
         self.onReviewFinished = onReviewFinished
-        self.onBloom = onBloom
+        self.onRevealCard = onRevealCard
         self.onRevealDrag = onRevealDrag
         self.onRevealEnd = onRevealEnd
         _displayedSkeleton = State(initialValue: viewModel.skeleton)
@@ -59,6 +59,14 @@ struct GrowProfileView: View {
         let firstBloom: Bool
     }
 
+    private var revealImportID: UUID? {
+        guard rose == .bloom, nextReview == nil, rosePresentation.readyToOpen,
+              let analysis = rosePresentation.analysis,
+              analysis.canReview(owner: AccountScope.current, tree: viewModel.treeState)
+        else { return nil }
+        return analysis.importID
+    }
+
     private var reviewDestination: ReviewDestination? {
         guard let nextReview, rose == .bloom, rosePresentation.active,
               nextReview.owner == AccountScope.current,
@@ -69,7 +77,7 @@ struct GrowProfileView: View {
     }
     #endif
     private var onReviewFinished: () -> Void
-    private var onBloom: (String, UUID) -> Void
+    private var onRevealCard: (String, UUID) -> Void
 
     /// Whether this is the first time through, before "Explore" has been
     /// tapped. The arrow and the pull-up exist only here: during onboarding
@@ -692,11 +700,7 @@ struct GrowProfileView: View {
             }
             guard !Task.isCancelled, reviewDestination == destination else { return }
             nextReview = nil
-            if destination.firstBloom {
-                onBloom(destination.owner, destination.importID)
-            } else {
-                onReviewFinished()
-            }
+            if !destination.firstBloom { onReviewFinished() }
         }
         .onChange(of: isVisible) { visible in
             if !visible { nextReview = nil }
@@ -1082,21 +1086,6 @@ struct GrowProfileView: View {
             .lineSpacing(3)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: rose == .bud ? 328 : 268, alignment: .leading)
-            #if WRITTEN_INTERNAL_RECALL
-            // A previously opened rose can be revisited after a correction.
-            if rose == .bloom, nextReview == nil, let analysis = viewModel.personality,
-               analysis.canReview(owner: AccountScope.current, tree: viewModel.treeState) {
-                Button {
-                    onBloom(AccountScope.current, analysis.importID)
-                } label: {
-                    Label("Reveal your card", systemImage: "sparkles")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(GardenPalette.ink)
-                        .frame(minHeight: 44)
-                }
-                .buttonStyle(.plain)
-            }
-            #endif
         }
         // **A fixed budget, and this is what makes the plant deterministic.**
         //
@@ -1450,6 +1439,13 @@ struct GrowProfileView: View {
                     Color.clear.frame(height: Self.rowsTopPadding - 8).id(Self.promptsHead)
 
                     #if WRITTEN_INTERNAL_RECALL
+                    if let importID = revealImportID {
+                        invitationCard(title: "Your flower is ready.",
+                                       subtitle: Text("Reveal your taste.").foregroundColor(GardenPalette.muted),
+                                       buttonTitle: "Reveal", symbol: "camera.macro") {
+                            onRevealCard(AccountScope.current, importID)
+                        }
+                    }
                     // Mount one reader for the completed report.
                     let owner = AccountScope.current
                     if scenePhase == .active, isVisible, !viewModel.isHydrating, !viewModel.isDisconnectingAll,
@@ -1561,6 +1557,11 @@ struct GrowProfileView: View {
             // content — the message's last lines, and the button under it —
             // went below the fold, where it stayed for a week. Keyed on the
             // statuses because that is what a failure actually moves.
+            #if WRITTEN_INTERNAL_RECALL
+            .onChange(of: revealImportID) { id in
+                if id != nil { scrollToHead(proxy) }
+            }
+            #endif
             .onChange(of: viewModel.healthStatus) { _ in scrollToHead(proxy) }
             .onChange(of: viewModel.calendarStatus) { _ in scrollToHead(proxy) }
             .onChange(of: viewModel.appleMusicStatus) { _ in scrollToHead(proxy) }
@@ -1705,100 +1706,62 @@ struct GrowProfileView: View {
         // is still "connect this", not "that didn't work, go again".
         let shortfall = failure == nil ? viewModel.shortfallMessage(for: next) : nil
 
-        // The gap flanks a spacer. Leave more room for the final button title.
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: next == .personality ? 4 : 10) {
+        let subtitle = Text(next == .personality ? "Finish with " : (first ? "Start with " : "Continue with "))
+            .foregroundColor(GardenPalette.muted)
+            + Text((next == .personality ? "personality" : next.label) + ".")
+                .foregroundColor(GardenPalette.gold)
+        let available = next.isAvailable || !next.plannedApps.isEmpty
+        return invitationCard(
+            title: failure == nil ? (first ? "Ready to grow?" : "Ready for more?") : "That didn't work",
+            subtitle: subtitle,
+            buttonTitle: failure == nil ? "Connect \(next.label)" : "Try again",
+            symbol: next.systemImage, compact: next == .personality,
+            busy: viewModel.isDistilling && (distillingModality ?? next) == next,
+            available: available, disabled: viewModel.isDistilling,
+            failure: failure, note: failure ?? shortfall
+        ) { connect(next) }
+    }
+
+    private func invitationCard(title: String, subtitle: Text, buttonTitle: String, symbol: String,
+                                compact: Bool = false, busy: Bool = false, available: Bool = true,
+                                disabled: Bool = false, failure: String? = nil, note: String? = nil,
+                                action: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: compact ? 4 : 10) {
                 VStack(alignment: .leading, spacing: 3) {
-                    // No `minimumScaleFactor` here or on the line below, and that
-                    // is the point: it let these two report a smaller minimum
-                    // width, so a wide button — "Connect Lifestyle" — was
-                    // satisfied by shrinking the question instead of compressing
-                    // itself, and that one bar rendered a size down from music's
-                    // and media's. With no give here, the button is what yields.
-                    Text(failure == nil ? (first ? "Ready to grow?" : "Ready for more?")
-                                        : "That didn't work")
+                    Text(title)
                         .lineLimit(1)
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(failure == nil ? GardenPalette.ink : Self.errorRed)
-
-                    // One `Text`, not two in a stack: `minimumScaleFactor`
-                    // applies per view, so a stack shrinks each half on its own
-                    // and drops words out of the first — "Continue… Lifestyle."
-                    // — instead of scaling the line. Concatenated, it scales as
-                    // one and keeps the modality's name in gold.
-                    (
-                        Text(next == .personality ? "Finish with " : (first ? "Start with " : "Continue with "))
-                            .foregroundColor(GardenPalette.muted)
-                        + Text((next == .personality ? "personality" : next.label) + ".")
-                            .foregroundColor(GardenPalette.gold)
-                    )
-                    .font(.system(size: 15))
-                    .lineLimit(1)
+                    subtitle
+                        .font(.system(size: 15))
+                        .lineLimit(1)
                 }
                 .layoutPriority(1)
 
                 Spacer(minLength: 0)
 
-                // **One button, and only ever one.**
-                //
-                // A failure used to grow a second button underneath explaining
-                // itself, which then sat below the fold of the 288pt reserve and
-                // was never seen by anybody. Whatever the card has to offer goes
-                // here, where the finger already is.
-                //
-                // It stays "Try again" for Health even though a retry cannot
-                // *grant* anything — HealthKit shows its sheet once. What a
-                // retry is for is re-reading after the switch has been changed
-                // in Health, which is the actual sequence: read the message, go
-                // and turn it on, come back and tap.
-                Button(action: { connect(next) }) {
-                    HStack(spacing: next == .personality ? 4 : 6) {
-                        // Only on the card for the branch being distilled. With
-                        // two cards up (games and pets) a spinner on both said
-                        // the wrong one was loading (owner, 2026-11-28); the
-                        // other is still disabled below, which is enough.
-                        if viewModel.isDistilling && (distillingModality ?? next) == next {
-                            ProgressView()
-                                .tint(GardenPalette.card)
+                Button(action: action) {
+                    HStack(spacing: compact ? 4 : 6) {
+                        if busy {
+                            ProgressView().tint(GardenPalette.card)
                         } else {
-                            Image(systemName: next.systemImage)
+                            Image(systemName: symbol)
                                 .font(.system(size: 15))
+                                .accessibilityHidden(true)
                         }
-                        // After a failure the ask is no longer "connect this",
-                        // it is "that didn't work, go again" — and the shorter
-                        // label leaves the message below more room.
-                        Text(failure == nil ? "Connect \(next.label)" : "Try again")
+                        Text(buttonTitle)
                             .allowsTightening(true)
                             .lineLimit(1)
-                            // If anything has to give on the longest modality
-                            // name, it is this label and not the headline beside
-                            // it: the three bars are read as a series, and a
-                            // question that changes size between them looks like
-                            // a mistake. A button that is a hair narrower does
-                            // not.
                             .minimumScaleFactor(0.72)
                     }
                 }
-                .buttonStyle(
-                    PressShrinkButtonStyle(
-                        fill: GardenPalette.gold,
-                        foreground: GardenPalette.card,
-                        expands: false,
-                        font: .system(size: 15, weight: .semibold),
-                        horizontalPadding: 10,
-                        minHeight: 48
-                    )
-                )
-                // Nothing reads Apple Health yet, so its bar takes its turn with
-                // the button dimmed rather than the flow ending a step early. The
-                // style doesn't dim on its own, so `disabled` alone would leave a
-                // button that looks live and does nothing.
-                // A branch with apps on the way stays live: its picker says
-                // what is coming, which is an answer. Only a branch with
-                // neither sources nor a plan is inert.
-                .accessibilityLabel(failure == nil ? "Connect \(next.label)" : "Try again")
-                .opacity(next.isAvailable || !next.plannedApps.isEmpty ? 1 : 0.5)
-                .disabled(viewModel.isDistilling || (!next.isAvailable && next.plannedApps.isEmpty))
+                .buttonStyle(PressShrinkButtonStyle(fill: GardenPalette.gold, foreground: GardenPalette.card,
+                                                   expands: false, font: .system(size: 15, weight: .semibold),
+                                                   horizontalPadding: 10, minHeight: 48))
+                .accessibilityLabel(buttonTitle)
+                .opacity(available ? 1 : 0.5)
+                .disabled(disabled || !available)
             }
 
             // Why the last attempt came to nothing. Full width rather than in
@@ -1810,7 +1773,7 @@ struct GrowProfileView: View {
             // where it isn't for the connected bars, because a failure is an
             // exception rather than a step of the flow, and reserving the room
             // permanently would cost the plant that height at every stage.
-            if let note = failure ?? shortfall {
+            if let note {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(note)
                         .font(.system(size: 13))
