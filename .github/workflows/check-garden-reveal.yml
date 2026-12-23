@@ -7,11 +7,30 @@ on:
       - 'Written/Views/Garden*.swift'
       - 'Written/Resources/Garden*'
       - 'tools/check_garden_ios.sh'
+      - 'tools/install_garden_iphone.sh'
+      - 'tools/test_garden_install.py'
+      - 'tools/test_garden_film.py'
 permissions:
   contents: read
 jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test installer with simulated device commands
+        run: python3 tools/test_garden_install.py -v
+      - name: Test the shared film and card opening
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y ffmpeg
+          fi
+          python3 tools/test_garden_film.py -v
   simulator:
-    runs-on: macos-26
+    runs-on: macos-latest
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4

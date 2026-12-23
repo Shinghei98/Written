@@ -16,8 +16,14 @@ Frames 1–360 are shared. For the last 96 frames, the Core Image handler reads 
 
 Run `bash tools/pack_garden_reveal.sh "/path/to/Moon Garden VI/Media"` only to replace the animation itself. Use the original three separate tracks and the WAV. A finished example MP4 already contains a face and is unsuitable here.
 
+## Install on a development iPhone
+
+On a Mac with Xcode signed in to the Written team, connect one unlocked, trusted iPhone over USB. Complete any pairing or Developer Mode prompts in Xcode. From this checkout, run `bash tools/install_garden_iphone.sh`. If multiple devices are attached, pass the chosen iPhone identifier from Xcode’s Devices and Simulators window as the only argument. Keep identifiers local.
+
+This signs a Debug build with `WRITTEN_INTERNAL_RECALL` and lets Xcode update its development profiles. It uses Written’s normal bundle ID and can replace an installed copy. It never uninstalls the app or resets its data. The script checks the bundle ID, signature and three animation resources before installing. It then opens Written. Use **Grow** and the completed flower to reveal the signed-in account’s reading. Existing account and import requirements still apply.
+
 ## Checks
 
-Run `python3 tools/test_garden_film.py` with FFmpeg and ffprobe installed. On a Mac with Xcode, run `bash tools/check_garden_ios.sh` for the identity fixtures and unsigned internal simulator build.
+Run `python3 tools/test_garden_install.py` for the simulated device checks and `python3 tools/test_garden_film.py` with FFmpeg and ffprobe installed. On a Mac with Xcode, run `bash tools/check_garden_ios.sh` for the identity fixtures and unsigned internal simulator build.
 
 Check a normal reveal, Skip and Reduce Motion. Interrupt playback, resume and background it. Sign out before the next draw. Verify the next account gets its own reading. For a custom picture, compare the final frame with the settled image. Check that opening starts between the sides of the W, shows the middle first and clears both ends by 17 seconds.
