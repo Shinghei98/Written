@@ -90,20 +90,26 @@ import Foundation
         resident["kind"] = "experience"
         var vacation = ranked(12, "Visited a city", ["Travel experiences"], 52)
         vacation["kind"] = "experience"
-        let historical = try page([
+        let historicalPage = try page([
             resident, vacation, ranked(13, "Presenter", ["People"], 60),
             ranked(14, "A title", ["Works & franchises"], 45),
             ranked(15, "A series", ["Franchises"], 47),
             ranked(16, "Creator", ["Influencers"], 70),
             ranked(17, "Learning", ["Concepts"], 70),
-            ranked(18, "Another interest", ["An invented category"], 80)
-        ]).memoryLists(matching: "")
-        precondition(historical.map(\.title) == ["Influencers", "Works", "Franchises", "Travel experiences",
+            ranked(18, "Another interest", ["An invented category"], 80),
+            ranked(19, "A film", ["Works"], 46),
+            ranked(20, "A saga", ["Works", "Franchises", "Works & franchises"], 48)
+        ])
+        let historical = historicalPage.memoryLists(matching: "")
+        precondition(historical.map(\.title) == ["Influencers", "Works & franchises", "Travel experiences",
                                                "Other experiences", "Concepts", "Other interests"])
-        precondition(historical[3].rows.map(\.claim.displayLabel) == ["Visited a city"])
-        precondition(historical[4].rows.map(\.claim.displayLabel) == ["Lived in a city"])
-        precondition(historical[6].rows.map(\.claim.displayLabel) == ["Another interest", "Presenter"])
-        precondition(historical[6].rows.map(\.rank) == [1, 2])
+        precondition(historical[1].rows.map(\.claim.displayLabel) == ["A saga", "A series", "A film", "A title"])
+        precondition(historical[1].rows.map(\.rank) == [1, 2, 3, 4])
+        precondition(historicalPage.memoryLists(matching: "film").first?.rows.first?.rank == 3)
+        precondition(historical[2].rows.map(\.claim.displayLabel) == ["Visited a city"])
+        precondition(historical[3].rows.map(\.claim.displayLabel) == ["Lived in a city"])
+        precondition(historical[5].rows.map(\.claim.displayLabel) == ["Another interest", "Presenter"])
+        precondition(historical[5].rows.map(\.rank) == [1, 2])
         precondition((try? page([ranked(9, "Finch", ["Creators"], 150)])) == nil)
         for (field, value) in ["answer": "unknown", "id": "Kbad", "receipt": "bad"] {
             var bad = raw

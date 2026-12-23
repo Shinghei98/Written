@@ -17,7 +17,7 @@ def lists_for(tag, classification):
     """Route the verified proposition. An unknown role or travel purpose stays broad."""
     kind, relation = tag.get("type"), tag.get("relationship")
     if kind == "work":
-        return [SECTIONS["franchises" if classification == "franchise" else "works"]]
+        return [SECTIONS["works"]]
     if relation == "experience":
         visit = kind == "place" and tag.get("action") == "visited"
         trip = kind in ("activity", "event") and classification == "travel_experience"

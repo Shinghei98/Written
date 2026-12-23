@@ -122,15 +122,14 @@ class ReviewTests(TestCase):
         context = dict(proposal, evidence=[*proposal["evidence"], dict(role="context", ids=[3])])
         self.assertEqual(project(evidence, context)["evidence_score"], without["evidence_score"])
 
-    def test_work_scope_controls_only_the_display_list(self):
+    def test_works_and_franchises_share_one_display_list(self):
         from test_composition_contract import packet, finding
         evidence = [dict(id="x", source="youtube", action="Liked video", date=None,
                          context="Copper Sky series premiere", event="premiere")]
-        for label, expected in (("work", "Works"), ("franchise", "Franchises"),
-                                ("composer", "Works")):
+        for label in ("work", "franchise", "composer"):
             data, _ = packet(evidence, dict(finding("screen", "Copper Sky", 1), list_class=label))
             item, = review.project(data, "2"*64, ())[0]
-            self.assertEqual(item["memory_lists"], [expected])
+            self.assertEqual(item["memory_lists"], ["Works & franchises"])
             self.assertEqual(item["kind"], "experience")
 
     def test_fixed_sections_follow_the_proposition(self):
@@ -141,8 +140,8 @@ class ReviewTests(TestCase):
             ("activity", "experience", "tried", "travel_experience", "Travel experiences"),
             ("activity", "experience", "tried", None, "Other experiences"),
             ("place", "interest", "", "travel_experience", "Other interests"),
-            ("work", "experience", "watched", None, "Works"),
-            ("work", "interest", "", "franchise", "Franchises"),
+            ("work", "experience", "watched", None, "Works & franchises"),
+            ("work", "interest", "", "franchise", "Works & franchises"),
             ("person", "interest", "", "influencer", "Influencers"),
             ("person", "interest", "", None, "Other interests"),
             ("organization", "interest", "", "influencer", "Other interests"),
