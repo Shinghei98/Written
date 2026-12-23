@@ -31,32 +31,44 @@ struct ClaimReviewPage: Decodable, Sendable {
     }
 
     func memoryLists(matching query: String) -> [MemoryList] {
-        var groups: [String: [ReviewClaim]] = [:]
-        for item in items where !item.hidden {
-            for title in Set(item.listTitles) {
-                groups[title, default: []].append(item)
+        let visible = items.filter { !$0.hidden }.sorted(by: ReviewClaim.rankedBefore)
+        let groups = Dictionary(grouping: visible, by: \.memoryKey)
+        var sections: [String: [MemoryRow]] = [:]
+        // The first child establishes the rank. Extra relationships never add points.
+        var seen: Set<String> = []
+        for lead in visible where seen.insert(lead.memoryKey).inserted {
+            guard let claims = groups[lead.memoryKey] else { continue }
+            var entry = MemoryRow(lead: lead, claims: claims)
+            if lead.subjectLabel != nil {
+                let top = claims.prefix { $0.confidenceBand == lead.confidenceBand && $0.rankingScore == lead.rankingScore }
+                let choices = Set(top.flatMap(\.listTitles))
+                guard let primary = MemoryList.sectionOrder.first(where: choices.contains) else { continue }
+                let memberships = Set(claims.flatMap(\.subjectLists))
+                entry.otherSections = MemoryList.subjects.filter { $0 != primary && memberships.contains($0) }
+                sections[primary, default: []].append(entry)
+            } else {
+                // An unbound legacy claim keeps its original list placement.
+                for title in Set(lead.listTitles) {
+                    sections[title, default: []].append(entry)
+                }
             }
         }
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return MemoryList.sectionOrder.compactMap { title -> MemoryList? in
-            guard let members = groups[title] else { return nil }
-            let sorted = members.sorted { lhs, rhs in
-                if lhs.confidenceBand != rhs.confidenceBand { return lhs.confidenceBand > rhs.confidenceBand }
-                if lhs.rankingScore != rhs.rankingScore { return (lhs.rankingScore ?? -1) > (rhs.rankingScore ?? -1) }
-                let compared = lhs.displayLabel.localizedStandardCompare(rhs.displayLabel)
-                return compared == .orderedSame ? lhs.id < rhs.id : compared == .orderedAscending
-            }
+            guard let entries = sections[title] else { return nil }
             var rank = 0
             var previous: ReviewClaim?
             var rows: [MemoryRow] = []
-            for item in sorted {
+            for var entry in entries {
+                let item = entry.lead
                 if item.rankingScore != nil,
                    previous?.confidenceBand != item.confidenceBand || previous?.rankingScore != item.rankingScore {
                     rank += 1
                 }
                 previous = item
-                if term.isEmpty || item.displayLabel.localizedStandardContains(term) {
-                    rows.append(MemoryRow(claim: item, rank: item.rankingScore == nil ? nil : rank))
+                if entry.matches(term, in: title) {
+                    entry.rank = item.rankingScore == nil ? nil : rank
+                    rows.append(entry)
                 }
             }
             return rows.isEmpty ? nil : MemoryList(title: title, rows: rows)
@@ -65,9 +77,19 @@ struct ClaimReviewPage: Decodable, Sendable {
 }
 
 struct MemoryRow: Identifiable {
-    let claim: ReviewClaim
-    var rank: Int? = nil
-    var id: String { claim.id }
+    let lead: ReviewClaim
+    let claims: [ReviewClaim]
+    var rank: Int?
+    fileprivate(set) var otherSections: [String] = []
+    var id: String { lead.memoryKey }
+    var label: String { lead.subjectLabel ?? lead.displayLabel }
+
+    fileprivate func matches(_ term: String, in section: String) -> Bool {
+        term.isEmpty || label.localizedStandardContains(term) || section.localizedStandardContains(term)
+            || otherSections.contains(where: { $0.localizedStandardContains(term) }) || claims.contains {
+            $0.displayLabel.localizedStandardContains(term) || $0.relationshipLabel.localizedStandardContains(term)
+        }
+    }
 }
 
 struct MemoryList: Identifiable {
@@ -109,20 +131,58 @@ struct ReviewClaim: Decodable, Hashable, Identifiable, Sendable {
     private let claimKind: String
     private let memoryLists: [String]?
     fileprivate let evidenceScore: Int?
+    private let termID: String?
+    private let termLabel: String?
+    private let termAction: String?
 
     var kind: String { isQuestion ? "question" : claimKind }
     var displayLabel: String { correction ?? label }
+
+    fileprivate var subjectLabel: String? {
+        guard let termID, ClaimReviewWire.hex(termID, count: 64), let termLabel, !termLabel.isEmpty,
+              !hidden, !added, correction == nil else { return nil }
+        return termLabel
+    }
+
+    fileprivate var memoryKey: String {
+        // Historical display labels cannot resolve homonyms, even within the same list.
+        if subjectLabel != nil, let termID { return termID }
+        return id
+    }
+
+    var relationshipLabel: String {
+        if kind == "experience", let action = termAction, !action.isEmpty {
+            let words = action.replacingOccurrences(of: "_", with: " ")
+            return words.prefix(1).uppercased() + words.dropFirst()
+        }
+        switch kind {
+        case "interest": return "Interest"
+        case "experience": return "Experience"
+        case "question": return "Your answer"
+        default: return "Claim"
+        }
+    }
+
+    fileprivate static func rankedBefore(_ lhs: Self, _ rhs: Self) -> Bool {
+        if lhs.confidenceBand != rhs.confidenceBand { return lhs.confidenceBand > rhs.confidenceBand }
+        if lhs.rankingScore != rhs.rankingScore { return (lhs.rankingScore ?? -1) > (rhs.rankingScore ?? -1) }
+        let compared = (lhs.subjectLabel ?? lhs.displayLabel).localizedStandardCompare(rhs.subjectLabel ?? rhs.displayLabel)
+        return compared == .orderedSame ? lhs.id < rhs.id : compared == .orderedAscending
+    }
+
+    fileprivate var subjectLists: [String] {
+        let titles = (memoryLists ?? []).map { $0 == "Works" || $0 == "Franchises" ? "Works & franchises" : $0 }
+            .filter { MemoryList.subjects.contains($0) }
+        if !titles.isEmpty || isQuestion { return titles }
+        return [kind == "experience" ? "Other experiences" : "Other interests"]
+    }
 
     fileprivate var listTitles: [String] {
         if isQuestion { return ["Your answers"] }
         if added || correction != nil { return ["Your confirmations and edits"] }
         if answer == "no" || answer == "neutral" { return ["Your answers"] }
-        let stored = memoryLists ?? []
-        let titles = stored.map { $0 == "Works" || $0 == "Franchises" ? "Works & franchises" : $0 }
-            .filter { MemoryList.subjects.contains($0) }
-        if !titles.isEmpty { return titles }
-        if stored.isEmpty && answer == "yes" { return ["Your confirmations and edits"] }
-        return [kind == "experience" ? "Other experiences" : "Other interests"]
+        if (memoryLists ?? []).isEmpty, answer == "yes", subjectLabel == nil { return ["Your confirmations and edits"] }
+        return subjectLists
     }
 
     fileprivate var confidenceBand: Int {
@@ -161,6 +221,7 @@ struct ReviewClaim: Decodable, Hashable, Identifiable, Sendable {
         case id, label, reason, confidence, receipt, answer, correction, hidden, added, edited
         case evidenceCount = "evidence_count", isQuestion = "question", claimKind = "kind"
         case memoryLists = "memory_lists", evidenceScore = "evidence_score"
+        case termID = "term_id", termLabel = "term_label", termAction = "term_action"
     }
 }
 

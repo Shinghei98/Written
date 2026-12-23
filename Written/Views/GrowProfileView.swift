@@ -1031,7 +1031,7 @@ struct GrowProfileView: View {
 
     private var titleBlock: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(rose == .bud ? "Your flowerbud" : rose == .bloom ? "In bloom" : "Grow your profile")
+            Text(rose == .bud ? "Your flowerbud" : rose == .bloom ? "Blooming" : "Grow your profile")
                 .font(BrandFont.title(46))
                 .foregroundStyle(GardenPalette.ink)
                 .lineSpacing(-2)
@@ -1070,13 +1070,7 @@ struct GrowProfileView: View {
                     FlowerbudMessage(animate: rosePresentation.active && !reduceMotion &&
                                      !isCovering && tutorialStep == nil && pickedModality == nil)
                 } else if rose == .bloom {
-                    if viewModel.personality?.completed == true {
-                        Text("Your profile analysis is complete.")
-                    } else {
-                        #if WRITTEN_INTERNAL_RECALL
-                        Text("You’re caught up for now. We’ll save any new questions for your next visit.")
-                        #endif
-                    }
+                    Text("Click reveal to discover yourself.")
                 } else {
                     Text("Every connection nourishes it into something unique about you")
                 }
