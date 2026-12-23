@@ -1,17 +1,19 @@
 #if WRITTEN_INTERNAL_RECALL
 import SwiftUI
 
-/// Memories owns the header, scroll position and bottom clearance. Its other
-/// tabs stay mounted, so keep the private rows alive only during this visit.
+/// The dashboard keys this view to one owner, import and source revision.
+/// Keep its last successful read in memory across visits and connection loss.
 struct ClaimReviewView: View {
     let owner: String
     let importID: UUID
+    let canReview: Bool
     let isVisible: Bool
     @ObservedObject private var auth = SupabaseAuth.shared
 
     var body: some View {
-        if isVisible, auth.userID == owner, AccountScope.current == owner {
-            ClaimCards(owner: owner, importID: importID).privacySensitive()
+        if auth.userID == owner, AccountScope.current == owner {
+            ClaimCards(owner: owner, importID: importID, canReview: canReview, isVisible: isVisible)
+                .privacySensitive()
         }
     }
 }
@@ -26,60 +28,83 @@ private struct ClaimCards: View {
     let owner: String
     let importID: UUID
 
+    let canReview: Bool
+    let isVisible: Bool
+    @ObservedObject private var network = Reachability.shared
     @Environment(\.scenePhase) private var scenePhase
     @State private var page: ClaimReviewPage?
     @State private var failed = false
     @State private var generation = 0
+    // Identifies completed server reads for on-device accessibility checks.
+    // No account identifiers or claim data are exposed by the counter.
+    @State private var successfulReads = 0
     @State private var updating = false
     @State private var selection: ClaimSelection?
     @State private var showHidden = false
     @State private var query = ""
     @FocusState private var searching: Bool
 
+    private var shouldRefresh: Bool { isVisible && scenePhase == .active && canReview && network.isOnline }
+
     var body: some View {
         VStack(spacing: 14) {
-            if failed {
-                Text(updating ? "Saved, but the list couldn’t refresh." : "Couldn’t load your claims.")
-                Button("Try again") {
-                    failed = false
-                    generation += 1
-                }
-                .frame(minHeight: 44)
-            } else if let page {
-                if page.unavailable {
-                    Text("This earlier analysis only has your saved answers.")
-                        .font(.system(size: 13))
-                        .foregroundStyle(GardenPalette.muted)
-                } else if !page.ready {
-                    ProgressView("Written is still checking your sources.")
-                }
+            if !network.isOnline {
+                Text(page?.ready == true ? "Showing your last loaded Memories." : "Reconnect to load your Memories.")
+            } else if failed {
+                Text(updating ? "Saved, but your Memories couldn’t refresh." : "Couldn’t refresh your Memories.")
+                Button("Try again") { generation += 1 }
+                    .frame(minHeight: 44)
+            }
+            if let page, page.ready {
                 cards(page)
-                    .disabled(updating)
-                    .redacted(reason: updating ? .placeholder : [])
-            } else {
-                ProgressView("Loading your claims…")
+            } else if page?.unavailable == true {
+                Text("Memories aren’t available for this analysis.")
+            } else if network.isOnline && !failed {
+                if !canReview || page != nil {
+                    ProgressView("Written is still checking your sources.")
+                } else {
+                    ProgressView("Loading your Memories…")
+                }
             }
         }
         .font(.system(size: 14))
         .foregroundStyle(GardenPalette.ink)
         .tint(GardenPalette.gold)
-        .task(id: scenePhase == .active ? generation : nil) {
-            guard scenePhase == .active else { return }
-            do {
-                while !Task.isCancelled {
+        .task(id: shouldRefresh ? generation : nil) {
+            guard shouldRefresh else { return }
+            failed = false
+            while !Task.isCancelled {
+                do {
                     let result = try await InternalImport.shared.claimReview(owner: owner, importID: importID)
                     try Task.checkCancellation()
                     page = result
+                    successfulReads += 1
+                    if !result.ready { selection = nil }
                     failed = false
                     updating = false
                     if result.ready || result.unavailable { return }
-                    try await Task.sleep(for: .seconds(12))
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    failed = true
+                    // An interrupted request can recover without a new network path.
+                    // Leave this page on screen and retry while this tab is visible.
+                    let retry: Bool
+                    if case let PostgREST.Failure.server(status, _, _) = error {
+                        retry = status == 408 || status == 429 || (500...599).contains(status)
+                    } else {
+                        retry = error is URLError || SupabaseAuth.shared.lastTokenFailure == .unreachable
+                    }
+                    guard retry else {
+                        selection = nil
+                        page = nil
+                        return
+                    }
                 }
-            } catch {
-                guard !Task.isCancelled else { return }
-                page = nil
-                failed = true
+                do { try await Task.sleep(for: .seconds(12)) } catch { return }
             }
+        }
+        .onChange(of: isVisible) { visible in
+            if !visible { selection = nil; showHidden = false }
         }
         .onChange(of: scenePhase) { phase in
             if phase == .background {
@@ -92,7 +117,7 @@ private struct ClaimCards: View {
                 // The receipt, answer and position all come from the fresh read.
                 if operation == "hide" { showHidden = false }
                 if operation == "add" { query = "" }
-                if operation == "changed" { page = nil }
+                page = nil
                 updating = operation != "changed"
                 failed = false
                 generation += 1
@@ -109,10 +134,11 @@ private struct ClaimCards: View {
             search
             let ranked = lists.contains { $0.rows.contains { $0.rank != nil } }
             Text(lists.isEmpty ? "No matches in visible claims." : ranked
-                 ? "Ranked by confidence. Tap a claim to see evidence or edit it."
-                 : "Tap a claim to see evidence or edit it.")
+                 ? "Ranked by confidence. Open a term to review its claims and evidence."
+                 : "Open a claim to see its evidence or edit it.")
                 .font(.system(size: 13))
                 .foregroundStyle(GardenPalette.muted)
+                .accessibilityIdentifier("claims.summary.read.\(successfulReads)")
         } else if page.ready, hidden.isEmpty {
             Text("No claims yet. Add something Written missed.")
         }
@@ -144,7 +170,7 @@ private struct ClaimCards: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityValue(showHidden ? "Expanded" : "Collapsed")
-                if showHidden { entries(hidden.map { MemoryRow(claim: $0) }) }
+                if showHidden { entries(hidden.map { MemoryRow(lead: $0, claims: [$0]) }) }
             }
             .memoryCard()
         }
@@ -203,45 +229,40 @@ private struct ClaimCards: View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 ForEach(rows) { entry in
-                    let row = entry.claim
-                    Button {
-                        searching = false
-                        selection = ClaimSelection(kind: row.kind, claim: row)
-                    } label: {
-                        HStack(spacing: 8) {
-                            if let rank = entry.rank {
-                                Text("\(rank).")
-                                    .font(.subheadline.monospacedDigit())
-                                    .foregroundStyle(GardenPalette.muted)
-                                    .accessibilityLabel("Rank \(rank)")
-                            }
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(verbatim: row.displayLabel)
-                                    .font(.system(size: 16))
-                                    .multilineTextAlignment(.leading)
-                                    .lineLimit(2)
-                                if row.kind == "experience" || row.kind == "interest" {
-                                    Text(row.kind == "interest" ? "Interest" : "Experience")
-                                        .font(.caption)
+                    VStack(alignment: .leading, spacing: 0) {
+                        if entry.claims.count > 1 {
+                            DisclosureGroup {
+                                ForEach(entry.claims) { claim in
+                                    claimButton(claim, title: claim.relationshipLabel, detail: claim.displayLabel)
+                                }
+                            } label: {
+                                HStack(spacing: 8) {
+                                    rankLabel(entry.rank)
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(verbatim: entry.label)
+                                            .font(.system(size: 16))
+                                        if !entry.otherSections.isEmpty {
+                                            Text(verbatim: entry.otherSections.joined(separator: " · "))
+                                                .font(.caption)
+                                                .foregroundStyle(GardenPalette.muted)
+                                        }
+                                    }
+                                    Spacer(minLength: 0)
+                                    Text("\(entry.claims.count) claims").font(.caption)
                                         .foregroundStyle(GardenPalette.muted)
                                 }
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
                             }
-                            Spacer(minLength: 0)
-                            Text(row.reviewStatus)
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(GardenPalette.muted)
-                                .layoutPriority(1)
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(GardenPalette.muted)
+                        } else {
+                            let claim = entry.lead
+                            let detail = entry.label == claim.displayLabel ? claim.relationshipLabel
+                                : "\(claim.relationshipLabel) · \(claim.displayLabel)"
+                            claimButton(claim, title: entry.label,
+                                        detail: ([detail] + entry.otherSections).joined(separator: " · "),
+                                        rank: entry.rank)
                         }
-                        .padding(.vertical, 9)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .overlay(alignment: .bottom) {
-                        if row.id != rows.last?.id {
+                        if entry.id != rows.last?.id {
                             Divider().overlay(GardenPalette.ink.opacity(0.06))
                         }
                     }
@@ -252,6 +273,50 @@ private struct ClaimCards: View {
         .modifier(NoIdleBounce())
         .scrollDismissesKeyboard(.interactively)
         .id("claims-\(rows.first?.id ?? "")-\(query)")
+    }
+
+    @ViewBuilder
+    private func rankLabel(_ rank: Int?) -> some View {
+        if let rank {
+            Text("\(rank).")
+                .font(.subheadline.monospacedDigit())
+                .foregroundStyle(GardenPalette.muted)
+                .accessibilityLabel("Rank \(rank)")
+        }
+    }
+
+    private func claimButton(_ claim: ReviewClaim, title: String, detail: String, rank: Int? = nil) -> some View {
+        Button {
+            searching = false
+            selection = ClaimSelection(kind: claim.kind, claim: claim)
+        } label: {
+            HStack(spacing: 8) {
+                rankLabel(rank)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(verbatim: title)
+                        .font(.system(size: 16))
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(2)
+                    Text(verbatim: detail)
+                        .font(.caption)
+                        .multilineTextAlignment(.leading)
+                        .foregroundStyle(GardenPalette.muted)
+                }
+                Spacer(minLength: 0)
+                Text(claim.reviewStatus)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(GardenPalette.muted)
+                    .layoutPriority(1)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(GardenPalette.muted)
+            }
+            .padding(.vertical, 9)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("claims.open.\(claim.id)")
     }
 }
 
@@ -278,6 +343,7 @@ private struct ClaimSheet: View {
     private var busy: Bool { phase == .saving || phase == .saved }
     private var value: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var title: String {
+        if let claim = item.claim { return claim.relationshipLabel }
         switch item.kind {
         case "question": return "Your answer"
         case "interest": return "Interest"

@@ -135,17 +135,6 @@ enum DebugLaunch {
         UserDefaults.standard.string(forKey: "words") == "add"
     }
 
-    /// `-screen dashboard` → plays the move to the dashboard shortly after
-    /// launch. It is otherwise only reachable by tapping "View Dashboard", and
-    /// `simctl` cannot tap; screenshotting during the delay and after it covers
-    /// both the transition and the screen it lands on.
-    /// `-memories-tutorial 1`. The four-page Memories tutorial otherwise needs
-    /// onboarding, a distillation and a pull-up gesture, none of which `simctl`
-    /// can produce.
-    static var opensMemoriesTutorial: Bool {
-        UserDefaults.standard.string(forKey: "memories-tutorial") == "1"
-    }
-
     /// `-probe-isrc <ISRC>` → ask Apple Music's catalog for one recording's
     /// composer and print the answer.
     ///
@@ -331,11 +320,10 @@ enum DebugLaunch {
         UserDefaults.standard.string(forKey: "survey")
     }
 
-    /// `-edit artist` / `-edit channel` / `-edit sport` → open the dashboard with
-    /// one entry of that kind already wobbling. `simctl` can send no long press,
-    /// so this is the only way to screenshot the editing state.
+    /// Older profile-editor shortcuts use `-edit birthday`, `gender`, or `place`.
     static var editTarget: String? {
-        UserDefaults.standard.string(forKey: "edit")
+        let value = UserDefaults.standard.string(forKey: "edit")
+        return ["birthday", "gender", "place"].contains(value ?? "") ? value : nil
     }
 
     /// `-bio education` / `-bio occupation` / `-bio name` … → open that

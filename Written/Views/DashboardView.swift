@@ -8,8 +8,8 @@ import UIKit
 /// labelled with a small icon beside its name. The palette stays Written's own
 /// parchment and ink; only the structure is borrowed.
 ///
-/// Profile fields come from the device. In the internal pilot the signed-in
-/// owner's claim review replaces the older list of semantic assertions.
+/// Profile fields come from the device. Pilot Memories come from the signed-in
+/// owner’s current claim review.
 struct DashboardView: View {
     @ObservedObject var viewModel: DistillViewModel
 
@@ -48,125 +48,19 @@ struct DashboardView: View {
     /// passed down rather than worked out again.
     var isVisible = true
 
-    private var reviewImportID: UUID? {
-        #if WRITTEN_INTERNAL_RECALL
-        guard !viewModel.isDisconnectingAll, auth.userID == AccountScope.current,
-              let analysis = viewModel.personality,
-              analysis.canReview(owner: AccountScope.current, tree: viewModel.treeState)
-        else { return nil }
-        return analysis.importID
-        #else
-        return nil
-        #endif
-    }
-
     @State private var isShowingSettings = false
     @State private var isShowingBookmarks = false
-    /// The four-page Memories tutorial, shown once.
-    @State private var isShowingMemoriesTutorial = false
 
     /// How far the content has scrolled, negative as it rises. Drives the
     /// header's collapse.
     @State private var scrollOffset: CGFloat = 0
 
-    /// Which single entry is wobbling, if any — keyed by kind and id so an
-    /// artist and a channel of the same name can't both light up.
-    ///
-    /// One at a time, not the whole page: the press names the thing to edit,
-    /// and arming its neighbours would put a delete button next to entries the
-    /// user never pointed at.
-    @State private var editingEntry: String?
-
-    /// The owner's own assertions, or `nil` for *could not ask*.
-    ///
-    /// **Three states and they mean three things**, which is why this is an
-    /// optional array and not an array: `nil` is a request that never got an
-    /// answer, `[]` is the surface being off or genuinely empty, and rows are
-    /// rows. Collapsing the first two would draw "nothing yet" over a dropped
-    /// request — the defect CLAUDE.md records eleven instances of, and the one
-    /// `-probe-surface` exists to keep distinguishable.
-    @State private var assertions: [SemanticSurfaceService.Assertion]?
-
-    /// The calendar memories — scheduled trips, booked activities — drawn
-    /// as their own card beneath the term blocks. Empty draws nothing:
-    /// a heading with no rows would ask a question the page cannot answer.
-    @State private var calendarMemories: [SemanticSurfaceService.CalendarMemory] = []
-
-    /// Terms the model proposed and the owner has not yet judged. A question,
-    /// not an answer: drawn in its own card, visually apart from Memories, so
-    /// the page never implies a suggestion is already true.
-    @State private var suggestions: [SemanticSurfaceService.Suggestion]?
-
-    /// Whether the scores behind this page are catching up with the data.
-    ///
-    /// **Empty and recalculating look identical, and that has been mistaken for
-    /// a broken page three times.** A distillation bumps the account's revision
-    /// and `list_assertions` correctly withholds every score computed before it,
-    /// so the page empties until the worker runs. Without this the reader is
-    /// told, in effect, that they are about nothing.
-    @State private var isRecomputing = false
-
-    /// Why the last answer did not save.
-    ///
-    /// **Drawn, which is the whole point of it existing.** The first version of
-    /// this card recorded the failure on the service and showed nothing, so a
-    /// remove that the server refused looked exactly like one it accepted —
-    /// the row vanished, came back on the next load, and nothing said why. That
-    /// is this codebase's most-repeated defect and it was written into a brand
-    /// new file on the day it was written.
-    @State private var assertionFailure: String?
-
-    /// The row just removed, kept so it can be put back.
-    ///
-    /// **Undo is the only reachable form of restore**, because
-    /// `list_assertions` filters suppressed rows out and nothing returns them —
-    /// so a person can never see what they have hidden in order to press
-    /// anything on it. That makes the moment of removal the only moment, which
-    /// raises the stakes of a mis-tap rather than lowering them.
-    ///
-    /// Held until the card is left or another row is answered, not on a timer:
-    /// a countdown somebody cannot see is a deadline they can miss.
-    @State private var undoable: (assertion: SemanticSurfaceService.Assertion, index: Int)?
-
-    /// The `favouriteKind` value that means "this is an assertion, not a
-    /// legacy domain favourite".
-    ///
-    /// **A sentinel rather than a second sheet**, because the sheet already
-    /// carries the dimmed backdrop, the tap-outside-to-cancel, the disabled
-    /// confirm and the field styling — and a second copy of all that would be a
-    /// second place for them to drift. It cannot collide with a real kind:
-    /// those are `Ontology.Domain` raw values and none is a concept key.
-    private static let assertionKind = "assertion:new"
-
-    /// The term whose evidence is being read, and the card it was drawn under.
-    ///
-    /// Both, because `TermDetailView` names the domain in its header and
-    /// `Ontology.Term` does not carry one — a term is placed *into* a domain by
-    /// `terms(records:…)` rather than knowing which it landed in.
-    @State private var inspected: InspectedTerm?
-
-    struct InspectedTerm: Identifiable {
-        let term: Ontology.Term
-        let domain: Ontology.Domain
-        var id: String { term.id }
-    }
-
     /// Which biographics row is being corrected, if any.
     @State private var editor: BiographicsEditor?
 
-    /// Which "what did we miss" sheet is open, by the kind it asks about —
-    /// "artist", "podcast". Nil is closed.
-    @State private var favouriteKind: String?
-    /// Which block's card raised the add sheet, so a typed term can be
-    /// disambiguated against the heading somebody had in mind. `nil` for the
-    /// legacy domain rows, which carry no block.
-    @State private var pendingBlock: String?
-    @State private var favouriteText = ""
     /// The header's width, measured, so the icon rows and the height they
     /// need are known before they are drawn.
     @State private var headerWidth: CGFloat = 390
-    @FocusState private var isFavouriteFocused: Bool
-
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -184,9 +78,17 @@ struct DashboardView: View {
 
                     VStack(spacing: 14) {
                         #if WRITTEN_INTERNAL_RECALL
-                        if let importID = reviewImportID, let owner = auth.userID {
-                            ClaimReviewView(owner: owner, importID: importID, isVisible: isVisible)
-                                .id(owner + importID.uuidString)
+                        if let owner = auth.userID, AccountScope.current == owner,
+                           !viewModel.isDisconnectingAll, let analysis = viewModel.personality {
+                            ClaimReviewView(owner: owner, importID: analysis.importID,
+                                            canReview: analysis.canReview(owner: owner, tree: viewModel.treeState),
+                                            isVisible: isVisible)
+                                .id(viewModel.questionRevision)
+                                .id(owner + analysis.importID.uuidString)
+                        } else if isVisible {
+                            Text("Your Memories will appear here after analysis.")
+                                .foregroundStyle(GardenPalette.muted)
+                                .frame(maxWidth: .infinity)
                         }
                         #endif
                         photosSection
@@ -198,34 +100,6 @@ struct DashboardView: View {
                         // than down among what their phone observed about them.
                         communicationSection
                             .id("communication")
-                        // **One card per domain, not one per source.** Five
-                        // cards named MUSIC / MEDIA / PODCASTS / EVENTS /
-                        // LIFESTYLE were a picture of the plumbing; these are
-                        // what the ontology concluded, with their owner standing
-                        // over them. See `Ontology.terms`.
-                        // **The semantic surface, above the legacy cards and
-                        // replacing nothing when it is empty.** §8 cuts Memories
-                        // over while discovery, the bio and the icebreaker stay
-                        // on the old path, so both can be on screen while the
-                        // two readings are compared — which is what the shadow
-                        // comparison is for and what a hard swap would end.
-                        if reviewImportID == nil { assertionSection }
-                        // **`domainSections` is retired from the page and kept
-                        // compiled**, the same shape as every other held-back
-                        // feature here: restoring it is uncommenting one line
-                        // rather than rebuilding it.
-                        //
-                        // It drew one card per `Ontology.Domain` over
-                        // `Ontology.terms` — strings a source produced, filed
-                        // by a substring match, where striking one off removed
-                        // *every* row whose name matched. The blocks above are
-                        // the replacement and are strictly better on both
-                        // counts: a row is a concept with an id, and removing
-                        // one names a single assertion. §8's shadow period is
-                        // what kept the two on screen together, and it has
-                        // served its purpose.
-                        //
-                        // domainSections
                         // The readings, which are not terms — a chronotype has
                         // no entry behind it to agree with.
                         lifestyleSection
@@ -303,39 +177,11 @@ struct DashboardView: View {
                     guard visible else { return }
                     proxy.scrollTo("top", anchor: .top)
                 }
-                // **Loaded when the tab becomes visible, not on `.task`.**
-                // `AppShell` mounts every tab, so a `.task` here would fire on
-                // every launch whether or not anybody opened Memories — the
-                // same reason the garden's clock and `ChatView`'s poll take an
-                // `isVisible`. Reloaded on each visit rather than cached,
-                // because a distillation between visits changes the state
-                // revision and `list_assertions` will then correctly withhold
-                // everything until the worker catches up: a stale cache would
-                // show claims the server has stopped standing behind.
-                .onChange(of: isVisible) { visible in
-                    guard visible, reviewImportID == nil, AppConfig.semanticSurfacesEnabled else { return }
-                    Task { await refreshMemories() }
-                }
-                .task {
-                    guard isVisible, reviewImportID == nil, AppConfig.semanticSurfacesEnabled else { return }
-                    await refreshMemories()
-                }
-                // **A disconnect happens on this screen, so the page cannot wait
-                // for the next visit.** *Disconnect all* is in Settings, raised
-                // from this header — the person is looking at these blocks when
-                // they press it, and the reload above only fires on becoming
-                // visible, which never happens because Memories never went
-                // away. That is the whole of why the terms appeared to survive
-                // the button even once the server had retired them.
-                .onChange(of: viewModel.distillationCleared) { _ in
-                    guard AppConfig.semanticSurfacesEnabled else { return }
-                    Task { await refreshMemories() }
-                }
 #if DEBUG
                 // `-bio education`; see `DebugLaunch`. The rows only open to a
                 // tap, which `simctl` cannot send.
                 .onAppear {
-                    guard let target = DebugLaunch.biographicsTarget,
+                    guard let target = DebugLaunch.biographicsTarget ?? DebugLaunch.editTarget,
                           DebugLaunch.firesOnce("bio") else { return }
                     Task {
                         try? await Task.sleep(nanoseconds: 2_000_000_000)
@@ -347,43 +193,6 @@ struct DashboardView: View {
                         case "education": withAnimation { editor = .education }
                         case "occupation": withAnimation { editor = .occupation }
                         default: break
-                        }
-                    }
-                }
-                // `-edit 1`; see `DebugLaunch`.
-                .onAppear {
-                    if let target = DebugLaunch.editTarget, DebugLaunch.firesOnce("edit") {
-                        Task {
-                            try? await Task.sleep(nanoseconds: 2_000_000_000)
-                            // Stands in for the long press `simctl` cannot send.
-                            let armed: String?
-                            switch target {
-                            // **Terms are uniform now**, so there is one way to
-                            // arm a removal rather than one per source. `-edit
-                            // sport` still names a domain because that is the
-                            // one whose rows come from Health and look
-                            // different; everything else takes the second term
-                            // of the first card, which is the row the remove
-                            // mark points at.
-                            case "sport":
-                                armed = viewModel.domainTerms
-                                    .first { $0.domain == .playedSport }?
-                                    .terms.first?.id
-                            case "birthday":
-                                withAnimation { editor = .birthday }
-                                return
-                            case "gender":
-                                withAnimation { editor = .gender }
-                                return
-                            case "place":
-                                withAnimation { editor = .place }
-                                return
-                            default:
-                                armed = viewModel.domainTerms.first?
-                                    .terms.dropFirst().first?.id
-                            }
-                            guard let armed else { return }
-                            withAnimation(.easeOut(duration: 0.18)) { editingEntry = armed }
                         }
                     }
                 }
@@ -420,18 +229,7 @@ struct DashboardView: View {
                     .onChange(of: geo.size.width) { headerWidth = $0 }
             })
         }
-        // A tap anywhere puts the armed entry away — the page is the "outside"
-        // of whichever row is wobbling. Simultaneous rather than exclusive so
-        // it doesn't swallow the cross: that button still fires, and its own
-        // handler clears the same state.
-        .simultaneousGesture(
-            TapGesture().onEnded {
-                guard editingEntry != nil else { return }
-                withAnimation(.easeOut(duration: 0.18)) { editingEntry = nil }
-            }
-        )
         .overlay { biographicsSheet }
-        .overlay { favouriteSheet }
         // Full screen rather than a sheet: settings is a place, not a decision,
         // and the sub-pages need a navigation stack of their own. The cross
         // inside dismisses the whole cover from any depth.
@@ -451,46 +249,6 @@ struct DashboardView: View {
                 onClose: { isShowingBookmarks = false }
             )
         }
-        // What is behind one term. A cover rather than a sheet, matching
-        // Settings and Bookmarks — somewhere you go and come back from.
-        .fullScreenCover(item: $inspected) { entry in
-            TermDetailView(
-                viewModel: viewModel,
-                term: entry.term,
-                domain: entry.domain,
-                onClose: { inspected = nil }
-            )
-        }
-        // **Four pages the first time somebody reaches Memories.**
-        //
-        // A cover rather than marks over the page itself: what it teaches is
-        // three gestures, and a demonstration can perform a gesture where a
-        // mark can only wait for one. It also cannot be wrong about what
-        // somebody has connected, because it shows a fixture — the page behind
-        // it may be empty on a phone that has distilled one calendar.
-        //
-        // Presented on `isVisible` rather than `onAppear`: during onboarding
-        // `HomeView` builds this page under the garden from the first frame, so
-        // `onAppear` fires long before anybody has pulled it up. That mistake
-        // cost the coach marks their whole existence — they started against an
-        // empty page and were never asked again.
-        .fullScreenCover(isPresented: $isShowingMemoriesTutorial) {
-            MemoriesTutorialView {
-                Tutorial.Progress.completeMemories()
-                isShowingMemoriesTutorial = false
-            }
-        }
-        .onChange(of: isVisible) { visible in
-            guard visible, reviewImportID == nil, isOnboarding, !Tutorial.Progress.hasSeenMemories else { return }
-            isShowingMemoriesTutorial = true
-        }
-#if DEBUG
-        .onAppear {
-            if DebugLaunch.opensMemoriesTutorial, DebugLaunch.firesOnce("memories-tutorial") {
-                isShowingMemoriesTutorial = true
-            }
-        }
-#endif
 #if DEBUG
         .onAppear {
             // `-settings 1`, and once only: `firesOnce` is what stops the page
@@ -500,15 +258,6 @@ struct DashboardView: View {
             }
         }
 #endif
-        // The one-time Memories tutorial, over the whole page. Started rather
-        // than on a tab change, because during onboarding this page is reached
-        // by the pull-up and there is no tab to change.
-        // **Not `.onAppear`, which is the whole reason this never ran.** During
-        // onboarding `HomeView` builds this page underneath the garden from the
-        // first frame, so `onAppear` fires long before anything is distilled —
-        // `events` is empty, the guard refuses, and nothing ever asks again. It
-        // now starts when the Events card comes into view, which is also when
-        // somebody is actually looking at the thing the marks describe.
         .preferredColorScheme(.light)
         // **The location fix is asked for by `DashboardTab`, not here.** This
         // was a `.task` on this view, and `AppShell` mounts every tab at launch
@@ -569,20 +318,6 @@ struct DashboardView: View {
     }
 
     // MARK: - Editing one entry
-
-    private func key(artist: MusicHighlights.Artist) -> String { "artist:\(artist.id)" }
-    private func key(channel: MediaHighlights.Channel) -> String { "channel:\(channel.id)" }
-    private func key(sport: LifestyleHighlights.Sport) -> String { "sport:\(sport.id)" }
-    private func key(show: ListeningHighlights.Show) -> String { "show:\(show.id)" }
-
-    /// Strike the entry off and put the page back to rest — the thing that was
-    /// wobbling no longer exists, so leaving edit mode armed would hand its
-    /// cross to whichever entry moved up into that place.
-    private func remove(_ ban: () -> Void) {
-        ban()
-        withAnimation(.easeOut(duration: 0.18)) { editingEntry = nil }
-    }
-
     // MARK: - Header
 
     /// The way back, pinned. The page arrived by sliding up, so dragging it back
@@ -613,29 +348,8 @@ struct DashboardView: View {
 
             Spacer(minLength: 0)
 
-            // The way out of editing. Tapping the page would be ambiguous here
-            // — the entries themselves are the only thing to tap — so it is a
-            // control, as the home screen's own Done is.
-            if editingEntry != nil {
-                Button {
-                    withAnimation(.easeOut(duration: 0.18)) { editingEntry = nil }
-                } label: {
-                    Text("Done")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(GardenPalette.gold)
-                        .padding(.horizontal, 16)
-                        .frame(height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .transition(.opacity)
-            }
         }
-        // Its own height, not its contents'. Everything in this row is
-        // conditional — the Garden button only during onboarding, Done only
-        // while editing — so with both away the row collapsed to nothing and
-        // took the title up 44 points with it. The bar reserves the space it
-        // has always occupied whether or not anything is standing in it.
+        // Reserve the same space when the onboarding Garden button is hidden.
         //
         // Nothing below moves either way: the scrolling content is padded by
         // `expandedHeaderHeight`, a constant, so the biographics sit where they
@@ -990,83 +704,6 @@ struct DashboardView: View {
         }
     }
 
-    /// "What did we miss?" — the one place a person adds something their phone
-    /// could not observe.
-    ///
-    /// Built on `BiographicsSheet` like every other sheet here, so it inherits
-    /// the dimmed backdrop, the tap-outside-to-cancel and the confirm button's
-    /// disabled state rather than reproducing them. `ReportSheet` does the same.
-    @ViewBuilder
-    private var favouriteSheet: some View {
-        if let kind = favouriteKind {
-            BiographicsSheet(
-                // **Per kind, because "your favorite event" is not a
-                // question.** A favourite artist is a standing preference; an
-                // event is a thing that happened on a date, and asking somebody
-                // to nominate their favourite one gets a different answer from
-                // asking what the calendar missed — which is what this sheet is
-                // for everywhere else too.
-                // **One question now, because `kind` is a domain.** With the
-                // cards named after domains the favourite phrasing breaks
-                // everywhere ("your favorite Science?"), and the missed phrasing
-                // was always the truer one: this sheet exists for what a phone
-                // could not observe.
-                title: "What did we miss?",
-                subtitle: Ontology.Domain(rawValue: kind)
-                    .map { "Anything in \($0.label.lowercased()) we didn't find." }
-                    ?? "Tell us what we missed.",
-                // Nothing to save is nothing to do — the same rule the report
-                // sheet applies to an empty account of what happened.
-                confirmEnabled: !favouriteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                confirmTitle: "Save",
-                onConfirm: {
-                    if kind == Self.assertionKind {
-                        addAssertion(favouriteText, block: pendingBlock)
-                    } else {
-                        viewModel.addFavourite(kind: kind, favouriteText)
-                    }
-                    favouriteText = ""
-                    withAnimation(.easeOut(duration: 0.18)) { favouriteKind = nil }
-                },
-                onCancel: {
-                    // Discarded rather than kept: reopening the sheet to find
-                    // somebody else's half-typed answer in it would be worse
-                    // than typing it again.
-                    favouriteText = ""
-                    withAnimation(.easeOut(duration: 0.18)) { favouriteKind = nil }
-                    // Cancelling counts. The mark asked somebody to look at the
-                    // sheet, not to fill it in — a person who decides nothing
-                    // was missed has done the step.
-                }
-            ) {
-                // **The same field as the school and occupation sheets**, down
-                // to the corner radius. It was a bare `TextField` on parchment,
-                // so there was nothing to say where the writing went — the
-                // caret sat in open space and the sheet read as a message
-                // rather than a form. Two sheets that ask the same kind of
-                // question should not answer it in two different shapes.
-                TextField(kind.capitalized, text: $favouriteText)
-                    .font(BrandFont.body(17))
-                    .foregroundStyle(GardenPalette.ink)
-                    .multilineTextAlignment(.center)
-                    // Proper nouns more often than not — "Charli XCX",
-                    // "Radiolab" — the same reasoning those sheets use.
-                    .textInputAutocapitalization(.words)
-                    .autocorrectionDisabled()
-                    .submitLabel(.done)
-                    .focused($isFavouriteFocused)
-                    .padding(.vertical, 11)
-                    .padding(.horizontal, 14)
-                    .background(GardenPalette.parchment, in: RoundedRectangle(cornerRadius: 12))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 12)
-                            .strokeBorder(GardenPalette.ink.opacity(0.08), lineWidth: 1)
-                    }
-            }
-            .onAppear { isFavouriteFocused = true }
-            .transition(.opacity)
-        }
-    }
 
     /// Whichever row is being corrected. Closing always goes through here, so
     /// the number pad can't be left holding first responder and eating the next
@@ -1244,749 +881,6 @@ struct DashboardView: View {
         return candidates.first { UIImage(systemName: $0) != nil } ?? "person.fill"
     }
 
-    // MARK: - The ontology, one card per domain
-
-    /// What was found about somebody, grouped by what it says rather than by
-    /// where it came from.
-    ///
-    /// **The page is a confirmation, not a report.** Every term here is the
-    /// source's own string — an artist, a composer, a channel, a show, an event
-    /// — placed under a domain by `Ontology.terms`. Leaving one alone is
-    /// agreement; striking it off goes through the same `BanList` the entry rows
-    /// always used, so it stops counting toward the mix, the discovery card and
-    /// the icebreaker rather than merely disappearing from view.
-    ///
-    /// **This is the first screen that makes `classify`'s mistakes visible**,
-    /// and that cuts both ways: it matches substrings, so "art" inside
-    /// "Bartholomew" files a podcast under Art. Tolerable in a percentage, plain
-    /// as day under a heading — which is the point of letting somebody remove it
-    /// and the risk of showing it at all. Coverage against a real library has
-    /// never been measured; this is what will measure it.
-    @ViewBuilder
-    private var domainSections: some View {
-        ForEach(viewModel.domainTerms) { group in
-            card {
-                cardLabel(group.domain.label.uppercased(), icon: group.domain.systemImage)
-                Divider().overlay(GardenPalette.ink.opacity(0.08))
-
-                entryStack {
-                    ForEach(Array(group.terms.enumerated()), id: \.element.id) { index, term in
-                        if index > 0 { Divider().overlay(GardenPalette.ink.opacity(0.06)) }
-                        termRow(term, peak: group.terms.first?.weight ?? 0)
-                            .removable(editing: editingEntry == term.id, index: index) {
-                                remove { viewModel.banTerm(term) }
-                            }
-                            .editableOnLongPress($editingEntry, key: term.id)
-                            // **Tap reads, long-press edits.** Tap was free on
-                            // this row — the page-level gesture only disarms
-                            // edit mode — and the two verbs stay distinct: a
-                            // tap can never remove anything, so opening the
-                            // evidence carries no risk of striking a term off
-                            // by accident. Guarded so a tap while a cross is
-                            // showing still just puts the cross away.
-                            .onTapGesture {
-                                guard editingEntry == nil else { return }
-                                inspected = InspectedTerm(term: term, domain: group.domain)
-                            }
-                    }
-                    // What no phone could observe — the same rows the source
-                    // cards gave their own additions, keyed by domain now.
-                    ForEach(viewModel.favourites(kind: group.domain.rawValue), id: \.self) { name in
-                        Divider().overlay(GardenPalette.ink.opacity(0.06))
-                        ownRow(name)
-                    }
-                }
-
-                Divider().overlay(GardenPalette.ink.opacity(0.08))
-                addYourOwn(kind: group.domain.rawValue)
-            }
-            // `-scroll music`, `-scroll science`. The old anchors were named
-            // after sources and those sections no longer exist.
-            .id(group.domain.rawValue)
-        }
-    }
-
-    // MARK: - The semantic surface (v0.3.1 Phase 3)
-
-    /// What the ontology concluded, as claims somebody can answer.
-    ///
-    /// **The difference from `domainSections` is what a row *is*.** There, every
-    /// row is a string a source produced — an artist, a channel, an event title
-    /// — grouped by a domain `Ontology.classify` guessed at by substring, and
-    /// striking one off goes through `BanList.Kind`, which removes *every row
-    /// whose name matches*. Here a row is a concept with a score and an id, and
-    /// answering it names that one assertion: `suppress_assertion` cannot reach
-    /// a YouTube channel that happens to share an artist's name. The contract is
-    /// explicit that a title ban must never become a concept-level negative.
-    ///
-    /// **Ranked, not grouped, and that is the RPC's decision rather than a
-    /// layout preference.** `api.list_assertions` returns
-    /// `order by surfacing_score desc` and hands back no `concept_key`, so there
-    /// is no namespace to group by without inventing one from the label. The
-    /// order is the product's own claim about what somebody is most about, and
-    /// drawing it in any other order would be overruling it — which is exactly
-    /// what happened when `0102` dropped that clause and this card's first
-    /// version led with a violinist at 0.503.
-    ///
-    /// **Drawn only when the server answered with something.** `nil` is *could
-    /// not ask*, `[]` is *the surface is off or empty* — both leave
-    /// `domainSections` drawing exactly as before, which is §8's requirement
-    /// that Memories cut over while discovery, bio and the icebreaker stay on
-    /// the legacy path.
-    /// The terms and whether the scores behind them are still catching up.
-    ///
-    /// **Both, on every visit, because the second is what explains the first.**
-    /// The status was read only on `.task`, which fires once — so returning to
-    /// Memories after a distillation reloaded the (correctly withheld) terms
-    /// and left `isRecomputing` at whatever it was on launch. The page went
-    /// empty with no hourglass, which is the exact state the card was built for.
-    ///
-    /// **Then it keeps asking.** The worker drains on a two-minute schedule, so
-    /// a page that asked only on arrival would sit under an hourglass that
-    /// never clears while promising "this page fills in shortly". Bounded at
-    /// five minutes: a loop that outlives the reason for it is worse than a
-    /// card that goes stale, and leaving the tab ends it either way.
-    ///
-    /// A dropped request keeps the current answer rather than clearing it —
-    /// `nil` is *could not ask*, and answering "done" to that would empty the
-    /// card while the work carries on.
-    private func refreshMemories() async {
-        // The calendar card's rows ride the same refresh: fetched in
-        // parallel, nil for could-not-ask keeps the last drawn answer.
-        async let calendar = SemanticSurfaceService.shared.calendarMemories()
-        if let fetched = await calendar { calendarMemories = fetched }
-        assertions = await SemanticSurfaceService.shared.assertions()
-        suggestions = await SemanticSurfaceService.shared.suggestions()
-        isRecomputing = await SemanticSurfaceService.shared.isRecomputing() ?? false
-        #if DEBUG
-        let fetchError = await SemanticSurfaceService.shared.lastError
-        print("memories-fetch: assertions=\(assertions.map { String($0.count) } ?? "nil") " +
-              "calendar=\(calendarMemories.count) recomputing=\(isRecomputing) " +
-              "error=\(fetchError ?? "none")")
-        #endif
-
-        var checks = 0
-        while isRecomputing, checks < 60, isVisible, !Task.isCancelled {
-            try? await Task.sleep(nanoseconds: 5_000_000_000)
-            guard isVisible, !Task.isCancelled else { return }
-            let stillRunning =
-                await SemanticSurfaceService.shared.isRecomputing() ?? isRecomputing
-            if !stillRunning {
-                assertions = await SemanticSurfaceService.shared.assertions()
-            }
-            isRecomputing = stillRunning
-            checks += 1
-        }
-    }
-
-    /// The card that says the page is provisional rather than empty.
-    ///
-    /// **Drawn above the terms, not instead of them.** A recompute leaves the
-    /// old scores in place until the new ones land, so there is often something
-    /// to read while this is up; hiding it would replace a partial answer with
-    /// no answer. When the page really is empty this is the only card, which is
-    /// the case it was built for.
-    ///
-    /// **The hourglass turns on a clock, never on `repeatForever`.** A repeating
-    /// animation started in `onAppear` is replaced permanently by any other
-    /// explicit transaction touching the view — the defect that made the garden
-    /// badges stop floating — so this reads the time and is a pure function of
-    /// it. `TimelineView(.animation)` idles when the tab is not visible.
-    @ViewBuilder
-    private var recomputingCard: some View {
-        if isRecomputing {
-            card {
-                HStack(spacing: 12) {
-                    TimelineView(.animation) { context in
-                        let seconds = context.date.timeIntervalSinceReferenceDate
-                        // One half-turn every two seconds, eased at the ends so
-                        // it reads as sand running out rather than a spinner.
-                        let phase = (seconds / 2).truncatingRemainder(dividingBy: 2)
-                        let turn = phase < 1
-                            ? 180 * (1 - cos(phase * .pi)) / 2
-                            : 180
-                        Image(systemName: "hourglass")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(GardenPalette.muted)
-                            .rotationEffect(.degrees(turn))
-                    }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Working out what you're about")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(GardenPalette.ink)
-                        Text("Your new data is in. This page fills in shortly.")
-                            .font(.system(size: 12))
-                            .foregroundStyle(GardenPalette.muted)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(.vertical, 2)
-            }
-        }
-    }
-
-    /// One row per pending suggestion: the label, what kind of thing it is,
-    /// and the two one-tap decisions. Keep authorizes the governed mint;
-    /// strike suppresses and feeds recalibration. A decided row leaves the
-    /// list on the spot — the decision is the server's to keep, and a row
-    /// that lingers after its answer invites a second tap that means nothing.
-    @ViewBuilder
-    private var suggestionSection: some View {
-        if let suggestions, !suggestions.isEmpty {
-            card {
-                cardLabel("SUGGESTED — AWAITING YOUR CALL", icon: "sparkles")
-                Divider().overlay(GardenPalette.ink.opacity(0.08))
-                ForEach(suggestions.filter { !$0.struck }) { suggestion in
-                    HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(suggestion.label)
-                                .font(BrandFont.body(15))
-                                .foregroundStyle(GardenPalette.ink)
-                            Text("Found in your listening — not yet a Memory")
-                                .font(BrandFont.body(11))
-                                .foregroundStyle(GardenPalette.ink.opacity(0.55))
-                        }
-                        Spacer(minLength: 8)
-                        // **44pt of tappable area around a 22pt glyph.** The
-                        // glyph alone was the whole target, inside a scroll
-                        // view, on rows that reflow as answers land — which is
-                        // three ways for a real tap to reach nothing. The
-                        // shape is stated rather than inherited: a plain
-                        // button's hit region is its label's opaque pixels,
-                        // and a circle's are mostly not.
-                        Button {
-                            decide(suggestion, keep: true)
-                        } label: {
-                            Image(systemName: "checkmark.circle.fill")
-                                .font(.system(size: 22))
-                                .foregroundStyle(GardenPalette.gold)
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        Button {
-                            decide(suggestion, keep: false)
-                        } label: {
-                            Image(systemName: "xmark.circle")
-                                .font(.system(size: 22))
-                                .foregroundStyle(GardenPalette.ink.opacity(0.45))
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    .padding(.vertical, 4)
-                }
-            }
-        }
-    }
-
-    /// **Optimistic, with rollback — the same shape `suppress` uses two
-    /// hundred lines below, and for the same reason.** Awaiting the network
-    /// before the row moved meant every tap did nothing for the length of a
-    /// round trip, on a list whose rows shift as answers land; a second tap
-    /// in that window hit a row that was already answered and looked ignored.
-    /// A refusal now puts the row back and says so, rather than leaving a
-    /// button that appears dead.
-    private func decide(
-        _ suggestion: SemanticSurfaceService.Suggestion, keep: Bool
-    ) {
-        let restore = suggestions
-        suggestions?.removeAll { $0.id == suggestion.id }
-        Task {
-            let recorded = keep
-                ? await SemanticSurfaceService.shared.keep(suggestion)
-                : await SemanticSurfaceService.shared.strike(suggestion)
-            guard recorded else {
-                let reason = await SemanticSurfaceService.shared.lastError
-                await MainActor.run {
-                    suggestions = restore
-                    assertionFailure = reason ?? "That didn't save."
-                }
-                return
-            }
-            // The last row deciding is the batch finishing. Closing it is what
-            // lets the next `suggestions()` page forward — without the finish
-            // the server re-serves this same batch forever. Fetched right
-            // away, so judging flows without reopening the page.
-            if suggestions?.isEmpty ?? true {
-                await SemanticSurfaceService.shared.finishCalibration()
-                let next = await SemanticSurfaceService.shared.suggestions()
-                await MainActor.run { suggestions = next ?? suggestions }
-            }
-        }
-    }
-
-    /// The calendar cards hold only what is a record and not a concept:
-    /// dated bookings, one card per category — the server never sends
-    /// the `other` catch-all, so absence is the filter. Cities are NOT
-    /// here: a visited place asserts into the graph as an ordinary term
-    /// ("Trip to Cancún") with the same styling and controls as every
-    /// other term, which is where the owner ruled they belong.
-    @ViewBuilder
-    private var calendarCard: some View {
-        ForEach(Self.eventCategories, id: \.title) { section in
-            calendarKindCard(section.title, icon: section.icon,
-                             rows: calendarMemories.filter {
-                                 $0.kind == "booked_activity_candidate"
-                                     && $0.category == section.category
-                             })
-                .id("calendar-\(section.category)")
-        }
-    }
-
-    /// One card per server category, in a fixed order. The strings are
-    /// the server's own subtitle vocabulary (0430/0432).
-    private static let eventCategories: [(title: String, icon: String, category: String)] = [
-        ("FESTIVALS", "sparkles", "Festival"),
-        ("RESTAURANTS", "fork.knife", "Restaurant"),
-        ("LIVE SHOWS", "music.mic", "Live show"),
-        ("EXHIBITIONS", "building.columns", "Exhibition"),
-    ]
-
-    @ViewBuilder
-    private func calendarKindCard(_ title: String, icon: String,
-                                  rows: [SemanticSurfaceService.CalendarMemory]) -> some View {
-        if !rows.isEmpty {
-            card {
-                cardLabel(title, icon: icon)
-                Divider().overlay(GardenPalette.ink.opacity(0.08))
-                entryStack {
-                    // No badge: the card title already says what these
-                    // are, and every row's source is the calendar.
-                    ForEach(Array(rows.enumerated()), id: \.element.id) { row, memory in
-                        if row > 0 { Divider().overlay(GardenPalette.ink.opacity(0.06)) }
-                        HStack(spacing: 8) {
-                            Text(memory.label)
-                                .font(.system(size: 14))
-                                .foregroundStyle(GardenPalette.ink)
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.vertical, 6)
-                        .contentShape(Rectangle())
-                        .contextMenu {
-                            Button(role: .destructive) {
-                                Task {
-                                    if await SemanticSurfaceService.shared
-                                        .suppressCalendarMemory(memory.id) {
-                                        calendarMemories.removeAll { $0.id == memory.id }
-                                    }
-                                }
-                            } label: {
-                                Label("Remove", systemImage: "eye.slash")
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var assertionSection: some View {
-        suggestionSection
-        recomputingCard
-        if let assertions, !assertions.isEmpty {
-            calendarCard
-            let blocks = assertionBlocks(assertions)
-            ForEach(Array(blocks.enumerated()), id: \.element.id) { position, block in
-                card {
-                    cardLabel(block.label.uppercased(), icon: Self.blockIcon(block.id))
-                    Divider().overlay(GardenPalette.ink.opacity(0.08))
-
-                    // **On the first card only.** They are messages about the
-                    // page rather than about a block, and repeating them under
-                    // every heading would say the same thing six times.
-                    if position == 0 {
-                        // **Said out loud when an answer does not save.**
-                        // Without this the row simply reappears on the next
-                        // visit, which reads as the app forgetting rather than
-                        // as the server refusing — and that is precisely how a
-                        // broken write path survived from the moment it was
-                        // written until somebody asked whether a removal stuck.
-                        if let assertionFailure {
-                            Text(assertionFailure)
-                                .font(.system(size: 12))
-                                .foregroundStyle(GardenPalette.muted)
-                                .padding(.vertical, 6)
-                        }
-
-                        if let undoable {
-                            HStack(spacing: 8) {
-                                Text("Removed \(undoable.assertion.label).")
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(GardenPalette.muted)
-                                Button("Undo") { undo() }
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundStyle(GardenPalette.gold)
-                                Spacer(minLength: 0)
-                            }
-                            .padding(.vertical, 6)
-                        }
-                    }
-
-                    entryStack {
-                        ForEach(Array(block.rows.enumerated()), id: \.element.assertion.id) { row, entry in
-                            let assertion = entry.assertion
-                            // The rank is the row's place on the *page*, not in
-                            // the block — see `assertionBlocks`.
-                            let rank = entry.rank
-                            if row > 0 { Divider().overlay(GardenPalette.ink.opacity(0.06)) }
-                            assertionRow(assertion)
-                                .removable(editing: editingEntry == assertion.id.uuidString, index: row) {
-                                    remove { suppress(assertion, rank: rank) }
-                                }
-                                .editableOnLongPress($editingEntry, key: assertion.id.uuidString)
-                                // **No tap-to-confirm, on the owner's ruling.**
-                                // Adding a term and striking one off is the
-                                // whole vocabulary a reader needs: the page
-                                // states what it believes, and the only thing
-                                // worth saying back is *that is wrong*. A tick
-                                // asks somebody to agree with a claim they were
-                                // never asked about, and agreeing changes
-                                // nothing they can see — `confirm_assertion`
-                                // sets a flag no surface reads.
-                                //
-                                // Long-press to remove stays, and is now the
-                                // only gesture on a row, which also removes the
-                                // ambiguity of a tap that did something
-                                // invisible.
-                        }
-                    }
-
-                    // **The fourth verb, once.** §8 asks for confirmation,
-                    // addition, removal and restoration; until this the page
-                    // could only subtract. A row somebody types has no concept
-                    // and therefore no block, so it belongs to the page rather
-                    // than to any heading — drawn on the last card, where the
-                    // list ends.
-                    // **On every card, not once at the end.** Adding is a
-                    // thing you do *to a block* — the card you tapped tells the
-                    // server which heading you had in mind, which is what
-                    // disambiguates a term matching two concepts. A single
-                    // control at the bottom of the page could carry no such
-                    // hint and made the last block look like the only one that
-                    // accepted anything.
-                    Divider().overlay(GardenPalette.ink.opacity(0.08))
-                    addYourOwn(kind: Self.assertionKind, block: block.id)
-                }
-                // `-scroll` anchors follow the block, so a hub is addressable
-                // the way a domain used to be.
-                .id(block.id)
-            }
-        }
-    }
-
-    /// The symbol for a block heading.
-    ///
-    /// **A block is no longer a hub, and this map was written when it was.**
-    /// `0154` made the finer parent the block and `0190` added a tier beneath
-    /// the authored list, so a heading is now usually a `genre:` — of which
-    /// there are 105 after `0188` imported Apple's taxonomy, and the next
-    /// library will name more. Every one of them fell to `tag`.
-    ///
-    /// So the named cases are the ones worth distinguishing and the fallback is
-    /// **by prefix, not per key**: a genre nobody has drawn an icon for is still
-    /// music, and saying so is better than a plain tag. `tag` survives for a
-    /// block that is neither, which is the same reasoning that leaves an
-    /// unparented term in "Other" rather than filing it somewhere plausible.
-    private static func blockIcon(_ blockKey: String) -> String {
-        switch blockKey {
-        // The authored blocks, which are what `concept_block` reaches first.
-        case "genre:anime": return "sparkles"
-        case "genre:classical": return "pianokeys"
-        case "genre:musicals": return "theatermasks"
-        case "genre:video_game": return "gamecontroller"
-        case "subject:science": return "atom"
-        case "subject:language_learning": return "character.bubble"
-        case "subject:travel": return "airplane"
-        case "subject:content_creators": return "video"
-        case "hub:music": return "music.note"
-        case "hub:ideas_learning": return "books.vertical"
-        case "hub:film_video": return "film"
-        case "hub:games_play": return "gamecontroller"
-        case "hub:news_current_affairs": return "newspaper"
-        case "hub:food_drink": return "fork.knife"
-        case "hub:arts_live": return "theatermasks"
-        case "hub:places_cultures": return "globe"
-        case "hub:sports_movement": return "figure.run"
-        case "hub:nature_outdoors": return "leaf"
-        case "hub:animals_pets": return "pawprint"
-        case "hub:money_business": return "chart.line.uptrend.xyaxis"
-        case "hub:work_study_making": return "hammer"
-        case "hub:social_community": return "person.2"
-        case "hub:daily_rhythms": return "sun.max"
-        default:
-            // Every genre is music; a K-Pop or Afrobeats heading with a note
-            // beside it reads as a shelf, where a tag reads as an unplaced term.
-            return blockKey.hasPrefix("genre:") ? "music.note" : "tag"
-        }
-    }
-
-    /// The terms grouped under the hub each one sits beneath.
-    ///
-    /// **Grouped by first appearance rather than sorted**, so the server's
-    /// ordering survives: `list_assertions` returns strongest first, which puts
-    /// the block somebody is most about at the top and keeps the rows inside it
-    /// in the same order they would have had on a flat page.
-    ///
-    /// **`rank` is the position on the whole page, not within the block.** It
-    /// is recorded with every exposure, and an answer means "this row, at this
-    /// place, in what I was shown" — renumbering per block would quietly change
-    /// what a confirmation refers to.
-    ///
-    /// A term with no block is grouped as itself and drawn last. Four of one
-    /// account's channels are deliberately unparented, and dropping them here
-    /// would hide real terms because nobody had decided which drawer they go
-    /// in.
-    private struct AssertionBlock: Identifiable {
-        let id: String
-        let label: String
-        var rows: [(assertion: SemanticSurfaceService.Assertion, rank: Int)]
-    }
-
-    private func assertionBlocks(
-        _ assertions: [SemanticSurfaceService.Assertion]
-    ) -> [AssertionBlock] {
-        var order: [String] = []
-        var byKey: [String: AssertionBlock] = [:]
-        for (rank, assertion) in assertions.enumerated() {
-            let key = assertion.blockKey ?? "__unblocked"
-            if byKey[key] == nil {
-                order.append(key)
-                byKey[key] = AssertionBlock(
-                    id: key,
-                    label: assertion.blockLabel ?? "Other",
-                    rows: []
-                )
-            }
-            byKey[key]?.rows.append((assertion, rank))
-        }
-        // The unplaced ones last, whatever order they arrived in: they are the
-        // only group whose heading is ours rather than the ontology's.
-        //
-        // **Partitioned, not sorted.** `Array.sort` is not stable in Swift, and
-        // this comparator answers `false` for every pair of real blocks — so a
-        // sort is free to reorder them against each other, which is precisely
-        // the first-appearance ordering the comment above promises to keep. The
-        // page would then open on a block that is not the one somebody is most
-        // about, and it would not do it every time.
-        let placed = order.filter { $0 != "__unblocked" }
-        let unplaced = order.filter { $0 == "__unblocked" }
-        return (placed + unplaced).compactMap { byKey[$0] }
-    }
-
-    private func blockHeading(_ label: String) -> some View {
-        HStack(spacing: 0) {
-            Text(label.uppercased())
-                .font(.system(size: 11, weight: .semibold))
-                .tracking(0.6)
-                .foregroundStyle(GardenPalette.muted)
-            Spacer(minLength: 0)
-        }
-        .padding(.top, 10)
-        .padding(.bottom, 2)
-    }
-
-    /// One claim: what it is, how strongly, and whether its owner has said so.
-    private func assertionRow(_ assertion: SemanticSurfaceService.Assertion) -> some View {
-        HStack(spacing: 12) {
-            Text(assertion.label)
-                .font(.system(size: 16))
-                .foregroundStyle(GardenPalette.ink)
-                .lineLimit(1)
-
-            // **Watching against doing, where the evidence said which.**
-            // Absent for every row today — everything is `affinity_to` — and
-            // that is the right default rather than a gap: it appears only when
-            // a source actually distinguished the two, and a row that cannot
-            // say which must not imply either. `layoutPriority` keeps it whole
-            // and lets the term truncate instead, since "Soccer" truncated to
-            // "Socce" still reads and a truncated qualifier does not.
-            if let engagement = assertion.engagement {
-                Text(engagement)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(GardenPalette.ink.opacity(0.45))
-                    .lineLimit(1)
-                    .layoutPriority(1)
-            }
-
-            Spacer(minLength: 8)
-
-            // **No tick, because there is no longer a way to earn or clear
-            // one.** It was drawn for `display_state = 'confirmed'`, which only
-            // the tap gesture could set — and that gesture is gone on the
-            // owner's ruling that adding a term and striking one off is the
-            // whole vocabulary. A mark nothing can produce and nothing can
-            // remove is worse than no mark: rows confirmed by a stray tap while
-            // the gesture existed would wear it permanently, saying the person
-            // agreed to something they cannot now disagree with.
-            //
-            // The stored state is left alone. It is a record of what somebody
-            // did at the time, and rewriting history to match a change of
-            // design is the one thing this schema refuses everywhere else.
-
-            // The bar is against 1.0 rather than against the strongest row:
-            // `strength` already saturates, so it means the same thing on every
-            // card and for every person. `domainSections` uses a local peak
-            // because a raw count does not.
-            if let strength = assertion.strength {
-                Capsule()
-                    .fill(GardenPalette.ink.opacity(0.08))
-                    .frame(width: 54, height: 4)
-                    .overlay(alignment: .leading) {
-                        Capsule()
-                            .fill(GardenPalette.gold.opacity(0.75))
-                            .frame(width: max(2, 54 * strength), height: 4)
-                    }
-            }
-        }
-        .padding(.vertical, 9)
-        .opacity(assertion.isSuppressed ? 0.4 : 1)
-    }
-
-    /// **Optimistic, and put back if the server refuses.** The tap is the
-    /// feedback — a tick that waited for a round trip would read as the tap not
-    /// landing — but an answer the server never recorded must not stay on the
-    /// screen looking recorded. `LikeService.like` fills a heart the same way
-    /// and had nothing to put back; here there is.
-    private func confirm(_ assertion: SemanticSurfaceService.Assertion, rank: Int) {
-        // One offer at a time, naming one row: a stale "Removed X" beside a
-        // different answer is an undo pointing at the wrong thing.
-        undoable = nil
-        guard let index = assertions?.firstIndex(where: { $0.id == assertion.id }) else { return }
-        let previous = assertions?[index].displayState ?? "default"
-        assertions?[index] = assertion.settingDisplayState("confirmed")
-        Task {
-            if await !SemanticSurfaceService.shared.confirm(assertion, rank: rank) {
-                let reason = await SemanticSurfaceService.shared.lastError
-                await MainActor.run {
-                    assertions?[index] = assertion.settingDisplayState(previous)
-                    assertionFailure = reason ?? "That didn't save."
-                }
-            }
-        }
-    }
-
-    private func suppress(_ assertion: SemanticSurfaceService.Assertion, rank: Int) {
-        let removed = assertions
-        assertions?.removeAll { $0.id == assertion.id }
-        Task {
-            if await SemanticSurfaceService.shared.suppress(assertion, rank: rank) {
-                await MainActor.run { undoable = (assertion, rank) }
-            } else {
-                let reason = await SemanticSurfaceService.shared.lastError
-                await MainActor.run {
-                    assertions = removed
-                    assertionFailure = reason ?? "That didn't save."
-                }
-            }
-        }
-    }
-
-    /// Put back the row just removed.
-    ///
-    /// **Restored to the rank it came from rather than appended**: a row that
-    /// reappeared at the bottom would read as a different row. The server's own
-    /// ordering reasserts itself on the next load either way.
-    /// Add a term the person typed.
-    ///
-    /// **Reloaded rather than inserted optimistically**, unlike confirm and
-    /// suppress. Those answer a row already on screen and know its shape; this
-    /// one produces a row the server builds — a new `user_term`, an assertion
-    /// id, a display state — and guessing at it would mean drawing a row that
-    /// might not match the one that exists. The list is short and the round
-    /// trip is one call.
-    private func addAssertion(_ text: String, block: String? = nil) {
-        let label = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !label.isEmpty else { return }
-        undoable = nil
-        Task {
-            let added = await SemanticSurfaceService.shared.add(
-                label, blockKey: block == "__unblocked" ? nil : block)
-            let reason = await SemanticSurfaceService.shared.lastError
-            let refreshed = added ? await SemanticSurfaceService.shared.assertions() : nil
-            await MainActor.run {
-                if added {
-                    if let refreshed { assertions = refreshed }
-                    assertionFailure = nil
-                } else {
-                    assertionFailure = reason ?? "Couldn't add that."
-                }
-            }
-        }
-    }
-
-    private func undo() {
-        guard let target = undoable else { return }
-        undoable = nil
-        let index = min(target.index, assertions?.count ?? 0)
-        assertions?.insert(target.assertion, at: index)
-        Task {
-            if await !SemanticSurfaceService.shared.restore(target.assertion) {
-                let reason = await SemanticSurfaceService.shared.lastError
-                await MainActor.run {
-                    assertions?.removeAll { $0.id == target.assertion.id }
-                    assertionFailure = reason ?? "Couldn't put that back."
-                }
-            }
-        }
-    }
-
-    /// One term: its picture where the source gave one, its name, and a bar
-    /// saying how much of this domain it accounts for.
-    ///
-    /// **The peak is the domain's own top term, not a global maximum.** A bar
-    /// says "less than that one" and nothing else out loud, so comparing a
-    /// podcast against somebody's most-played artist would draw every domain but
-    /// music as empty.
-    private func termRow(_ term: Ontology.Term, peak: Int) -> some View {
-        HStack(spacing: 12) {
-            ArtworkTile(name: term.text, url: term.artworkURL, side: 40, corner: 8)
-
-            Text(term.text)
-                .font(.system(size: 16))
-                .foregroundStyle(GardenPalette.ink)
-                .lineLimit(1)
-
-            Spacer(minLength: 8)
-
-            // **Where this came from, always — not only when it is surprising.**
-            // A mark that appears sometimes reads as a warning; a mark that is
-            // always there is a property of the term. Two glyphs beside one row
-            // and one beside its neighbour *is* the merge, legible without
-            // anybody explaining it — and until this existed the page could not
-            // say that an artist came from two libraries at all.
-            //
-            // Glyphs rather than names because "Apple Music · Spotify" is
-            // twenty-two characters competing with the term itself. The full
-            // names are in the detail sheet, where there is room to be plain.
-            // Sorted, so the row does not reshuffle between two viewings — the
-            // same rule the ranking below it follows.
-            HStack(spacing: 3) {
-                ForEach(term.sources.sorted(), id: \.self) { source in
-                    Image(systemName: Modality.icon(forSource: source))
-                        .font(.system(size: 9))
-                        .foregroundStyle(GardenPalette.muted.opacity(0.55))
-                }
-            }
-
-            ShareBar(fraction: peak > 0 ? Double(term.weight) / Double(peak) : 0)
-                .frame(width: 96, height: 8)
-        }
-        .padding(.vertical, 9)
-        // The count never reaches the screen, so it has to be in the label —
-        // the bar carries it visually and says nothing to a screen reader. The
-        // glyphs are in the same position: decorative to VoiceOver unless said.
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(
-            "\(term.text), \(term.weight), from "
-                + term.sources.sorted().map(Modality.displayName(forSource:)).joined(separator: ", ")
-        )
-    }
-
-    // MARK: - Music
-
     /// The card's own horizontal padding, named because one thing now has to
     /// cancel it: the flirt dial divides *the card* into thirds, so it has to
     /// know the card's outer width rather than its content width.
@@ -2003,73 +897,6 @@ struct DashboardView: View {
     /// more in it, which is what makes somebody try to scroll it.
     static let stackHeight: CGFloat = 232
 
-    /// The scrolling half of a card: every entry, bounded.
-    ///
-    /// **Nested inside the page's own scroll view, which is a real cost.** Two
-    /// vertical scrollers in the same gesture space means a drag that starts
-    /// here does not move the page, and a fast flick can be caught by the wrong
-    /// one. It is accepted because the alternative is worse: a card holding
-    /// every artist somebody has ever played would be several screens tall, and
-    /// the biographics below it unreachable.
-    ///
-    /// The placeholder is deliberately **not** in here — see `addYourOwn`. It
-    /// belongs to the card, not to the list, and a row that scrolls away is a
-    /// row nobody finds.
-    @ViewBuilder
-    private func entryStack<Content: View>(@ViewBuilder rows: () -> Content) -> some View {
-        ScrollView(.vertical, showsIndicators: true) {
-            VStack(spacing: 0, content: rows)
-                // **Room for the remove badge, which hangs outside its row.**
-                // `removable` puts the cross at the row's top-trailing corner
-                // and then offsets it (8, -8) further out, so it reads as
-                // attached to the entry rather than sitting inside it — and a
-                // `ScrollView` clips to its bounds, so those 8 points were being
-                // cut off. About half the circle survived on the trailing edge,
-                // and the *first* row's badge lost its top the same way.
-                //
-                // Reserved here rather than by pulling the badge inward,
-                // because the overhang is the design: a cross tucked inside the
-                // row reads as part of the entry instead of as something
-                // attached to it, which is the springboard idiom this borrows.
-                //
-                // Always, not only while editing — reserving it on entry to
-                // edit mode would shift every row sideways at the moment the
-                // badges appear.
-                .padding(.top, RemoveBadge.overhang + 2)
-                .padding(.trailing, RemoveBadge.overhang + 4)
-        }
-        .frame(maxHeight: Self.stackHeight)
-        // Only when there is something to scroll. A short list inside a bouncing
-        // scroller reads as broken — it springs under a finger that meant to
-        // move the page.
-        .modifier(NoIdleBounce())
-    }
-
-    /// The circle-and-cross under a stack: "we missed one, tell us".
-    ///
-    /// Pinned below the scrolling rows rather than at the end of them, because
-    /// the end of a list of two hundred artists is somewhere nobody goes. It is
-    /// the one control in these cards that adds rather than removes, and it is
-    /// the only way anything a phone cannot observe gets into a profile.
-    private func addYourOwn(kind: String, block: String? = nil) -> some View {
-        Button {
-            // Recorded before the sheet opens, because the sheet has no idea
-            // which card raised it and the answer must not depend on what is
-            // scrolled into view when it closes.
-            pendingBlock = block
-            favouriteKind = kind
-        } label: {
-            Image(systemName: "plus.circle")
-                .font(.system(size: 26, weight: .light))
-                .foregroundStyle(GardenPalette.muted)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 14)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Add a favourite \(kind)")
-    }
-
     private func card<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 0, content: content)
             .padding(.horizontal, Self.cardInset)
@@ -2079,29 +906,6 @@ struct DashboardView: View {
                 RoundedRectangle(cornerRadius: 24)
                     .strokeBorder(GardenPalette.ink.opacity(0.06), lineWidth: 1)
             }
-    }
-
-    // MARK: - Media
-
-    // MARK: - Podcasts, audiobooks, events
-
-    private func key(event: ListeningHighlights.Event) -> String { "event-\(event.id)" }
-
-    /// A row the person typed in rather than one their phone observed. Marked,
-    /// because the two are different kinds of evidence and a card that blurred
-    /// them would be claiming more than it knows.
-    private func ownRow(_ name: String) -> some View {
-        HStack(spacing: 10) {
-            Text(name)
-                .font(.system(size: 16))
-                .foregroundStyle(GardenPalette.ink)
-                .lineLimit(1)
-            Spacer(minLength: 8)
-            Text("you added")
-                .font(.system(size: 11))
-                .foregroundStyle(GardenPalette.muted)
-        }
-        .padding(.vertical, 9)
     }
 
     // MARK: - Lifestyle
@@ -2282,79 +1086,6 @@ struct DashboardView: View {
         }
         .foregroundStyle(GardenPalette.muted)
         .padding(.bottom, 12)
-    }
-
-    private var genres: [MusicHighlights.Genre] { viewModel.musicGenres }
-
-    /// What the music is made of, as one bar rather than six. Unheaded: the
-    /// card's own MUSIC label sits directly above it.
-    private var genreBlock: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            GeometryReader { geometry in
-                let widths = segmentWidths(in: geometry.size.width)
-                HStack(spacing: 0) {
-                    ForEach(Array(genres.enumerated()), id: \.element.id) { index, genre in
-                        Rectangle()
-                            .fill(Self.genreTone(index))
-                            .frame(width: widths[index])
-                    }
-                }
-            }
-            .frame(height: 14)
-            .clipShape(Capsule())
-
-            // Two columns: six entries on one line truncate on a phone.
-            legend
-        }
-    }
-
-    private var legend: some View {
-        let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
-
-        return LazyVGrid(columns: columns, alignment: .leading, spacing: 6) {
-            ForEach(Array(genres.enumerated()), id: \.element.id) { index, genre in
-                HStack(spacing: 6) {
-                    RoundedRectangle(cornerRadius: 2)
-                        .fill(Self.genreTone(index))
-                        .frame(width: 8, height: 8)
-
-                    Text(genre.name)
-                        .font(.system(size: 13))
-                        .foregroundStyle(GardenPalette.softInk)
-                        .lineLimit(1)
-
-                    Text(percent(genre.fraction))
-                        .font(.system(size: 13))
-                        .foregroundStyle(GardenPalette.muted)
-                }
-            }
-        }
-    }
-
-    /// Each segment gets a floor of 6pt so a 2% genre is still a mark, and the
-    /// rest of the bar is shared out by share. Handing every segment
-    /// `width × fraction` and a `minWidth` instead would push the total past the
-    /// bar's own width once a few small genres hit the floor.
-    private func segmentWidths(in total: CGFloat) -> [CGFloat] {
-        let floor: CGFloat = 6
-        let floors = floor * CGFloat(genres.count)
-        guard total > floors else {
-            return genres.map { _ in total / CGFloat(max(1, genres.count)) }
-        }
-        let flexible = total - floors
-        return genres.map { floor + flexible * CGFloat($0.fraction) }
-    }
-
-    /// One gold, stepped down in weight — not six hues. The card is parchment
-    /// and ink with album art in the middle of it, and a rainbow here would take
-    /// the eye off the covers.
-    private static func genreTone(_ index: Int) -> Color {
-        GardenPalette.gold.opacity(max(0.18, 1 - Double(index) * 0.16))
-    }
-
-    private func percent(_ fraction: Double) -> String {
-        let value = Int((fraction * 100).rounded())
-        return "\(max(1, value))%"
     }
 
 }
@@ -2738,72 +1469,6 @@ private struct CurvePath: Shape {
             )
         }
         return path
-    }
-}
-
-/// A count as a length rather than a number — songs for an artist, liked
-/// videos for a channel.
-///
-/// Grown from the right edge leftward, so the bars share a baseline down the
-/// right of the card and the eye compares their left ends. Anchored on the left
-/// instead they would start at a different x on every row — the name beside them
-/// is a different width each time — and the comparison would be unreadable.
-private struct ShareBar: View {
-    /// 0…1 against the longest bar on the card.
-    let fraction: Double
-
-    var body: some View {
-        GeometryReader { geometry in
-            Capsule()
-                .fill(GardenPalette.gold)
-                // A floor, so the smallest count is still a mark rather than
-                // nothing at all.
-                .frame(width: max(4, geometry.size.width * min(max(fraction, 0), 1)))
-                .frame(maxWidth: .infinity, alignment: .trailing)
-        }
-    }
-}
-
-/// An album cover, or the artist's initial when there isn't one.
-///
-/// There is no cover for records distilled before the distillers started
-/// keeping image URLs, and none while the image is still loading, so the
-/// monogram is the resting state rather than an error case.
-///
-/// Internal rather than private since `TermDetailView` draws the same tile for
-/// the term it is explaining. Two copies would drift the moment either was
-/// touched, and the monogram fallback is the part worth not duplicating.
-struct ArtworkTile: View {
-    let name: String
-    let url: URL?
-    var side: CGFloat = 44
-    var corner: CGFloat = 8
-
-    var body: some View {
-        Group {
-            if let url {
-                AsyncImage(url: url) { phase in
-                    if let image = phase.image {
-                        image.resizable().scaledToFill()
-                    } else {
-                        monogram
-                    }
-                }
-            } else {
-                monogram
-            }
-        }
-        .frame(width: side, height: side)
-        .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
-    }
-
-    private var monogram: some View {
-        ZStack {
-            GardenPalette.gold.opacity(0.14)
-            Text(String(name.prefix(1)))
-                .font(.system(size: side * 0.42, weight: .semibold))
-                .foregroundStyle(GardenPalette.gold)
-        }
     }
 }
 

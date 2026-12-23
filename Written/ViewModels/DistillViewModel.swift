@@ -82,10 +82,6 @@ final class DistillViewModel: ObservableObject {
     /// change — an image finishing, a scroll, an animation tick — and ranking a
     /// thousand records inside one is how a screen goes sticky.
     @Published private(set) var musicArtists: [MusicHighlights.Artist] = []
-    /// Empty whenever nothing carries a genre. The dashboard hides its block
-    /// rather than drawing an empty one.
-    @Published private(set) var musicGenres: [MusicHighlights.Genre] = []
-    @Published private(set) var mediaChannels: [MediaHighlights.Channel] = []
     /// The three cards added alongside Media's channels. Derived on the same
     /// terms as everything above: once when the records change, never in a body.
     @Published private(set) var podcastShows: [ListeningHighlights.Show] = []
@@ -100,16 +96,6 @@ final class DistillViewModel: ObservableObject {
     @Published private(set) var hourlyActivity: [Double] = []
     @Published private(set) var sports: [LifestyleHighlights.Sport] = []
     @Published private(set) var averageDailySteps: Int?
-
-    /// What Memories draws: everything distilled, grouped under the domain it
-    /// landed in, for its owner to confirm by leaving alone or strike off.
-    ///
-    /// Derived in `recomputeDerived` from the rankings above rather than from
-    /// the records directly, so a term and the entry behind it can never
-    /// disagree — except for YouTube, which `Ontology.terms` reads straight off
-    /// the rows because the labels it is allowed to use live in `extra` and
-    /// nothing else carries them up.
-    @Published private(set) var domainTerms: [Ontology.DomainTerms] = []
 
     /// Who the profile belongs to: age and sex from Health, district and city
     /// from one location fix.
@@ -3036,49 +3022,6 @@ final class DistillViewModel: ObservableObject {
         replaceRecords(from: "user", with: userRecords(replacing: dataType, with: record))
     }
 
-    /// Something the distillation missed, typed in by the person themselves.
-    ///
-    /// **Added rather than replaced**, unlike `setUserFact` above: education and
-    /// occupation are single answers that a second one corrects, and a favourite
-    /// is a list — somebody naming a second band has not changed their mind
-    /// about the first. So the item id is the answer itself, which also makes
-    /// naming the same thing twice a no-op rather than a duplicate.
-    ///
-    /// Travels as a `user` record for the same reason those two do: it owns no
-    /// column, so it needs no migration, and the change-only trigger means
-    /// re-entering an answer writes nothing.
-    ///
-    /// **Kept apart from the distilled rows it sits beside**, by `entered_by_user`
-    /// — the ontology stage should be able to tell what somebody's phone
-    /// observed from what they claimed about themselves, and those are different
-    /// kinds of evidence.
-    func addFavourite(kind: String, _ text: String) {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        let dataType = "favorite_\(kind)"
-        let record = DistilledRecord(
-            source: "user",
-            dataType: dataType,
-            itemID: "\(dataType):\(trimmed.lowercased())",
-            name: trimmed,
-            creator: "",
-            detail: "",
-            extra: "entered_by_user=1",
-            collectedAt: Date()
-        )
-        var kept = records.filter { $0.source == "user" }
-        kept.removeAll { $0.itemID == record.itemID }
-        kept.append(record)
-        replaceRecords(from: "user", with: kept)
-    }
-
-    /// What the user has named for a kind, most recent last.
-    func favourites(kind: String) -> [String] {
-        records
-            .filter { $0.source == "user" && $0.dataType == "favorite_\(kind)" && !$0.isRemovedByUser }
-            .map(\.name)
-    }
-
     /// Where the phone is, for centring the map. `nil` when location is off.
     func currentCoordinate() async -> CLLocationCoordinate2D? {
         try? await location.currentCoordinate()
@@ -3129,33 +3072,6 @@ final class DistillViewModel: ObservableObject {
     /// removing one promotes whoever was seventh.
     func banArtist(_ name: String) {
         bans.add(.artist, name)
-        bans.save()
-        syncBans()
-        records = records.map(applyingBans)
-        recomputeDerived()
-        // The removal is written into each record's `extra`, so the struck-off
-        // state is part of the snapshot and has to be saved with it.
-        RecordStore.save(records)
-    }
-
-    /// Strike a term off the Memories page.
-    ///
-    /// **It dispatches to the existing kinds rather than inventing a `.term`
-    /// one, and that is the whole point.** A ban that only hid the row from this
-    /// page would leave every record behind it feeding the mix, the discovery
-    /// card and the icebreaker — and the website says of a struck-off row that
-    /// it is *never used, never shown, never counted*. Going through
-    /// `BanList.Kind` means `applyingBans` marks the underlying records
-    /// `markedRemoved` exactly as striking off an entry always has.
-    ///
-    /// `banValues` carries the name *and* any id, because the two halves of a
-    /// source disagree about which it writes down: liked videos identify a
-    /// channel by id while subscriptions carry only the title, and an episode
-    /// row names its show while the show row carries the id.
-    func banTerm(_ term: Ontology.Term) {
-        for value in term.banValues where !value.isEmpty {
-            bans.add(term.kind, value)
-        }
         bans.save()
         syncBans()
         records = records.map(applyingBans)
@@ -3623,13 +3539,6 @@ final class DistillViewModel: ObservableObject {
 
         guard !bans.isEmpty else { return record }
 
-        // **The five branches this used to spell out now live on
-        // `DistilledRecord.matches(kind:keys:)`.** They moved because
-        // `TermDetailView` has to list the rows behind a term, and the rows it
-        // lists must be exactly the rows the cross would take — two copies of
-        // this rule would drift, and nothing on screen would say so until
-        // somebody struck a term off and the wrong songs went with it.
-        //
         // The order is preserved: artist, channel, sport, show, event. It only
         // matters where a row could match two kinds, which is rare and unchanged.
         for kind in BanList.Kind.contentKinds
@@ -3698,18 +3607,8 @@ final class DistillViewModel: ObservableObject {
         // Sixty is deep enough that somebody can find a band they half remember
         // and shallow enough that the tail of one-play artists stays out.
         musicArtists = MusicHighlights.topArtists(in: records, limit: Self.rankedEntries)
-        musicGenres = MusicHighlights.genreShare(in: records)
-        mediaChannels = MediaHighlights.topChannels(in: records, limit: Self.rankedEntries)
         podcastShows = ListeningHighlights.shows(in: records)
         events = ListeningHighlights.events(in: records)
-        // Use the same rankings that the dashboard renders.
-        domainTerms = Ontology.terms(
-            records: records,
-            musicArtists: musicArtists,
-            podcastShows: podcastShows,
-            events: events,
-            sports: sports
-        )
         identity = IdentitySummary.summary(in: records)
         // After `identity`, which it reads for the age offset and the district.
         let previousSong = exampleProfile.song

@@ -151,26 +151,8 @@ enum Tutorial {
         /// Signing out clears it with everything else — see `signOutLocalState`.
         static func clear() {
             completed = nil
-            UserDefaults.standard.removeObject(forKey: memoriesKey)
         }
 
-        // MARK: - The Memories tutorial
-
-        /// Its own flag rather than a case in `Step`, because it is not a step:
-        /// the garden's marks point at controls on a page somebody is using,
-        /// and this is four pages of its own that run start to finish.
-        private static var memoriesKey: String { AccountScope.key("written-tutorial-memories") }
-
-        static var hasSeenMemories: Bool {
-            UserDefaults.standard.bool(forKey: memoriesKey)
-        }
-
-        /// Recorded when somebody reaches the end, not when it opens. Closing
-        /// the app halfway through should bring it back — it is four taps, and
-        /// the alternative is a tutorial somebody never sees the point of.
-        static func completeMemories() {
-            UserDefaults.standard.set(true, forKey: memoriesKey)
-        }
     }
 }
 
