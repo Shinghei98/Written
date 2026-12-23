@@ -118,7 +118,7 @@ struct ReviewClaim: Decodable, Hashable, Identifiable, Sendable {
         if added || correction != nil { return ["Your confirmations and edits"] }
         if answer == "no" || answer == "neutral" { return ["Your answers"] }
         let stored = memoryLists ?? []
-        let titles = stored.map { $0 == "Works & franchises" ? "Works" : $0 }
+        let titles = stored.map { $0 == "Works" || $0 == "Franchises" ? "Works & franchises" : $0 }
             .filter { MemoryList.subjects.contains($0) }
         if !titles.isEmpty { return titles }
         if stored.isEmpty && answer == "yes" { return ["Your confirmations and edits"] }
