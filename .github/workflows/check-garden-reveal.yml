@@ -1,0 +1,21 @@
+name: Check garden reveal
+on:
+  push:
+    branches: [codex/dynamic-garden-reveal]
+    paths:
+      - '.github/workflows/check-garden-reveal.yml'
+      - 'Written/Views/Garden*.swift'
+      - 'Written/Resources/Garden*'
+      - 'tools/check_garden_ios.sh'
+permissions:
+  contents: read
+jobs:
+  simulator:
+    runs-on: macos-26
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run identity fixtures and compile the internal app without signing
+        run: bash tools/check_garden_ios.sh
