@@ -1,5 +1,6 @@
 #if WRITTEN_INTERNAL_RECALL
 import SwiftUI
+import UIKit
 
 struct GardenDraw: Hashable {
     let owner: String
@@ -7,6 +8,9 @@ struct GardenDraw: Hashable {
 }
 
 struct GardenCardReveal: View {
+    /// Optional full-bleed 5:8 front supplied by the owner/import-scoped caller.
+    /// Without an override, the signed-in user's GardenReading supplies the art.
+    var artwork: UIImage? = nil
     let load: () async throws -> ClaimReviewPage
     let onContinue: () -> Void
 
@@ -17,10 +21,51 @@ struct GardenCardReveal: View {
     @State private var failed = false
     @State private var attempt = 0
     @AccessibilityFocusState private var readTitle: Bool
-    private enum Phase { case waiting, lifting, back, turning, open }
+    private enum Phase { case waiting, requested, playing, open }
     private var motion: Bool { !reduceMotion && scenePhase == .active }
 
     var body: some View {
+        ZStack {
+            if phase == .playing, let reading, !reduceMotion {
+                GardenFilm(front: front(for: reading), onFinish: finish)
+            } else {
+                prompt
+            }
+        }
+        .accessibilityAddTraits(.isModal)
+        .privacySensitive()
+        .task(id: attempt) {
+            do {
+                let page = try await load()
+                try Task.checkCancellation()
+                reading = GardenReading.resolve(page)
+            } catch {
+                if !Task.isCancelled { failed = true }
+            }
+        }
+        // Either the gesture or the owner-scoped review can arrive first.
+        // Never prepare a film with a placeholder or another draw's artwork.
+        .task(id: phase == .requested && reading != nil && scenePhase == .active) {
+            guard phase == .requested, reading != nil, scenePhase == .active else { return }
+            if reduceMotion { finish() } else { phase = .playing }
+        }
+        .onChange(of: reduceMotion) { enabled in
+            if enabled && phase == .playing { finish() }
+        }
+    }
+
+    private func front(for reading: GardenReading) -> GardenFront {
+        GardenFront(identity: reading.identity, artwork: artwork)
+    }
+
+    private func finish() {
+        guard phase == .playing || phase == .requested, reading != nil else { return }
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { phase = .open }
+        if motion { UIImpactFeedbackGenerator(style: .soft).impactOccurred() }
+        readTitle = true
+    }
+
+    private var prompt: some View {
         GeometryReader { proxy in
             let h = proxy.size.height
             let w = max(1, min(328, proxy.size.width-56, max(135, (h-222)*GardenArcana.ratio)))
@@ -49,38 +94,6 @@ struct GardenCardReveal: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(GardenPalette.parchment.ignoresSafeArea())
-        .accessibilityAddTraits(.isModal)
-        .privacySensitive()
-        .task(id: attempt) {
-            do {
-                let page = try await load()
-                try Task.checkCancellation()
-                reading = GardenReading.resolve(page)
-            } catch {
-                if !Task.isCancelled { failed = true }
-            }
-        }
-        .task(id: phase) {
-            if phase == .lifting {
-                if !reduceMotion {
-                    do { try await Task.sleep(for: .milliseconds(710)) } catch { return }
-                }
-                phase = .back
-            } else if phase == .turning {
-                do { try await Task.sleep(for: .milliseconds(reduceMotion ? 170 : 930)) } catch { return }
-                withAnimation(.easeInOut(duration: 0.22)) { phase = .open }
-                if motion { UIImpactFeedbackGenerator(style: .soft).impactOccurred() }
-                readTitle = true
-            }
-        }
-        // The two events may arrive in either order. Never turn an empty card.
-        .task(id: phase == .back && reading != nil && scenePhase == .active) {
-            guard phase == .back, reading != nil, scenePhase == .active else { return }
-            withAnimation(reduceMotion ? .easeInOut(duration: 0.16)
-                                        : .timingCurve(0.43, 0.03, 0.17, 1, duration: 0.92)) {
-                phase = .turning
-            }
-        }
     }
 
     @ViewBuilder private var message: some View {
@@ -125,7 +138,7 @@ struct GardenCardReveal: View {
                     .frame(minHeight: 44)
             }
             .foregroundStyle(GardenPalette.ink)
-        } else if phase == .back && reading == nil {
+        } else if phase == .requested && reading == nil {
             ProgressView("Finding your card…")
         } else {
             Color.clear.frame(height: 1)
@@ -134,7 +147,6 @@ struct GardenCardReveal: View {
 
     private func stage(width: CGFloat) -> some View {
         let waiting = phase == .waiting
-        let faceUp = phase == .turning || phase == .open
         return ZStack {
             if waiting {
                 Button(action: reveal) {
@@ -148,12 +160,11 @@ struct GardenCardReveal: View {
                 .accessibilityIdentifier("garden.card.reveal")
                 .transition(reduceMotion ? .opacity : .scale(scale: 0.66).combined(with: .opacity))
             } else {
-                ZStack {
-                    GardenArcana(identity: nil)
-                        .modifier(TurnFace(front: false, angle: faceUp ? 180 : 0, fade: reduceMotion))
-                    if let reading {
-                        GardenArcana(identity: reading.identity)
-                            .modifier(TurnFace(front: true, angle: faceUp ? 180 : 0, fade: reduceMotion))
+                Group {
+                    if phase == .open, let reading {
+                        front(for: reading)
+                    } else {
+                        GardenArcana(identity: nil)
                     }
                 }
                 .shadow(color: GardenPalette.ink.opacity(0.20), radius: 16, y: 12)
@@ -170,25 +181,8 @@ struct GardenCardReveal: View {
         guard phase == .waiting, scenePhase == .active else { return }
         if motion { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
         withAnimation(reduceMotion ? .easeInOut(duration: 0.17) : .spring(response: 0.58, dampingFraction: 0.79)) {
-            phase = .lifting
+            phase = .requested
         }
-    }
-}
-
-private struct TurnFace: AnimatableModifier {
-    let front: Bool
-    var angle: Double
-    let fade: Bool
-    var animatableData: Double {
-        get { angle }
-        set { angle = newValue }
-    }
-
-    func body(content: Content) -> some View {
-        let visibility = fade ? angle/180 : (angle >= 90 ? 1.0 : 0.0)
-        content
-            .opacity(front ? visibility : 1-visibility)
-            .rotation3DEffect(.degrees(fade ? 0 : angle-(front ? 180 : 0)), axis: (0,1,0), perspective: 0.57)
     }
 }
 
