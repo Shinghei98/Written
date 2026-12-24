@@ -1,6 +1,6 @@
 # Written internal profile test
 
-Build 85 adds four flowerbud progress stages, the sticker notebook and the pilot checkout. The pilot selects up to 500 visible still photos per tester. Archive Release with `SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) WRITTEN_INTERNAL_RECALL'` and the configured public X native client ID. Verify the ID in the archive before uploading. Keep this condition off for public builds.
+Build 86 shows Favourite in Memories and preserves strong agreement on the exact claim for future Sol investigations. A Favourite counts as one True. The pilot selects up to 500 visible still photos per tester. Archive Release with `SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) WRITTEN_INTERNAL_RECALL'` and the configured public X native client ID. Verify the ID in the archive before uploading. Keep this condition off for public builds.
 
 ## Tester
 

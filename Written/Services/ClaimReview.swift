@@ -24,7 +24,8 @@ struct ClaimReviewPage: Decodable, Sendable {
                   item.evidenceCount >= 0, !(item.added && item.isQuestion),
                   item.evidenceScore.map({ (0...100).contains($0) }) ?? true,
                   ["interest", "experience", "other", "question"].contains(item.kind),
-                  item.answer.map({ ["yes", "no", "neutral"].contains($0) }) ?? true
+                  item.answer.map({ ["yes", "no", "neutral"].contains($0) }) ?? true,
+                  !item.isFavourite || (item.answer == "yes" && !item.hidden && item.correction == nil && !item.added)
             else { throw ClaimReviewError.invalidResponse }
         }
         return page
@@ -122,6 +123,8 @@ struct ReviewClaim: Decodable, Hashable, Identifiable, Sendable {
     let confidence: String
     let receipt: String
     let answer: String?
+    private let favourite: Bool?
+    var isFavourite: Bool { favourite == true }
     let correction: String?
     let hidden: Bool
     let added: Bool
@@ -205,7 +208,7 @@ struct ReviewClaim: Decodable, Hashable, Identifiable, Sendable {
         if correction != nil { return "Corrected" }
         if added { return "You added" }
         switch answer {
-        case "yes": return "True"
+        case "yes": return isFavourite ? "Favourite" : "True"
         case "no": return "False"
         case "neutral": return "I don’t care"
         default:
@@ -218,7 +221,7 @@ struct ReviewClaim: Decodable, Hashable, Identifiable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, label, reason, confidence, receipt, answer, correction, hidden, added, edited
+        case id, label, reason, confidence, receipt, answer, favourite, correction, hidden, added, edited
         case evidenceCount = "evidence_count", isQuestion = "question", claimKind = "kind"
         case memoryLists = "memory_lists", evidenceScore = "evidence_score"
         case termID = "term_id", termLabel = "term_label", termAction = "term_action"

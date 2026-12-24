@@ -71,6 +71,8 @@ class SourceToDeck(TestCase):
             cursor.fetchall.return_value = [(r,) for r in self.project.rows if r["source"] == params[1]]
         elif "private.personality_card_selection" in sql:
             cursor.fetchone.return_value = (worker.card_delivery.SELECTION,)
+        elif "private.personality_confirmed_swipes" in sql:
+            cursor.fetchall.return_value = []
         elif "for update of c" in sql:
             cursor.fetchall.return_value = [(r["source"], None) for r in self.project.links]
         elif "select d.extra" in sql:

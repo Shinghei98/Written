@@ -25,9 +25,9 @@ from written_ontology.v1 import cards
 # and its original receipt alone, even across multiple deliveries.
 HISTORY = """
 select h.user_id, h.import_id, h.question_id, h.question, h.provenance,
-       h.concept_key, h.response, h.answered_at, h.edited
+       h.concept_key, h.response, h.answered_at, h.edited, h.favourite
   from private.collaborators c
-  cross join lateral private.personality_effective_responses(c.user_id) h
+  cross join lateral private.personality_effective_responses_with_strength(c.user_id) h
  where c.user_id=%s and h.user_id=c.user_id and h.recency=1 and not h.hidden
    and h.origin='live' and h.provenance is not null and h.response is not null
    and h.original_answered_at is not null
@@ -94,15 +94,16 @@ def training_status(trace, grant):
     return _access(trace, grant)[0]
 
 
-def answer_version(receipt, answered_at):
+def answer_version(receipt, answered_at, favourite=False):
     """Bind an effective edit time without keeping the time or vote in a manifest."""
     if answered_at.tzinfo is None:
         raise ValueError("Missing answer time zone")
-    return sr.digest([receipt, answered_at.astimezone(timezone.utc).isoformat()])
+    parts = [receipt, answered_at.astimezone(timezone.utc).isoformat()]
+    return sr.digest(parts + (["favourite"] if favourite else []))
 
 
 def project(row, person, grant, *, exclusions=None):
-    owner, batch, qid, text, trace, concept, answer, at, edited = row
+    owner, batch, qid, text, trace, concept, answer, at, edited, favourite = row
     sr.verify(trace, grant["owner"], batch, qid, text)
     if str(owner) != grant["owner"] or not concept or answer not in ("yes","no","neutral"):
         raise ValueError("Unverified TestFlight answer")
@@ -151,7 +152,7 @@ def project(row, person, grant, *, exclusions=None):
     # All joins happen in memory. Never project question or source text into training.
     return run, dict(receipt=run["receipt"], participant=person, import_id=str(batch),
                      question_id=qid, concept_key=concept, origin="edit" if edited else "live",
-                     response=answer, answered_at=at.isoformat())
+                     response=answer, favourite=favourite, answered_at=at.isoformat())
 
 
 def participants(roster, split, *, previews=False, exclusions=None):
@@ -207,7 +208,7 @@ def collect(db, roster, split, *, answer_versions=None):
     if answer_versions is not None:
         for label in labels:
             receipt = label["card"]["evidence"]
-            answer_versions[receipt] = answer_version(receipt, latest[label["receipt"]])
+            answer_versions[receipt] = answer_version(receipt, latest[label["receipt"]], label["favourite"])
     return labels, counts
 
 

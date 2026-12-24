@@ -83,6 +83,30 @@ def check_selection(db):
           "Database and worker card policies differ")
 
 
+def confirmed_swipes(db, owner, sources):
+    """Owner-local confirmations for one investigation. Only send question and strength."""
+    rows = db.execute("""
+        select f.import_id,f.question_id,f.question,f.favourite,h.provenance
+          from private.personality_confirmed_swipes(%s) f
+          join private.personality_response_history h
+            on (h.user_id,h.import_id,h.question_id)=(%s,f.import_id,f.question_id)
+          join private.personality_question_evidence d
+            on (d.user_id,d.import_id,d.question_id,d.receipt)=(h.user_id,h.import_id,h.question_id,f.receipt)
+         order by f.question_id,f.import_id
+    """, (owner, owner)).fetchall()
+    confirmed = []
+    for batch, qid, question, favourite, trace in rows:
+        try:
+            swipe_receipts.verify(trace, owner, batch, qid, question)
+        except (ValueError, KeyError, TypeError, AttributeError):
+            continue
+        cited_sources = {r["source"] for r in trace["records"]} | set(trace.get("dependencies", ()))
+        cited_sources.update(s for link in trace["bindings"] for s in link.get("sources", ()))
+        if cited_sources <= sources:
+            confirmed.append((question, favourite))
+    return tuple(confirmed)
+
+
 def database(project):
     dsn = os.environ.get("WRITTEN_DATABASE_URL")
     if not dsn:
@@ -196,8 +220,11 @@ class Project:
               "Private cache required")
 
     def session(self):
+        def prior(sources):
+            with self.connection() as db:
+                return confirmed_swipes(db, self.owner, sources)
         return Session(self.cache_root, self.cache_secret, ontology=DIRECT,
-                       exhausted=getattr(self, "exhausted", None))
+                       exhausted=getattr(self, "exhausted", None), confirmed_swipes=prior)
 
     @contextmanager
     def reuse_connections(self):

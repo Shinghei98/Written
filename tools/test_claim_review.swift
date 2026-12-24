@@ -35,6 +35,7 @@ import Foundation
         let cases: [([String: Any], String)] = [
             ([:], "Supported"), (["confidence": "tentative"], "Tentative"),
             (["answer": "yes"], "True"), (["answer": "no"], "False"),
+            (["answer": "yes", "hidden": false, "favourite": true], "Favourite"),
             (["answer": "neutral"], "I don’t care"),
             (["correction": "Pottery", "answer": "yes"], "Corrected"),
             (["id": "U" + String(repeating: "4", count: 32), "added": true], "You added")
@@ -44,6 +45,7 @@ import Foundation
             precondition(actual == expected)
         }
         precondition((try? page([raw, raw])) == nil)
+        precondition((try? page([swipe.merging(["favourite": true]) { _, new in new }])) == nil)
         precondition((try? page([], unavailable: true)) == nil)
         func ranked(_ n: Int, _ label: String, _ lists: [String], _ score: Int?) -> [String: Any] {
             var row = supported

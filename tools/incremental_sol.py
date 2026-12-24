@@ -136,7 +136,7 @@ def visual_job(cards, scans, paths):
 
 class Session:
     """One complete import. Private root and secret belong to one project and owner."""
-    def __init__(self, root: Path, secret: bytes, *, ontology=sol.DIRECT, exhausted=None):
+    def __init__(self, root: Path, secret: bytes, *, ontology=sol.DIRECT, exhausted=None, confirmed_swipes=None):
         if ontology != sol.DIRECT:
             raise ValueError("Only direct evidence discovery is supported")
         if len(secret) < 16:
@@ -149,6 +149,7 @@ class Session:
         self.stats = defaultdict(Counter)
         self.phases = {}
         self.report_story_phase = None
+        self.confirmed_swipes = confirmed_swipes
         self.metrics_lock = threading.Lock()
         self.coverage = []
         self.ontology = ontology
@@ -354,7 +355,8 @@ class Session:
             evidence = recall.investigable(observed)
             if not evidence:
                 raise sol.RequestExhausted("no-resolved-observations")
-            job = direct_claims.investigation(list(evidence.values()))
+            prior = self.confirmed_swipes({row["source"] for row in evidence.values()}) if self.confirmed_swipes else ()
+            job = direct_claims.investigation(list(evidence.values()), confirmed_swipes=prior)
             if self.report_story_phase:
                 self.report_story_phase(StoryPhase.UNDERSTANDING)
             result = self.read(job, cache, verify)

@@ -156,6 +156,7 @@ class Job:
     cards: list
     schema: dict
     images: tuple = ()
+    confirmed_swipes: tuple[tuple[str, bool], ...] = ()
     _model: str = field(init=False, repr=False)
 
     def __post_init__(self):

@@ -303,7 +303,13 @@ private struct ClaimCards: View {
                         .foregroundStyle(GardenPalette.muted)
                 }
                 Spacer(minLength: 0)
-                Text(claim.reviewStatus)
+                HStack(spacing: 4) {
+                    if claim.isFavourite {
+                        Image(systemName: "star.fill").foregroundStyle(GardenPalette.gold)
+                            .accessibilityHidden(true)
+                    }
+                    Text(claim.reviewStatus)
+                }
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(GardenPalette.muted)
                     .layoutPriority(1)
@@ -409,10 +415,14 @@ private struct ClaimSheet: View {
         Text(verbatim: claim.displayLabel)
             .font(BrandFont.title(24).bold())
             .accessibilityAddTraits(.isHeader)
+        if claim.isFavourite {
+            Label("Favourite · You strongly agreed", systemImage: "star.fill")
+                .font(.subheadline)
+        }
         if !claim.added, claim.correction == nil {
             HStack(spacing: 12) {
                 answer("False", operation: "no", selected: claim.answer)
-                answer("True", operation: "yes", selected: claim.answer)
+                answer("True", operation: "yes", selected: claim.isFavourite ? nil : claim.answer)
             }
             if claim.isQuestion {
                 answer("I don’t care", operation: "neutral", selected: claim.answer)

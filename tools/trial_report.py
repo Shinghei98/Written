@@ -229,14 +229,14 @@ def timing(events):
 # or concept alone. Replay an accepted answer only against its original proof.
 _RECEIPTS = """
 with answers as (
-  select * from private.personality_effective_responses(%(owner)s)
+  select * from private.personality_effective_responses_with_strength(%(owner)s)
   where import_id=%(batch)s and origin='live' and original_answered_at is not null
 ), cards as (
   select * from private.personality_questions where user_id=%(owner)s and import_id=%(batch)s
 )
 select q.card_id,coalesce(h.question_id,q.question_id),coalesce(h.question,q.question),
        case when h.question_id is null then q.provenance else h.provenance end,
-       h.response,h.answered_at,h.recency,h.hidden,h.edited
+       h.response,h.answered_at,h.recency,h.hidden,h.edited,h.favourite
   from cards q full join answers h on q.question_id=h.question_id
     and q.provenance->>'receipt'=h.provenance->>'receipt'
 """
@@ -250,7 +250,7 @@ def ledger(db, owner, batch, grant=None, manifest=None, *, run):
     import swipe_receipts as receipts
     params = dict(owner=owner,batch=batch)
     saved, answers, reasons, fitted, versions = {}, Counter(), Counter(), Counter(), set()
-    for token, qid, text, trace, answer, stamp, recency, hidden, edited in db.execute(_RECEIPTS,params):
+    for token, qid, text, trace, answer, stamp, recency, hidden, edited, favourite in db.execute(_RECEIPTS,params):
         entry = dict(question=phone_key(batch,qid), saved=bool(answer))
         key = phone_key(batch,token) if token else "retired-"+entry["question"]
         saved[key] = entry
@@ -273,16 +273,17 @@ def ledger(db, owner, batch, grant=None, manifest=None, *, run):
             continue
         status = ("hidden" if hidden else "superseded" if recency != 1 else
                   feedback.training_status(trace,grant))
-        entry.update(status=status, edited=edited)
+        entry.update(status=status, edited=edited, favourite=favourite)
         reasons[status] += 1
         if not hidden and recency == 1:
             answers[answer] += 1
         if manifest and status == "eligible":
             receipt = trace["receipt"]
-            match = feedback.answer_version(receipt,stamp) == manifest["answer_versions"].get(receipt)
+            match = feedback.answer_version(receipt,stamp,favourite) == manifest["answer_versions"].get(receipt)
             entry["fitted"] = [t for t,ids in manifest["targets"].items() if match and receipt in ids]
             fitted.update(entry["fitted"])
     return dict(receipts=saved, saved=sum(r["saved"] for r in saved.values()), effective_answers=answers,
+                effective_favourites=sum(1 for r in saved.values() if r.get("favourite") is True),
                 training_status=reasons, fitted=fitted if manifest else None,
                 offline_candidate=manifest and manifest["sha256"], versions=[dict(
                     model=m,implementation=i,policy=p,weights=w) for m,i,p,w in sorted(versions,key=str)],

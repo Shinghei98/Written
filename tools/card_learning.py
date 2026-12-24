@@ -131,6 +131,13 @@ def _check(run):
             raise ValueError("Invalid learning features")
 
 
+def swipe_favourite(swipe):
+    flag = swipe.get("favourite", False)
+    if type(flag) is not bool or flag and swipe["response"] != "yes":
+        raise ValueError("A Favourite requires an explicit Yes")
+    return flag
+
+
 def collect(runs, swipes, roster, *, synthetic=False, split="development"):
     """Rebuild from current authorized history. Omitted grants withdraw entire people."""
     accepted, index, audit, owners = {}, {}, Counter(), {}
@@ -170,7 +177,7 @@ def collect(runs, swipes, roster, *, synthetic=False, split="development"):
         when = datetime.fromisoformat(s["answered_at"])
         if when.tzinfo is None:
             raise ValueError("An accepted swipe needs a timestamp with time zone")
-        batches[when.astimezone(timezone.utc)].append((s["receipt"], card["id"], s["response"]))
+        batches[when.astimezone(timezone.utc)].append((s["receipt"], card["id"], s["response"], swipe_favourite(s)))
 
     # Replay in event time. A later Yes cannot make an earlier hidden swipe valid.
     # Previous explicit answers count only for the same person's exact proposition.
@@ -188,21 +195,21 @@ def collect(runs, swipes, roster, *, synthetic=False, split="development"):
 
     for stamp in sorted(batches):
         changes = defaultdict(set)
-        for receipt, qid, response in batches[stamp]:
+        for receipt, qid, response, favourite in batches[stamp]:
             card = index[receipt, qid]
             if response != "withdraw" and not reachable(receipt, card):
                 audit["closed_followup"] += 1
                 continue
             key = (accepted[receipt]["participant"], card["concept"])
-            changes[key].add((receipt, qid, response))
+            changes[key].add((receipt, qid, response, favourite))
         for key, updates in changes.items():
             if len(updates) != 1 or next(iter(updates))[2] == "withdraw":
                 latest.pop(key, None)
                 audit["conflict_or_withdrawal"] += 1
                 continue
-            receipt, qid, response = updates.pop()
+            receipt, qid, response, favourite = updates.pop()
             latest[key] = dict(participant=key[0], card=index[receipt, qid],
-                               receipt=receipt, response=response)
+                               receipt=receipt, response=response, favourite=favourite)
     audit["retries_or_superseded"] = sum(map(len,batches.values())) - len(latest) - (
         audit["closed_followup"] + audit["conflict_or_withdrawal"])
     labels = []
@@ -210,6 +217,8 @@ def collect(runs, swipes, roster, *, synthetic=False, split="development"):
         if reachable(item["receipt"], item["card"]):
             labels.append(item)
             audit[item["response"]] += 1
+            if item["favourite"]:
+                audit["favourites"] += 1
         else:
             audit["closed_followup"] += 1
     coverage = dict(audit)
