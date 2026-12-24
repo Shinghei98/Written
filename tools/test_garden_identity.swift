@@ -9,7 +9,7 @@ import Foundation
                     count: Int = 1, confidence: String = "supported", hidden: Bool = false,
                     added: Bool = false, correction: String? = nil) -> Row {
         ["kind": kind, "label": label, "question": label.hasSuffix("?"),
-         "reason": "Creative writing, photography and poetry", "confidence": confidence,
+         "reason": "Studying, travel and chemistry", "confidence": confidence,
          "receipt": String(repeating: "a", count: 64), "evidence_count": count,
          "answer": answer as Any, "hidden": hidden, "added": added, "edited": correction != nil,
          "correction": correction as Any]
@@ -28,21 +28,22 @@ import Foundation
     }
 
     static func main() throws {
-        let fallback = GardenReading(identity: .bloom, highlights: [])
-        let yes = row("Do you enjoy ＰＯＴＴＥＲＹ?", answer: "yes", count: 0)
+        precondition(Set(GardenIdentity.allCases) == [.gunner, .nomad])
+        let fallback = GardenReading(identity: .nomad, highlights: [])
+        let yes = row("Do you enjoy ＣＨＥＭＩＳＴＲＹ?", answer: "yes", count: 0)
         let preview = try resolve([yes], ready: false)
-        precondition(preview == GardenReading(identity: .magician, highlights: ["Pottery"]))
+        precondition(preview == GardenReading(identity: .gunner, highlights: ["Chemistry"]))
         let legacy = try resolve([yes, row("Hiking")], ready: false, unavailable: true)
         precondition(legacy == preview)
-        let supported = try resolve([row("Storytelling", kind: "other"), row("Cooking"),
-                                     row("Music", confidence: "Automatically verified"),
+        let supported = try resolve([row("Curiosity", kind: "other"), row("Research"),
+                                     row("MCAT", confidence: "Automatically verified"),
                                      row("Hiking", kind: "experience")])
         precondition(supported == fallback)
         let experience = try resolve([row("Have you ever tried hiking?", answer: "yes")])
-        precondition(experience == GardenReading(identity: .world, highlights: ["Hiking"]))
-        let pottery = ["Have you ever tried pottery?", "Are you interested in pottery?", "Do you enjoy pottery?"]
-        for positive in pottery {
-            for other in pottery {
+        precondition(experience == GardenReading(identity: .nomad, highlights: ["Hiking"]))
+        let chemistry = ["Have you ever studied chemistry?", "Are you interested in chemistry?", "Do you enjoy chemistry?"]
+        for positive in chemistry {
+            for other in chemistry {
                 for answer in ["no", "neutral"] {
                     let reading = try resolve([row(positive, answer: "yes"), row(other, answer: answer)])
                     precondition(reading == (positive == other ? fallback : preview))
@@ -51,52 +52,56 @@ import Foundation
                 precondition(hidden == fallback)
             }
         }
-        let sameAction = try resolve([row("Have you tried pottery?", answer: "no"),
-                                      row("Have you ever tried pottery?", answer: "yes")])
+        let sameAction = try resolve([row("Have you studied chemistry?", answer: "no"),
+                                      row("Have you ever studied chemistry?", answer: "yes")])
         precondition(sameAction == fallback)
-        let hiddenTopic = try resolve([row("ＰＯＴＴＥＲＹ", hidden: true),
-                                       row("Have you ever taken a class in pottery?", answer: "yes"),
-                                       row("Ceramics", answer: "yes")])
-        precondition(hiddenTopic == GardenReading(identity: .magician, highlights: ["Ceramics"]))
+        let hiddenTopic = try resolve([row("ＣＨＥＭＩＳＴＲＹ", hidden: true),
+                                       row("Have you ever taken a class in chemistry?", answer: "yes"),
+                                       row("Biology", answer: "yes")])
+        precondition(hiddenTopic == GardenReading(identity: .gunner, highlights: ["Biology"]))
         let visit = try resolve([row("Have you ever been to Oslo?", answer: "yes"),
                                  row("Have you ever been to Nantes?", answer: "no")])
-        precondition(visit == GardenReading(identity: .world, highlights: ["Places you’ve visited"]))
+        precondition(visit == GardenReading(identity: .nomad, highlights: ["Places you’ve visited"]))
         let lesson = try resolve([row("Have you ever taken a class in bookbinding?", answer: "yes")])
-        precondition(lesson == GardenReading(identity: .magician, highlights: ["Taking a class"]))
-        let personal = try resolve([row("Bringing people together", kind: "other", answer: "yes",
+        precondition(lesson == GardenReading(identity: .gunner, highlights: ["Taking a class"]))
+        let personal = try resolve([row("MCAT prep", kind: "other", answer: "yes",
                                         confidence: "tentative")])
-        precondition(personal.identity == .sun)
+        precondition(personal == GardenReading(identity: .gunner, highlights: ["MCAT prep"]))
 
-        let bulk = (0..<100).map { _ in row("Jazz", count: 1_000) }
-        let repeated = try resolve(bulk + [row("Classical music"), row("Poetry"), row("Painting"), yes])
+        let bulk = (0..<100).map { _ in row("Travel", count: 1_000) }
+        let repeated = try resolve(bulk + [row("Camping"), row("Road trips"), yes])
         precondition(repeated == preview)
         let unconfirmed = try resolve(bulk)
         precondition(unconfirmed == fallback)
-        let mixed = bulk + [row("Music", answer: "yes"), row("Travel", answer: "yes"),
-                            row("Hiking", answer: "yes"), row("Language learning", answer: "yes")]
+        let mixed = bulk + [row("Chemistry", answer: "yes"), row("Studying", answer: "yes"),
+                            row("Travel", answer: "yes"), row("Hiking", answer: "yes"),
+                            row("Other cultures", answer: "yes")]
         let diverse = try resolve(mixed)
         let reversed = try resolve(mixed.reversed())
-        precondition(diverse == reversed && diverse.identity == .world && diverse.highlights.count == 2)
-        let equal = [row("K-pop", answer: "yes"), row("Camping", answer: "yes")]
+        precondition(diverse == reversed && diverse.identity == .nomad && diverse.highlights.count == 2)
+        let equal = [row("Chemistry", answer: "yes"), row("Camping", answer: "yes")]
         let tie = try resolve(equal)
         let reordered = try resolve(equal.reversed())
-        precondition(tie == reordered && tie.identity == .world)
+        precondition(tie == reordered && tie.identity == .nomad)
+        let aliases = try resolve(equal + [row("Physics", answer: "yes"), row("Biology", answer: "yes"),
+                                           row("Travel", answer: "yes")])
+        precondition(aliases == GardenReading(identity: .nomad, highlights: ["Camping", "Travel"]))
 
-        let edited = try resolve([row("Baking", confidence: "tentative", correction: "Karaoke"),
-                                  row("Dinner parties", count: 0, added: true)])
-        precondition(edited == GardenReading(identity: .sun, highlights: ["Dinner parties", "Karaoke"]))
-        let blocked = try resolve([row("Do you like painting?", answer: "no"), row("Painting", answer: "yes"),
-                                   row("Are you interested in music?", answer: "neutral"),
-                                   row("Photography", hidden: true, added: true),
-                                   row("Karaoke", count: 0), row("Travel", confidence: "tentative"),
-                                   row("Have you ever bought pottery?", answer: "yes"),
+        let edited = try resolve([row("Travel", confidence: "tentative", correction: "MCAT"),
+                                  row("Travel", answer: "yes"), row("Learning", count: 0, added: true)])
+        precondition(edited == GardenReading(identity: .gunner, highlights: ["Learning", "MCAT"]))
+        let blocked = try resolve([row("Do you like studying?", answer: "no"), row("Studying", answer: "yes"),
+                                   row("Are you interested in learning?", answer: "neutral"),
+                                   row("Chemistry", hidden: true, added: true),
+                                   row("Travel", confidence: "tentative"),
+                                   row("Have you ever bought chemistry?", answer: "yes"),
                                    row("I avoid concerts", added: true), row("Cartography"),
-                                   row("Email someone about creative writing")])
+                                   row("Email someone about studying", added: true)])
         precondition(blocked == fallback)
-        let pending = try resolve([row("Drawing")], ready: false)
+        let pending = try resolve([row("MCAT")], ready: false)
         let empty = try resolve([])
         precondition(pending == fallback && empty == fallback)
-        print("Garden reading checks passed for direct answers, unconfirmed claims, edits, repetition and fallback.")
+        print("Gunner and Nomad checks passed for confirmed answers, edits, hidden topics, repetition, ties and fallback.")
     }
 }
 #endif

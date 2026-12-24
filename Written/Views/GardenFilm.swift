@@ -4,39 +4,49 @@ import Combine
 import CoreGraphics
 import CoreMedia
 import Foundation
-import CoreImage
+import ImageIO
 import SwiftUI
 import UIKit
 
-/// One face per draw. Both the movie and the settled reading use this view.
-struct GardenFront: View {
-    let identity: GardenIdentity
-    let artwork: UIImage?
-
-    var body: some View {
-        if let artwork {
-            Color(red: 0.04, green: 0.08, blue: 0.17)
-                .aspectRatio(GardenArcana.ratio, contentMode: .fit)
-                .overlay { Image(uiImage: artwork).resizable().scaledToFill() }
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .accessibilityHidden(true)
-        } else {
-            GardenArcana(identity: identity)
+extension GardenIdentity {
+    var title: String {
+        switch self {
+        case .gunner: return "Gunner"
+        case .nomad: return "Nomad"
         }
     }
 
-    @MainActor
-    func snapshot() -> CGImage? {
-        let renderer = ImageRenderer(content: self.frame(width: 300, height: 480)
-            .background(Color(red: 0.04, green: 0.08, blue: 0.17)))
-        renderer.scale = 3
-        renderer.isOpaque = true
-        return renderer.cgImage
+    fileprivate var artworkName: String {
+        switch self {
+        case .gunner: return "GardenGunner"
+        case .nomad: return "GardenNomad"
+        }
     }
 }
 
-/// Blender exports pixel positions from the top left. Core Image starts at
-/// the bottom left. The mask sheet is row-major and starts at movie frame 361.
+/// Images are printed edge to edge. The movie aperture and the finished
+/// card each supply their own outer silhouette.
+struct GardenFront: View {
+    let identity: GardenIdentity
+    static let ratio: CGFloat = 512 / 875
+
+    var body: some View {
+        GeometryReader { bounds in
+            Image(identity.artworkName).resizable()
+                .frame(width: bounds.size.width, height: bounds.size.height)
+                .clipShape(RoundedRectangle(cornerRadius: bounds.size.width * 0.035))
+        }
+        .aspectRatio(Self.ratio, contentMode: .fit)
+        .accessibilityHidden(true)
+    }
+
+    var movieFace: CGImage? {
+        UIImage(named: identity.artworkName)?.cgImage
+    }
+}
+
+/// Blender and the iOS layer tree both measure positions from the top left.
+/// The mask sheet is row-major and starts at movie frame 361.
 private struct GardenPlacement: Decodable, Sendable {
     struct Frame: Decodable, Sendable {
         let frame: Int
@@ -59,91 +69,161 @@ private struct GardenPlacement: Decodable, Sendable {
         }
     }
 
-    func rect(for p: Frame, in extent: CGRect) -> CGRect {
-        let sx = extent.width / width, sy = extent.height / height
-        return CGRect(x: extent.minX + (p.x - p.width / 2) * sx,
-                      y: extent.maxY - (p.y + p.height / 2) * sy,
-                      width: p.width * sx, height: p.height * sy)
-    }
 }
 
-private struct GardenComposite {
-    let face: CIImage
-    let masks: CIImage
+/// A timed layer over the original H.264 movie keeps its video and audio on the
+/// native playback path. Each tile carries the aperture in its alpha channel.
+private struct GardenOverlay {
+    let face: CGImage
+    let aperture: CGImage
     let layout: GardenPlacement
 
-    private func fit(_ image: CIImage, in rect: CGRect) -> CIImage {
-        let src = image.extent
-        let sx = rect.width / src.width, sy = rect.height / src.height
-        let transform = CGAffineTransform(a: sx, b: 0, c: 0, d: sy,
-                                          tx: rect.minX - src.minX * sx,
-                                          ty: rect.minY - src.minY * sy)
-        return image.clampedToExtent().transformed(by: transform).cropped(to: rect)
-    }
-
-    func compose(_ plate: CIImage, at time: CMTime) -> CIImage {
-        guard time.isNumeric else { return plate }
-        let frame = CMTimeConvertScale(time, timescale: layout.fps, method: .roundHalfAwayFromZero).value
-        let start = Int64(layout.frames[0].frame - 1)
-        guard frame >= start else { return plate }
-
-        // No separate timer or second decoder. Dropped frames, pauses and
-        // seeking always sample the same instant in the aperture and the film.
-        let index = min(Int(frame - start), layout.frames.count - 1)
-        let column = index % GardenPlacement.columns
-        let row = GardenPlacement.rows - 1 - index / GardenPlacement.columns
-        let tile = CGRect(x: column * 288, y: row * 512, width: 288, height: 512)
-        let matte = fit(masks.cropped(to: tile), in: plate.extent)
-        let rect = layout.rect(for: layout.frames[index], in: plate.extent)
-        let front = fit(face, in: rect).clampedToExtent()
-        return front.applyingFilter("CIBlendWithMask", parameters: [
-            kCIInputBackgroundImageKey: plate, kCIInputMaskImageKey: matte
-        ]).cropped(to: plate.extent)
-    }
-
-    static func makeComposition(asset: AVAsset, face: CGImage) async throws -> AVVideoComposition {
+    static func load(face: CGImage) async throws -> Self {
         guard let json = Bundle.main.url(forResource: "GardenPlacement", withExtension: "json"),
               let sheet = Bundle.main.url(forResource: "GardenAperture", withExtension: "png"),
-              let masks = CIImage(contentsOf: sheet, options: [.colorSpace: NSNull()]),
-              masks.extent.size == CGSize(width: 3456, height: 4096),
-              let space = CGColorSpace(name: CGColorSpace.sRGB) else { throw CocoaError(.fileReadCorruptFile) }
+              let source = CGImageSourceCreateWithURL(sheet as CFURL, nil),
+              let aperture = CGImageSourceCreateImageAtIndex(source, 0, [
+                kCGImageSourceShouldCacheImmediately: true
+              ] as CFDictionary),
+              aperture.width == 3456, aperture.height == 4096,
+              [.first, .last, .premultipliedFirst, .premultipliedLast, .alphaOnly].contains(aperture.alphaInfo)
+        else { throw CocoaError(.fileReadCorruptFile) }
         let layout = try JSONDecoder().decode(GardenPlacement.self, from: Data(contentsOf: json))
         guard layout.valid else { throw CocoaError(.fileReadCorruptFile) }
-        let compositor = GardenComposite(face: CIImage(cgImage: face), masks: masks, layout: layout)
-        let context = CIContext(options: [.workingColorSpace: space, .cacheIntermediates: false])
-        return try await AVVideoComposition.videoComposition(with: asset) { request in
-            let output = compositor.compose(request.sourceImage, at: request.compositionTime)
-            request.finish(with: output, context: context)
+        return Self(face: face, aperture: aperture, layout: layout)
+    }
+
+    @MainActor
+    func install(in clock: AVSynchronizedLayer) {
+        let canvas = CGRect(x: 0, y: 0, width: layout.width, height: layout.height)
+        clock.bounds = canvas
+
+        let artwork = CALayer()
+        artwork.contents = face
+        artwork.contentsGravity = .resize
+        let reveal = CALayer()
+        reveal.frame = canvas
+        reveal.addSublayer(artwork)
+        clock.addSublayer(reveal)
+
+        let mask = CALayer()
+        mask.frame = canvas
+        mask.contents = aperture
+        mask.contentsGravity = .resize
+        reveal.mask = mask
+
+        let frames = layout.frames
+        let tileWidth = 1 / CGFloat(GardenPlacement.columns)
+        let tileHeight = 1 / CGFloat(GardenPlacement.rows)
+        let tiles = frames.indices.map { index in
+            CGRect(x: CGFloat(index % GardenPlacement.columns) * tileWidth,
+                   y: CGFloat(index / GardenPlacement.columns) * tileHeight,
+                   width: tileWidth, height: tileHeight)
         }
+        // Tile zero is transparent across the entire image, so the raw film
+        // remains visible even before the animation begins or while seeking.
+        mask.contentsRect = tiles[0]
+        let times = (0...frames.count).map { NSNumber(value: Double($0) / Double(frames.count)) }
+        func animate(_ layer: CALayer, _ key: String, _ values: [NSValue]) {
+            let animation = CAKeyframeAnimation(keyPath: key)
+            animation.beginTime = Double(frames[0].frame - 1) / Double(layout.fps)
+            animation.duration = Double(frames.count) / Double(layout.fps)
+            animation.calculationMode = .discrete
+            animation.keyTimes = times
+            animation.values = values + [values[values.count - 1]]
+            animation.fillMode = .both
+            animation.isRemovedOnCompletion = false
+            layer.add(animation, forKey: key)
+        }
+
+        // All three tracks sample the same frame on the player's clock,
+        // including after Skip, interruptions, dropped frames and resizes.
+        animate(artwork, "position", frames.map { NSValue(cgPoint: CGPoint(x: $0.x, y: $0.y)) })
+        animate(artwork, "bounds", frames.map {
+            NSValue(cgRect: CGRect(x: 0, y: 0, width: $0.width, height: $0.height))
+        })
+        animate(mask, "contentsRect", tiles.map { NSValue(cgRect: $0) })
     }
 }
 
-/// AVPlayerLayer keeps the system transport controls out of the garden.
+/// Keep the synchronized artwork above the picture and within the exact same
+/// aspect-fit video rectangle when the container rotates or changes size.
 private struct FilmSurface: UIViewRepresentable {
     let player: AVPlayer
+    let overlay: GardenOverlay?
+    let onSurfaceReady: () -> Void
+    let onArtworkReady: () -> Void
 
     final class Surface: UIView {
-        override class var layerClass: AnyClass { AVPlayerLayer.self }
-        var video: AVPlayerLayer { layer as! AVPlayerLayer }
+        let video = AVPlayerLayer()
+        private(set) var clock: AVSynchronizedLayer?
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            video.videoGravity = .resizeAspect
+            layer.addSublayer(video)
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        func bind(_ player: AVPlayer, item: AVPlayerItem) {
+            clear()
+            video.player = player
+            // Bind the player's timebase before the first frame. Adding card
+            // artwork later must not attach a new clock to a playing item.
+            let timed = AVSynchronizedLayer(playerItem: item)
+            clock = timed
+            layer.addSublayer(timed)
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            video.frame = bounds
+            if let clock, !bounds.isEmpty, !clock.bounds.isEmpty {
+                let rect = AVMakeRect(aspectRatio: clock.bounds.size, insideRect: bounds)
+                let scale = rect.width / clock.bounds.width
+                clock.position = CGPoint(x: rect.midX, y: rect.midY)
+                clock.setAffineTransform(CGAffineTransform(scaleX: scale, y: scale))
+            }
+            CATransaction.commit()
+        }
+
+        func clear() {
+            clock?.removeFromSuperlayer()
+            clock?.playerItem = nil
+            clock = nil
+            video.player = nil
+        }
     }
 
-    func makeUIView(context: Context) -> Surface {
-        let view = Surface()
-        view.video.videoGravity = .resizeAspect
-        view.video.player = player
-        return view
-    }
+    func makeUIView(context: Context) -> Surface { Surface(frame: .zero) }
 
     func updateUIView(_ view: Surface, context: Context) {
-        view.video.player = player
+        guard let item = player.currentItem else { return }
+        if view.video.player !== player {
+            view.bind(player, item: item)
+            DispatchQueue.main.async { [weak view] in
+                if view?.clock?.playerItem === item { onSurfaceReady() }
+            }
+        }
+        guard let overlay, let clock = view.clock, clock.sublayers?.isEmpty != false else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        overlay.install(in: clock)
+        view.setNeedsLayout()
+        view.layoutIfNeeded()
+        CATransaction.commit()
+        DispatchQueue.main.async { [weak view] in
+            if view?.clock?.playerItem === item { onArtworkReady() }
+        }
     }
 
-    static func dismantleUIView(_ view: Surface, coordinator: ()) {
-        view.video.player = nil
-    }
+    static func dismantleUIView(_ view: Surface, coordinator: ()) { view.clear() }
 }
 
-enum GardenFilmPhase { case introduction, held, opening, finished }
+enum GardenFilmPhase { case introduction, opening, finished }
 
 struct GardenFilm: View {
     // Blender numbers from one. Frame 376 is fully closed; 377 is the first
@@ -151,36 +231,45 @@ struct GardenFilm: View {
     static let closedFrameTime = CMTime(value: 375, timescale: 24)
     let phase: GardenFilmPhase
     let front: GardenFront?
-    let onHold: () -> Void
+    let onReveal: () -> Void
     let onFinish: () -> Void
     let onFailure: () -> Void
     @Environment(\.scenePhase) private var scenePhase
     @State private var player: AVPlayer?
-    @State private var composition: AVVideoComposition?
-    @State private var openingStarted = false
+    @State private var overlay: GardenOverlay?
+    @State private var surfaceReady = false
+    @State private var overlayInstalled = false
+    @State private var revealObserver: Any?
 
     private struct Playback: Equatable {
         let phase: GardenFilmPhase
         let active: Bool
-        let hasPlayer: Bool
-        let hasComposition: Bool
+        let surfaceReady: Bool
+        let canOpen: Bool
     }
 
     var body: some View {
         let playback = Playback(phase: phase, active: scenePhase == .active,
-                                hasPlayer: player != nil, hasComposition: phase == .opening && composition != nil)
+                                surfaceReady: surfaceReady, canOpen: phase == .opening && overlayInstalled)
         ZStack {
             Color(red: 0.018, green: 0.03, blue: 0.09)
             if let player, let item = player.currentItem {
-                FilmSurface(player: player)
+                FilmSurface(player: player, overlay: overlay,
+                            onSurfaceReady: { surfaceReady = true },
+                            onArtworkReady: { overlayInstalled = true })
                     .onReceive(item.publisher(for: \.status).receive(on: DispatchQueue.main)) {
                         if $0 == .failed { onFailure() }
                     }
                     .onReceive(NotificationCenter.default.publisher(
                         for: AVPlayerItem.didPlayToEndTimeNotification, object: item
                     ).receive(on: DispatchQueue.main)) { _ in
-                        if phase == .introduction { onHold() }
-                        else if phase == .opening && openingStarted { onFinish() }
+                        // The cap and the actual end both send this notification.
+                        // A delayed cap notification can arrive after the cap was lifted.
+                        if item.duration.isNumeric && item.currentTime() >= item.duration - CMTime(value: 1, timescale: 24) {
+                            onFinish()
+                        } else {
+                            onReveal()
+                        }
                     }
                     .onReceive(NotificationCenter.default.publisher(
                         for: AVPlayerItem.failedToPlayToEndTimeNotification, object: item
@@ -200,53 +289,54 @@ struct GardenFilm: View {
             let playback = AVPlayer(playerItem: item)
             playback.allowsExternalPlayback = false
             playback.actionAtItemEnd = .pause
+            revealObserver = playback.addBoundaryTimeObserver(
+                forTimes: [NSValue(time: Self.closedFrameTime)], queue: .main, using: onReveal
+            )
             player = playback
         }
         .task(id: front != nil && player != nil) {
-            guard let front, let asset = player?.currentItem?.asset else { return }
-            guard let face = front.snapshot() else { onFailure(); return }
+            guard let front, player != nil else { return }
+            guard let face = front.movieFace else { onFailure(); return }
             do {
-                let video = try await GardenComposite.makeComposition(asset: asset, face: face)
+                let prepared = try await GardenOverlay.load(face: face)
                 try Task.checkCancellation()
-                composition = video
+                overlay = prepared
             } catch {
                 if !Task.isCancelled { onFailure() }
             }
         }
         .task(id: playback) {
-            guard let player, let item = player.currentItem else { return }
+            guard !Task.isCancelled, playback.surfaceReady, let player, let item = player.currentItem else { return }
             guard playback.active else { player.pause(); return }
             switch playback.phase {
             case .introduction:
                 player.play()
-            case .held:
-                player.pause()
-                await player.seek(to: Self.closedFrameTime, toleranceBefore: .zero, toleranceAfter: .zero)
             case .opening:
-                if !openingStarted {
+                // Change the end bound only at the sealed card, never during
+                // the opening shot. Skip uses this same handoff.
+                let release = playback.canOpen && item.forwardPlaybackEndTime.isNumeric
+                if release || item.currentTime() < Self.closedFrameTime {
                     player.pause()
-                    guard let composition else {
-                        await player.seek(to: Self.closedFrameTime, toleranceBefore: .zero, toleranceAfter: .zero)
-                        return
-                    }
-                    item.videoComposition = composition
-                    item.forwardPlaybackEndTime = .invalid
+                    if release { item.forwardPlaybackEndTime = .invalid }
                     let positioned = await player.seek(to: Self.closedFrameTime, toleranceBefore: .zero,
                                                        toleranceAfter: .zero)
-                    guard positioned, !Task.isCancelled else { return }
-                    openingStarted = true
+                    guard !Task.isCancelled else { return }
+                    guard positioned else { onFailure(); return }
                 }
-                player.play()
+                if playback.canOpen { player.play() } else { player.pause() }
             case .finished:
                 player.pause()
             }
         }
         .onDisappear {
+            if let revealObserver { player?.removeTimeObserver(revealObserver) }
+            revealObserver = nil
             player?.pause()
             player?.replaceCurrentItem(with: nil)
             player = nil
-            composition = nil
-            openingStarted = false
+            overlay = nil
+            surfaceReady = false
+            overlayInstalled = false
         }
     }
 }

@@ -2,7 +2,7 @@
 import Foundation
 
 enum GardenIdentity: String, CaseIterable, Sendable {
-    case star, magician, world, sun, bloom
+    case gunner, nomad
 }
 
 /// A private illustration choice, never a new assertion about the person.
@@ -41,14 +41,16 @@ struct GardenReading: Equatable, Sendable {
         let ranked = confirmed.subtracting(withheld)
             .filter { !hidden.contains($0.subject) && !hidden.contains($0.label.lowercased()) }
             .sorted { $0.label < $1.label }
-        var result = GardenReading(identity: .bloom, highlights: [])
+        // With no matching confirmation, show a collection illustration without a rationale.
+        var result = GardenReading(identity: .nomad, highlights: [])
         var best = 0
         for identity in GardenIdentity.allCases {
             var seen = Set<String>()
-            let labels = ranked.filter {
+            let themes = ranked.filter {
                 $0.identity == identity && seen.insert($0.theme).inserted
-            }.prefix(2).map(\.label)
-            let score = labels.count
+            }
+            let score = themes.count
+            let labels = themes.prefix(2).map(\.label)
             // Equal support follows the visible labels, independent of case
             // order, import order, opaque receipt IDs and randomized hashes.
             if score > best || (score == best && labels.lexicographicallyPrecedes(result.highlights)) {
@@ -119,30 +121,15 @@ struct GardenReading: Equatable, Sendable {
                 entries[label.lowercased()] = Cue(identity: identity, theme: labels[0], label: label)
             }
         }
-        theme(.star, "Creativity", "Imagination", "Creative thinking", "Daydreaming")
-        theme(.star, "Creative writing", "Storytelling", "Poetry", "Fantasy", "Science fiction", "Fiction")
-        theme(.star, "Art", "Drawing", "Painting", "Illustration", "Sketching", "Photography", "Design")
-        theme(.star, "Cinema", "Film", "Films", "Animation", "Filmmaking", "Anime")
-        theme(.star, "Music", "Songwriting", "Composing", "Jazz", "Classical music", "Music production",
-              "K-pop", "J-pop", "Cantopop", "Indie pop", "R&B", "Hip-hop", "Hip hop", "Electronic music")
-
-        theme(.magician, "Curiosity", "Learning", "Learning by doing", "Experimenting", "Problem solving",
+        theme(.gunner, "Curiosity", "Learning", "Learning by doing", "Experimenting", "Problem solving",
               "Hands-on learning", "Learning a skill", "Taking a class")
-        theme(.magician, "Making things", "DIY", "Woodworking", "Crafts", "Pottery", "Ceramics",
-              "Ceramics class", "Knitting", "Sewing", "Crochet")
-        theme(.magician, "Building things", "Engineering", "Coding", "Programming", "Robotics")
-        theme(.magician, "Cooking", "Baking", "Bread making", "Gardening")
+        theme(.gunner, "Studying", "Exam preparation", "Test prep", "MCAT", "MCAT prep")
+        theme(.gunner, "Research", "Science", "Biology", "Chemistry", "Physics")
 
-        theme(.world, "Exploring", "Exploring new places", "Trying new things", "Adventure", "Travel",
+        theme(.nomad, "Exploring", "Exploring new places", "Adventure", "Travel",
               "Travelling", "Traveling", "Road trips", "Backpacking", "Places you’ve visited")
-        theme(.world, "Hiking", "Camping", "The outdoors", "Nature walks", "Trekking")
-        theme(.world, "Languages", "Language learning", "Learning languages", "Other cultures", "World history")
-        theme(.world, "Trying new foods", "Exploring new cuisines", "Street food")
-
-        theme(.sun, "Meeting new people", "Bringing people together", "Socializing", "Making friends")
-        theme(.sun, "Hosting", "Hosting friends", "Dinner parties", "Game nights", "Board game nights")
-        theme(.sun, "Live music", "Concerts", "Music festivals", "Festivals", "Karaoke", "Dancing", "Singing")
-        theme(.sun, "Community", "Teamwork", "Collaboration", "Volunteering", "Team sports")
+        theme(.nomad, "Hiking", "Camping", "The outdoors", "Nature walks", "Trekking")
+        theme(.nomad, "Other cultures", "Exploring new cuisines", "Street food")
         return entries
     }()
 }
