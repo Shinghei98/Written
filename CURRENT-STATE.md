@@ -13,7 +13,7 @@ Build 85 includes [migrations](supabase/migrations) through **0535**.
 The latest four add Memory term identity, Favourite responses, sticker checkout
 and story progress. [Migration 0536](supabase/migrations/0536_favourite_claim_feedback.sql)
 is deployed to the pilot. The worker loaded the Favourite update with an empty queue.
-Build 86 adds the Memories star to the internal iPhone app.
+Apple accepted [build 86 for internal TestFlight](https://appstoreconnect.apple.com/apps/6795311162/testflight/ios) from commit `0ee76d6` and started processing it. The signed app includes the Favourite label in Memories.
 
 ## Favourite feedback
 
@@ -28,5 +28,4 @@ Blind replays omit this context.
 The [Favourite contract](tools/test_favourite_claim_flow.py) exercised the deployed
 swipe and Memories endpoints with a rolled-back fictional account. It checked
 retries, hiding, edits, study labels and the next global request without a model call.
-The internal iPhone simulator build, Swift claim checks and 191 Python regression
-tests passed.
+The Swift claim checks and all 193 Python release tests passed, including the two Favourite contract tests.
