@@ -399,8 +399,20 @@ def same_manifest(before, after):
     return _json(original) == _json(latest)
 
 
-def _verify(remote, owner, selected, state, manifest, *, private_sol=False):
-    if _state(remote, owner, selected, private_sol=private_sol) != state:
+def _verify(remote, owner, selected, state, manifest, *, private_sol=False, memory_regroup=False):
+    current = _state(remote, owner, selected, private_sol=private_sol)
+    if memory_regroup:
+        # Only a first-party regroup may compare a newer app's cohort marker.
+        # Validate the actual markers before ignoring their build difference.
+        old, new = (json.loads(s[0]) for s in (state, current))
+        for grant in (old, new):
+            _validate_scope(owner, grant, selected)
+            if grant["schema"] != IMPORT_SCHEMA:
+                raise Refused("An internal import is required for this regroup.")
+        if int(new["build"]) < int(old["build"]) or dict(new, build=old["build"]) != old:
+            raise Refused("The archived internal import changed.")
+        current = (state[0], *current[1:])
+    if current != state:
         raise Refused("Import, source decision or connections changed. Discard this run.")
     if manifest is not None:
         latest = remote.storage(owner, "manifest.json")
@@ -470,11 +482,12 @@ def live_observations(remote, *, owner_id, key):
     return list(cards.values())
 
 
-def run(remote, *, owner_id, sources=None, output=None, recheck=None, before_records=None):
+def run(remote, *, owner_id, sources=None, output=None, recheck=None, before_records=None, memory_regroup=False):
     owner = UUID(str(owner_id))
     requested = None if sources is None else set(sources)
     if (owner.int == 0 or (requested is not None and not (requested and requested <= SUPPORTED))
-            or (output is None) == (recheck is None)):
+            or (output is None) == (recheck is None)
+            or (memory_regroup and (recheck is None or requested is not None))):
         raise Refused("Select an owner, supported sources and one mode.")
     if recheck is not None:
         if recheck.is_symlink() or (recheck / "photos").is_symlink():
@@ -486,10 +499,10 @@ def run(remote, *, owner_id, sources=None, output=None, recheck=None, before_rec
                  snapshot.get("superseded_preset_version"))
         selected = {c["source"] for c in snapshot["connections"]}
         manifest = _bytes(recheck / "photos" / "manifest.json") if "photos" in selected else None
-        _verify(remote, owner, requested, saved, manifest, private_sol=True)
+        _verify(remote, owner, requested, saved, manifest, private_sol=True, memory_regroup=memory_regroup)
         if before_records:
             before_records(selected)
-        _verify_activity(remote, owner, snapshot, recheck, full=bool(before_records))
+        _verify_activity(remote, owner, snapshot, recheck, full=memory_regroup or bool(before_records))
         return
     if os.path.lexists(output):
         raise Refused("Choose a new private output directory.")

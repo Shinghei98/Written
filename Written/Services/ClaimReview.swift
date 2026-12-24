@@ -132,7 +132,7 @@ struct ReviewClaim: Decodable, Hashable, Identifiable, Sendable {
     private let memoryLists: [String]?
     fileprivate let evidenceScore: Int?
     private let termID: String?
-    private let termLabel: String?
+    let termLabel: String?
     private let termAction: String?
 
     var kind: String { isQuestion ? "question" : claimKind }

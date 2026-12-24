@@ -7,7 +7,7 @@ import ontology_deck
 import memory_lists
 import swipe_receipts as receipts
 from written_ontology import public_names, sol_recall, observation_rows
-from written_ontology.v1 import diagnosticity
+from written_ontology.v1 import diagnosticity, memory_terms
 from written_ontology.v1.claims import alias_key
 
 
@@ -42,6 +42,13 @@ def claim_id(claim):
     kind = {"pattern":"other", "interest":"interest", "experience":"experience"}[claim["kind"]]
     normalized = _line(unicodedata.normalize("NFKC", _line(claim["label"]))).casefold()
     return "K"+receipts.digest([kind, normalized])[:32]
+
+
+def projected_id(claim, decision, correction_ids=None, *, inventory=None):
+    correction = (correction_ids or {}).get(claim["id"])
+    if correction and not (inventory and decision.get("memory_term") and inventory.ambiguous_subject(claim)):
+        return correction
+    return memory_terms.proposition_id(claim, decision, inventory=inventory) or claim_id(claim)
 
 
 def _correction_ids(claims, review):
@@ -96,7 +103,7 @@ def _correction_ids(claims, review):
     return {ref: "K"+keys[0][:32] for ref, keys in matches.items() if len(keys) == 1}
 
 
-def project(report, digest, excluded, *, names=None, correction_ids=None):
+def project(report, digest, excluded, *, names=None, correction_ids=None, origin_rows=None):
     """Preserve rank and all cited records, independent of the much smaller swipe deck."""
     excluded = set(excluded)
     index = {r["id"]:r for r in report["evidence"]}
@@ -106,6 +113,10 @@ def project(report, digest, excluded, *, names=None, correction_ids=None):
         del index[key]
     groups, origins, seen, displays = {}, {}, set(), {}
     rankings = defaultdict(list)
+    terms = defaultdict(dict)
+    eligibility = report.get("eligibility", {})
+    permitted = [c for c in report["claims"] if excluded.isdisjoint(c["ids"])]
+    inventory = memory_terms.TermInventory(permitted, eligibility, names=names)
     for c in report["claims"]:
         ids = c["ids"]
         if c["id"] in seen or not ids or len(ids) != len(set(ids)):
@@ -125,7 +136,13 @@ def project(report, digest, excluded, *, names=None, correction_ids=None):
             label = public_names.display(label)
         if not label or c["confidence"] not in ("supported","tentative"):
             raise ValueError("Invalid review claim")
-        key = (correction_ids or {}).get(c["id"]) or claim_id(c)
+        decision = memory_terms.decision_for(c, eligibility)
+        key = projected_id(c, decision, correction_ids, inventory=inventory)
+        term = inventory.coordinates(c)
+        if term:
+            terms[key][term["term_id"], term["term_action"]] = term
+        else:
+            terms[key][None] = None
         group = groups.setdefault(key, dict(id=key, kind=kind, label=label,
             reason=_line(c["reason"]), confidence=c["confidence"], model=report["model"], evidence={}))
         # Evidence strength and user confirmation are independent. Where the
@@ -133,6 +150,8 @@ def project(report, digest, excluded, *, names=None, correction_ids=None):
         if group["confidence"] == "tentative" and c["confidence"] == "supported":
             group.update(confidence="supported", reason=_line(c["reason"]))
         origins.setdefault(key, []).append(c["id"])
+        if origin_rows is not None:
+            origin_rows.setdefault(key, []).append(dict(c, _subject_id=inventory.subject_id(c)))
         rankings[key].append((c["confidence"], memory_lists.metadata(report, c, index)))
         for i in ids:
             if i not in index:
@@ -147,6 +166,11 @@ def project(report, digest, excluded, *, names=None, correction_ids=None):
         # List coordinates describe the existing claim. Editing and evidence
         # drill-down still use the same receipt, including for archived reports.
         ranked = [entry for tier, entry in rankings[key] if tier == group["confidence"]]
+        # Old flat reports may have collapsed multiple actions into one receipt.
+        # A mixed receipt cannot be assigned a more specific identity retroactively.
+        coordinates = list(terms[key].values())
+        if len(coordinates) == 1 and coordinates[0]:
+            group.update(coordinates[0])
         group["memory_lists"] = sorted({label for entry in ranked for label in entry["memory_lists"]})
         group["evidence_score"] = max((entry["evidence_score"] for entry in ranked
                                        if entry["evidence_score"] is not None), default=None)
@@ -170,7 +194,7 @@ def question_evidence(cards, delivery, index):
     return result
 
 
-def inventory(report, digest, excluded, *, review=None):
+def inventory(report, digest, excluded, *, review=None, origin_rows=None):
     names = {}
     correction_ids = {}
     if review is not None and "outcomes" in review:
@@ -196,6 +220,6 @@ def inventory(report, digest, excluded, *, review=None):
         claims = [c for c in report["claims"] if routes.get(c["id"]) in ("ask", "internal", "infer")]
         report = dict(report, claims=claims)
         correction_ids = _correction_ids(claims, review)
-    claims, index = project(report, digest, excluded, names=names, correction_ids=correction_ids)
+    claims, index = project(report, digest, excluded, names=names, correction_ids=correction_ids, origin_rows=origin_rows)
     withheld = [receipts.record(row)["id"] for row in report["evidence"] if row["id"] in excluded]
     return claims, index, withheld

@@ -988,14 +988,15 @@ actor RawArchive {
 
     #if WRITTEN_INTERNAL_RECALL
     /// The source summary can arrive before its replay pages and manifest.
-    func finishImports(owner: String) async -> Bool {
-        guard AppConfig.rawArchiveEnabled else { return true }
-        guard AccountScope.current == owner, !erasingOwners.contains(owner),
-              !flushingReplayArchives.contains(owner) else { return false }
+    func finishImports(owner: String) async -> PersonalityImportWindow.UploadState {
+        guard AppConfig.rawArchiveEnabled else { return .ready }
+        guard !Task.isCancelled, AccountScope.current == owner, !erasingOwners.contains(owner) else { return .blocked }
+        if flushingReplayArchives.contains(owner) { return .transferring }
         await flushReplayArchives()
-        return !Task.isCancelled && AccountScope.current == owner && !erasingOwners.contains(owner)
-            && !flushingReplayArchives.contains(owner)
-            && !staged(for: owner).contains(where: { permittedReplaySource(for: $0) != nil })
+        guard !Task.isCancelled, AccountScope.current == owner, !erasingOwners.contains(owner) else { return .blocked }
+        if flushingReplayArchives.contains(owner) { return .transferring }
+        let unsent = staged(for: owner).contains { permittedReplaySource(for: $0) != nil }
+        return unsent ? .blocked : .ready
     }
     #endif
 

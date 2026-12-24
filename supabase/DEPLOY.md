@@ -369,8 +369,9 @@ the Storage API. Use this migration only with a local Supabase stack.
 ## Internal X replay pilot (0490, 0493, 0497)
 
 Use an X **Native App** registration with the exact callback
-`com.written.datingapp.x://oauth/callback`. Pass its public OAuth 2.0 Client
-ID as `WRITTEN_X_NATIVE_CLIENT_ID` to a Debug or internal TestFlight build. The previous loopback
+`com.written.datingapp.x://oauth/callback`. The Written target supplies its public OAuth 2.0 client ID through
+`WRITTEN_X_NATIVE_CLIENT_ID` for Debug and Release. X is enabled in Debug and
+internal TestFlight builds. The previous loopback
 test's confidential registration and tokens stay separate from the native app.
 Confirm that the X-approved use case covers storing the consented snapshots
 for private, non-sensitive, user-specific analysis before running the pilot

@@ -18,6 +18,8 @@ enum GardenPalette {
     static let muted = Color(red: 0.431, green: 0.416, blue: 0.388)
     static let gold = Color(red: 0.549, green: 0.478, blue: 0.333)
     static let card = Color(red: 0.988, green: 0.980, blue: 0.965)
+    static let connectedSurface = card.opacity(0.7)
+    static let connectedBorder = gold.opacity(0.22)
 
     /// The two sides of a conversation. Both carry white text.
     ///

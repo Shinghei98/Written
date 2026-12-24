@@ -83,25 +83,26 @@ enum LibraryPhotoUploader {
 
     /// PhotosStatus covers local labels only. Wait for the JPEGs and the
     /// final inventory as well. Optional future place lookups are independent.
-    static func uploadsFinished(owner: String) async -> Bool {
+    static func finishUploads(owner: String) async -> PersonalityImportWindow.UploadState {
         let key = uploadedKey(owner)
-        guard AccountScope.current == owner, await !gate.busy(owner: owner) else { return false }
+        guard !Task.isCancelled, AccountScope.current == owner else { return .blocked }
+        if await gate.busy(owner: owner) { return .transferring }
         let queued = await BackgroundUploads.shared.inFlight()
-        guard !queued.contains(where: {
+        if queued.contains(where: {
             $0.hasPrefix("library-photos|\(key)|") || $0.hasPrefix("library-manifest|\(key)|")
-        }) else { return false }
+        }) { return .transferring }
         #if DEBUG && WRITTEN_PHOTO_TIMING
-        if PhotoTiming.frozenSample { return !Task.isCancelled && AccountScope.current == owner }
+        if PhotoTiming.frozenSample { return !Task.isCancelled && AccountScope.current == owner ? .ready : .blocked }
         #endif
         let defaults = UserDefaults.standard
         let pending = hasPendingPhotos(owner: owner)
-        guard pending || defaults.string(forKey: manifestKey(key)) != nil else { return true }
-        guard !Task.isCancelled, AccountScope.current == owner else { return false }
+        guard pending || defaults.string(forKey: manifestKey(key)) != nil else { return .ready }
+        guard !Task.isCancelled, AccountScope.current == owner else { return .blocked }
         // A background transfer may have completed since the last inventory
         // was written, or failed while the phone was away. Reconcile it.
         defaults.set(true, forKey: owedKey(owner))
-        resumeIfOwed()
-        return false
+        let scheduled = resumeIfOwed()
+        return scheduled && PhotosDistiller.hasAccess ? .transferring : .blocked
     }
     #endif
 
@@ -147,16 +148,18 @@ enum LibraryPhotoUploader {
     private static let gate = Gate()
 
     /// Called on every foreground: carries on an unfinished run, nothing else.
-    static func resumeIfOwed() {
-        guard let owner = SupabaseAuth.storedUserID else { return }
+    @discardableResult
+    static func resumeIfOwed() -> Bool {
+        guard let owner = SupabaseAuth.storedUserID else { return false }
         #if WRITTEN_INTERNAL_RECALL
-        guard currentScope(owner: owner) else { return }
+        guard currentScope(owner: owner) else { return false }
         // A profile picture or a different account's permission is not a library import.
-        guard UserDefaults.standard.bool(forKey: owedKey(owner)) else { return }
+        guard UserDefaults.standard.bool(forKey: owedKey(owner)) else { return false }
         #else
-        guard UserDefaults.standard.object(forKey: owedKey(owner)) as? Bool != false else { return }
+        guard UserDefaults.standard.object(forKey: owedKey(owner)) as? Bool != false else { return false }
         #endif
         Task.detached(priority: .utility) { await gate.run(owner: owner) }
+        return true
     }
 
     static func startAfterImport(owner: String, resuming: Bool) {

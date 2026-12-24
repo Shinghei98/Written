@@ -139,6 +139,38 @@ class ExportTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             export.run(self.remote, owner_id=OWNER, sources=["steam"], recheck=self.out)
 
+    def test_first_party_regroup_rechecks_all_records_despite_newer_build(self):
+        self.remote.grant = None
+        export.run(self.remote, owner_id=OWNER, output=self.out)
+        archived = (self.out/"consent.json").read_bytes()
+        self.remote.marker["build"] = str(int(self.remote.marker["build"])+1)
+        args = dict(owner_id=OWNER, recheck=self.out)
+        with self.assertRaises(export.Refused):
+            export.run(self.remote, **args)
+        export.run(self.remote, **args, memory_regroup=True)
+        self.remote.rows[0]["name"] += " changed"
+        with self.assertRaisesRegex(export.Refused, "Source records changed"):
+            export.run(self.remote, **args, memory_regroup=True)
+        self.assertEqual(archived, (self.out/"consent.json").read_bytes())
+
+    def test_regroup_rejects_downgrade_wrong_owner_or_new_permissions(self):
+        self.remote.grant = None
+        self.remote.marker["build"] = "99"
+        export.run(self.remote, owner_id=OWNER, output=self.out)
+        original = self.remote.marker.copy()
+        for changes in (dict(build="98"),dict(build="100",purpose="another"),
+                        dict(build="100",owner_id=OTHER),dict(build="unknown"),
+                        dict(build="100",active=True)):
+            self.remote.marker = dict(original,**changes)
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                export.run(self.remote, owner_id=OWNER, recheck=self.out, memory_regroup=True)
+        self.remote.marker = dict(original,build="100")
+        self.remote.links[0]["record_count"] += 1
+        with self.assertRaisesRegex(ValueError, "connections changed"):
+            export.run(self.remote, owner_id=OWNER, recheck=self.out, memory_regroup=True)
+        with self.assertRaises(ValueError):
+            export.run(self.remote, owner_id=OWNER, output=self.base/"new", memory_regroup=True)
+
     def personality(self, provider=None, *, upgraded=False):
         entries = [
             ["e01", "s01", "g01", "2024", "did", "I visited the pottery workshop."],

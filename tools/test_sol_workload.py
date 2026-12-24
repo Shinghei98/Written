@@ -53,7 +53,7 @@ class Workload(TestCase):
     def test_transport_retry_keeps_valid_siblings_and_signed_cache_once(self):
         raw = dict(findings=[direct("activity", "PRIVATE rowing", 1)[1]])
         packet = sol_wire.encode(self.job, raw)
-        packet["f"].append({"s": ["PRIVATE malformed"]})
+        packet["terms"][0]["c"].append({"s": ["PRIVATE malformed"]})
         calls = []
         with patch.object(sol, "_run_codex", side_effect=[sol.AnalysisError("network"), packet]) as model, \
                 patch.object(sol.time, "sleep"):

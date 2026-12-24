@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		03CC840A44A140ACBF48B101 /* StripeApplePay in Frameworks */ = {isa = PBXBuildFile; productRef = 03CC840A44A140ACBF48B102 /* StripeApplePay */; };
 		9EA95CBE302335E9003102BF /* NotificationService.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 9EA95CB7302335E9003102BF /* NotificationService.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
@@ -120,6 +121,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				03CC840A44A140ACBF48B101 /* StripeApplePay in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -222,6 +224,7 @@
 			);
 			name = Written;
 			packageProductDependencies = (
+				03CC840A44A140ACBF48B102 /* StripeApplePay */,
 			);
 			productName = Written;
 			productReference = A10000052E100005 /* Written.app */;
@@ -283,6 +286,9 @@
 				Base,
 			);
 			mainGroup = A10000032E100003;
+			packageReferences = (
+				03CC840A44A140ACBF48B103 /* stripe-ios */,
+			);
 			minimizedProjectReferenceProxies = 1;
 			preferredProjectObjectVersion = 77;
 			productRefGroup = A10000042E100004 /* Products */;
@@ -296,6 +302,22 @@
 			);
 		};
 /* End PBXProject section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		03CC840A44A140ACBF48B103 /* stripe-ios */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/stripe/stripe-ios.git";
+			requirement = { kind = exactVersion; version = 27.2.0; };
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		03CC840A44A140ACBF48B102 /* StripeApplePay */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 03CC840A44A140ACBF48B103 /* stripe-ios */;
+			productName = StripeApplePay;
+		};
+/* End XCSwiftPackageProductDependency section */
 
 /* Begin PBXResourcesBuildPhase section */
 		9E1CCFE4301AA8FA00DFEB22 /* Resources */ = {
@@ -383,7 +405,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = ShareToWritten/ShareToWritten.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 84;
+				CURRENT_PROJECT_VERSION = 85;
 				DEVELOPMENT_TEAM = 947DHTL37S;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = ShareToWritten/Info.plist;
@@ -413,7 +435,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = ShareToWritten/ShareToWritten.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 84;
+				CURRENT_PROJECT_VERSION = 85;
 				DEVELOPMENT_TEAM = 947DHTL37S;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = ShareToWritten/Info.plist;
@@ -443,7 +465,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 84;
+				CURRENT_PROJECT_VERSION = 85;
 				DEVELOPMENT_TEAM = 947DHTL37S;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = NotificationService/Info.plist;
@@ -472,7 +494,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 84;
+				CURRENT_PROJECT_VERSION = 85;
 				DEVELOPMENT_TEAM = 947DHTL37S;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = NotificationService/Info.plist;
@@ -623,7 +645,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Written.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 84;
+				CURRENT_PROJECT_VERSION = 85;
 				DEVELOPMENT_TEAM = 947DHTL37S;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -637,6 +659,7 @@
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "Written reads your workouts and activity to build your dating profile. Nothing is written back to Health, and your raw health records never leave this phone — only summaries such as your usual sport and typical wake time are saved to your account.";
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Written never writes anything to Apple Health. It only reads your workouts and activity to build your profile.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Written connects to your paired Mac for a one-time Disney+ import.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Written can save a sticker to your photo library when you choose Save Image.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Written analyses all the photos you allow to understand your activities and interests. Full access includes your entire camera roll. During internal testing, Written uploads reduced-size photos, dates and available place details to private servers for analysis.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Written shows the district you are in on your profile. It takes one reading, keeps only the district and city, and never follows your location.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Written records voice messages when you hold the microphone in a chat. Nothing is recorded until you hold it, and nothing is sent until you tap send.";
@@ -650,6 +673,7 @@
 				);
 				MARKETING_VERSION = 1.0.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.written.datingapp;
+				WRITTEN_X_NATIVE_CLIENT_ID = "eFVoMk9oRS0wdE5YQnlKcnNVYk06MTpjaQ";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
@@ -664,7 +688,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Written.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 84;
+				CURRENT_PROJECT_VERSION = 85;
 				DEVELOPMENT_TEAM = 947DHTL37S;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -677,6 +701,7 @@
 				INFOPLIST_KEY_NSContactsUsageDescription = "Written reads the names in your contacts only when you turn on Sync contacts, so it can block people you already know from seeing your profile. Names are matched on this phone; no phone numbers or email addresses are uploaded.";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "Written reads your workouts and activity to build your dating profile. Nothing is written back to Health, and your raw health records never leave this phone — only summaries such as your usual sport and typical wake time are saved to your account.";
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Written never writes anything to Apple Health. It only reads your workouts and activity to build your profile.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Written can save a sticker to your photo library when you choose Save Image.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Written analyses all the photos you allow to understand your activities and interests. Full access includes your entire camera roll. During internal testing, Written uploads reduced-size photos, dates and available place details to private servers for analysis.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Written shows the district you are in on your profile. It takes one reading, keeps only the district and city, and never follows your location.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Written records voice messages when you hold the microphone in a chat. Nothing is recorded until you hold it, and nothing is sent until you tap send.";
@@ -690,6 +715,7 @@
 				);
 				MARKETING_VERSION = 1.0.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.written.datingapp;
+				WRITTEN_X_NATIVE_CLIENT_ID = "eFVoMk9oRS0wdE5YQnlKcnNVYk06MTpjaQ";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
@@ -701,7 +727,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 84;
+				CURRENT_PROJECT_VERSION = 85;
 				DEVELOPMENT_TEAM = 947DHTL37S;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
@@ -719,7 +745,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 84;
+				CURRENT_PROJECT_VERSION = 85;
 				DEVELOPMENT_TEAM = 947DHTL37S;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;

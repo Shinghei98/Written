@@ -44,6 +44,7 @@ from private_storage import PrivateStorage, StorageFailure, is_manifest_page, ma
 from prepare_internal_recall import PHOTO_VISIBILITY, PILOT_PHOTO_LIMIT, PILOT_PHOTO_POLICY, _bytes, prepare
 from publish_personality_result import _publish, verified_proof, verified_receipt
 from run_sol_analysis import DIRECT, RequestExhausted
+from incremental_sol import Session, StoryPhase
 from written_ontology import sol_recall
 
 
@@ -62,6 +63,19 @@ def check(ok, message):
 
 def log(*args):
     print(time.strftime("%Y-%m-%d %H:%M:%S"), *args, flush=True)
+
+
+def advance_story_phase(project, job, phase):
+    """A retry can only advance the same unfinished job. Progress is advisory."""
+    try:
+        with project.connection(write=True) as db:
+            db.execute("""
+                update private.personality_jobs set story_phase=%s
+                 where user_id=%s and import_id=%s and revision=%s and completed_at is null
+                   and story_phase<%s
+            """, (int(phase), project.owner, job["import_id"], job["revision"], int(phase)))
+    except psycopg.Error as error:
+        log("Could not report story phase", phase, type(error).__name__)
 
 
 def check_selection(db):
@@ -182,7 +196,6 @@ class Project:
               "Private cache required")
 
     def session(self):
-        from incremental_sol import Session
         return Session(self.cache_root, self.cache_secret, ontology=DIRECT,
                        exhausted=getattr(self, "exhausted", None))
 
@@ -724,6 +737,7 @@ def drain(project, *, check_only=False):
             started = time.monotonic()
             verification = SourceGuard(project, lambda: database(project.project), job=job)
             lifetime.callback(verification.close)
+            advance_story_phase(project, job, StoryPhase.READING)
             run = prepare_job(project, folder, job, verification=verification)
             prepared = time.monotonic()
             workload.event(project, "job_prepared")
@@ -732,11 +746,14 @@ def drain(project, *, check_only=False):
                     sol_recall.check_verification(run)
                 except (ValueError, OSError, KeyError, TypeError) as exc:
                     raise Rebuild("Invalid or outdated verification marker") from exc
+                advance_story_phase(project, job, StoryPhase.CONSOLIDATING)
             else:
                 from run_sol_analysis import analyze
                 # Slow downloads or OCR may have outlived the original snapshot.
                 verification(force=True)
-                analyze(run, before_send=verification, incremental=project.session(), ontology=DIRECT)
+                session = project.session()
+                session.report_story_phase = lambda phase: advance_story_phase(project, job, phase)
+                analyze(run, before_send=verification, incremental=session, ontology=DIRECT)
             analyzed = time.monotonic()
             workload.event(project, "job_analyzed")
             finish(project, folder, job, verification=verification)

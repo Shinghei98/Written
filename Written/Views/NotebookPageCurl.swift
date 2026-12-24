@@ -5,7 +5,6 @@ import UIKit
 /// UIKit owns the forward curl, including cancellation. After it settles,
 /// the notebook displays the sticker sheet with its own swipe-to-return.
 struct NotebookPageCurl<Sheet: View>: UIViewControllerRepresentable {
-    @Binding var turning: Bool
     let first: Sheet
     let second: Sheet
     let onOpen: () -> Void
@@ -28,7 +27,7 @@ struct NotebookPageCurl<Sheet: View>: UIViewControllerRepresentable {
     func updateUIViewController(_ pager: UIPageViewController, context: Context) {
         let coordinator = context.coordinator
         coordinator.onOpen = onOpen
-        guard !turning else { return }
+        guard !coordinator.isTurning else { return }
         coordinator.first.rootView = first
         coordinator.second.rootView = second
     }
@@ -38,13 +37,12 @@ struct NotebookPageCurl<Sheet: View>: UIViewControllerRepresentable {
         let first: UIHostingController<Sheet>
         let second: UIHostingController<Sheet>
         var onOpen: () -> Void
-        @Binding var turning: Bool
+        private(set) var isTurning = false
 
         init(_ notebook: NotebookPageCurl) {
             first = UIHostingController(rootView: notebook.first)
             second = UIHostingController(rootView: notebook.second)
             onOpen = notebook.onOpen
-            _turning = notebook.$turning
             super.init()
             for sheet in [first, second] {
                 if #available(iOS 16.4, *) { sheet.safeAreaRegions = [] }
@@ -63,12 +61,12 @@ struct NotebookPageCurl<Sheet: View>: UIViewControllerRepresentable {
         }
 
         func pageViewController(_ pager: UIPageViewController, willTransitionTo pending: [UIViewController]) {
-            turning = true
+            isTurning = true
         }
 
         func pageViewController(_ pager: UIPageViewController, didFinishAnimating finished: Bool,
                                 previousViewControllers: [UIViewController], transitionCompleted completed: Bool) {
-            turning = false
+            isTurning = false
             if completed, pager.viewControllers?.first === second { onOpen() }
         }
     }

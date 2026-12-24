@@ -1,4 +1,4 @@
-// swiftc -D WRITTEN_INTERNAL_RECALL Written/Services/{ClaimReview,GardenIdentity}.swift tools/test_garden_identity.swift -o /tmp/garden-check && /tmp/garden-check
+// swiftc -D WRITTEN_INTERNAL_RECALL Written/Services/{ClaimReview,GardenIdentity,GardenMusicSticker}.swift tools/test_garden_identity.swift -o /tmp/garden-check && /tmp/garden-check
 #if WRITTEN_INTERNAL_RECALL
 import Foundation
 
@@ -15,21 +15,76 @@ import Foundation
          "correction": correction as Any]
     }
 
-    static func resolve(_ rows: [Row], ready: Bool = true, unavailable: Bool = false) throws -> GardenReading {
+    static func page(_ rows: [Row], ready: Bool = true, unavailable: Bool = false) throws -> ClaimReviewPage {
         let items = rows.enumerated().map { index, row in
             var item = row
             let prefix = row["question"] as? Bool == true ? "Q" : (row["added"] as? Bool == true ? "U" : "K")
             item["id"] = prefix + String(format: prefix == "Q" ? "%024x" : "%032x", index)
             return item
         }
-        let page = try ClaimReviewPage.decode([["payload": ["items": items, "ready": ready,
-                                                              "unavailable": unavailable]]])
-        return GardenReading.resolve(page)
+        return try ClaimReviewPage.decode([["payload": ["items": items, "ready": ready,
+                                                        "unavailable": unavailable]]])
+    }
+
+    static func resolve(_ rows: [Row], ready: Bool = true, unavailable: Bool = false) throws -> GardenReading {
+        GardenReading.resolve(try page(rows, ready: ready, unavailable: unavailable))
+    }
+
+    static func checkMusicSticker() throws {
+        func check(_ expected: String?, _ tags: [[String]], claims: [Row] = [], artistCount: Int = 2) throws {
+            let tracks = tags.enumerated().map { index, genres in
+                GardenMusicSticker.Track(artist: "artist \(index % artistCount)", genres: Set(genres))
+            }
+            let result = GardenMusicSticker.word(tracks: tracks, claims: try page(claims).items)
+            precondition(result == expected, "Expected \(String(describing: expected)), got \(String(describing: result))")
+        }
+
+        let kpop = Array(repeating: ["Pop", "K-pop", "Korean Pop"], count: 5)
+        try check("KPOP", kpop + Array(repeating: [], count: 7))
+        try check(nil, kpop + Array(repeating: [], count: 8))
+        try check(nil, Array(kpop.prefix(4)))
+        try check(nil, kpop, artistCount: 1)
+        try check(nil, Array(repeating: ["Pop music", "Top 40"], count: 15))
+        try check("CLASSIC", Array(repeating: ["Classical music"], count: 5))
+        try check("DEATH", Array(repeating: ["Death metal"], count: 5))
+        try check("JAZZ", kpop + Array(repeating: ["Jazz"], count: 6))
+        try check("JAZZ", kpop, claims: [row("Favorite music genre: Jazz", added: true)])
+        try check("JAZZ", [], claims: [row("My favorite music genre is Jazz", answer: "yes")])
+        try check(nil, [], claims: [row("Do you like K-pop?", answer: "yes")])
+        try check(nil, [], claims: [row("Favorite music genre: K-pop")])
+        try check(nil, kpop, claims: [row("K-pop", hidden: true)])
+        try check(nil, kpop, claims: [row("Do you like K-pop?", answer: "no")])
+        try check(nil, kpop, claims: [row("K-pop", answer: "neutral")])
+        try check("JAZZ", kpop, claims: [row("Favorite music genre: K-pop", correction: "Favorite music genre: Jazz")])
+        print("Music sticker checks passed for genre concentration, labels, favorites and review decisions.")
     }
 
     static func main() throws {
+        try checkMusicSticker()
         precondition(Set(GardenIdentity.allCases) == [.gunner, .nomad])
         let fallback = GardenReading(identity: .nomad, highlights: [])
+        var nomad = GardenReading(identity: .nomad, highlights: ["Exploring"])
+        let note = "Two hours after finals and you’re spotted at Lambert Airport again. The lack of direct flights never stops you from following your nomadic spirit."
+        let preparedBody = note + " Oslo, Kyoto… do you ever unpack?"
+        nomad.nomadNote = preparedBody
+        precondition(nomad.notebookParagraphs == [preparedBody, "With love,\nWritten"])
+        precondition(fallback.notebookParagraphs == [note, "With love,\nWritten"])
+        let hongKong = row("Hometown: Hong Kong", kind: "other", added: true)
+        let texas = row("Are you from Texas?", answer: "yes")
+        let stamp = try resolve([hongKong, row("Chemistry", answer: "yes")])
+        precondition(stamp.originStamp == .hongKong && stamp.identity == .gunner)
+        let stateOnly = try resolve([texas])
+        precondition(stateOnly.originStamp == .texas && stateOnly.identity == .nomad)
+        let visitOnly = try resolve([row("Have you ever been to Hong Kong?", answer: "yes"),
+                                     row("Studying in Texas", added: true)])
+        precondition(visitOnly.originStamp == nil)
+        for rows in [[hongKong, texas], [texas, row("I grew up in Texas", hidden: true)],
+                     [row("Are you from Texas?")], [row("I grew up in Paris", added: true)]] {
+            let reading = try resolve(rows)
+            precondition(reading.originStamp == nil)
+        }
+        let corrected = try resolve([hongKong, row("Hometown: Hong Kong", correction: "Hometown: Texas")])
+        precondition(corrected.originStamp == .texas)
         let yes = row("Do you enjoy ＣＨＥＭＩＳＴＲＹ?", answer: "yes", count: 0)
         let preview = try resolve([yes], ready: false)
         precondition(preview == GardenReading(identity: .gunner, highlights: ["Chemistry"]))
@@ -101,6 +156,12 @@ import Foundation
         let pending = try resolve([row("MCAT")], ready: false)
         let empty = try resolve([])
         precondition(pending == fallback && empty == fallback)
+        let revised = try page([row("Travel", answer: "yes"), row("Chemistry", hidden: true)])
+        let reopened = GardenReading.resolve(revised, keeping: .gunner)
+        precondition(reopened == GardenReading(identity: .gunner, highlights: []))
+        let mixedPage = try page(mixed)
+        let revisited = GardenReading.resolve(mixedPage, keeping: .nomad)
+        precondition(revisited == diverse)
         print("Gunner and Nomad checks passed for confirmed answers, edits, hidden topics, repetition, ties and fallback.")
     }
 }

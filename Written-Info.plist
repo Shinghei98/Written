@@ -2,8 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- Everything else this app declares lives in `INFOPLIST_KEY_*` build
-	     settings, and this file exists for the one key that cannot.
+	<!-- The app also uses `INFOPLIST_KEY_*` build settings.
 
 	     `INFOPLIST_KEY_NSUserActivityTypes` is not a name Xcode recognises, so
 	     setting it writes nothing at all — no error, no warning, and an
@@ -50,6 +49,10 @@
 	<string>$(WRITTEN_REVIEWER_CODE)</string>
 	<key>WrittenXNativeClientID</key>
 	<string>$(WRITTEN_X_NATIVE_CLIENT_ID)</string>
+	<key>FacebookAppID</key>
+	<string>1883248799488220</string>
+	<key>LSApplicationQueriesSchemes</key>
+	<array><string>instagram-stories</string></array>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

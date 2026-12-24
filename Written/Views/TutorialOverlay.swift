@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The coach marks that run once, during onboarding, over the garden and the
-/// dashboard.
+/// dashboard, and the first time the ambiguity deck opens.
 ///
 /// **A dimmed screen with holes in it, and one sentence.** Everything except the
 /// thing being pointed at is greyed; the thing itself keeps its own colour, so
@@ -24,10 +24,8 @@ import SwiftUI
 /// before it was true of the code: the blockers were empty, so taps passed
 /// through, while the dim went on covering everything.
 ///
-/// **Only during onboarding, and only once.** `isOnboarding` is the real gate:
-/// it is false for everybody past the sequence, and the sequence runs once
-/// because `Route` says so. `TutorialProgress` is the second line, so a person
-/// who leaves the garden and comes back does not start again.
+/// The garden is gated by onboarding; the ambiguity tour is gated by the first
+/// playable deck. Both resume at the next unfinished step.
 enum Tutorial {
 
     /// What a step points at. Views name themselves with `.tutorialTarget(_:)`
@@ -43,27 +41,35 @@ enum Tutorial {
         /// The row naming that branch, under the plant. "The button" — its
         /// `onTap` opens the same picker the badge does.
         case connectedBar
+        case ambiguityQuestion, ambiguityTrue, ambiguityFavourite, ambiguityFalse, ambiguityNeutral
 
-        /// **A circle for the badge, a rounded rectangle for everything else.**
-        ///
-        /// The badge is a circle inside square bounds, so a rounded rectangle
-        /// lights its four corners as well — parchment around a coin. Every
-        /// other target is a row or a card, which is a rectangle and is lit as
-        /// one.
-        ///
-        /// **Nothing here depends on the badge being frozen, and this comment
-        /// once said so while the opposite was true.** The bob was an `.offset`
-        /// — a render-time transform — so the badge moved and its layout frame,
-        /// which is what a hole is cut from, did not: it spent most of its cycle
-        /// outside its own spotlight, by 16.8 device pixels against 9 of
-        /// clearance. The reassurance was a description of the bug.
-        ///
-        /// It is true again now for the opposite reason. `GrowProfileView` adds
-        /// the bob to `.position`, which *is* layout, so the anchor carries it
-        /// and this window tracks the badge frame by frame. Freezing under a
-        /// coach mark is a decision about how it looks, not a condition for the
-        /// hole being right. `tools/badge_hole_check.py` is what keeps that true.
-        var isRound: Bool { self == .connectedBadge }
+        var spotlight: Spotlight {
+            switch self {
+            case .ambiguityTrue, .ambiguityFavourite, .ambiguityFalse, .ambiguityNeutral: return .answer
+            case .connectedBadge: return .badge
+            case .promptCard, .connectedBar, .ambiguityQuestion: return .panel
+            }
+        }
+    }
+
+    enum Spotlight: Shape {
+        case answer, badge, panel
+
+        var outset: CGFloat {
+            switch self {
+            case .answer: return 0
+            case .badge: return 3
+            case .panel: return 8
+            }
+        }
+
+        func path(in rect: CGRect) -> Path {
+            switch self {
+            case .answer: return Capsule().path(in: rect)
+            case .badge: return Circle().path(in: rect)
+            case .panel: return RoundedRectangle(cornerRadius: 16, style: .continuous).path(in: rect)
+            }
+        }
     }
 
     /// The sequence, in order. Each case carries its own sentence, because copy
@@ -73,6 +79,11 @@ enum Tutorial {
         case firstConnection
         case updateConnection
         case moreConnections
+        case ambiguityIntro
+        case ambiguityTrue
+        case ambiguityFavourite
+        case ambiguityFalse
+        case ambiguityNeutral
 
         static func < (a: Step, b: Step) -> Bool { a.rawValue < b.rawValue }
 
@@ -81,6 +92,11 @@ enum Tutorial {
             case .firstConnection:  return "Click here to make your first connection."
             case .updateConnection: return "Tap the icon or the button to update your connection."
             case .moreConnections:  return "More connections help us learn more about you."
+            case .ambiguityIntro: return "These cards help you check whether Written’s descriptions fit you. Tap the practice statement to begin."
+            case .ambiguityTrue: return "Tap True or swipe right when the description is correct."
+            case .ambiguityFavourite: return "Tap the star or swipe up when the description feels especially true of you."
+            case .ambiguityFalse: return "Tap False or swipe left when the description is incorrect."
+            case .ambiguityNeutral: return "Tap I don’t care or swipe down when the description doesn’t make sense to you."
             }
         }
 
@@ -103,56 +119,50 @@ enum Tutorial {
             case .firstConnection:  return [.promptCard]
             case .updateConnection: return [.connectedBadge, .connectedBar]
             case .moreConnections:  return [.promptCard]
+            case .ambiguityIntro: return [.ambiguityQuestion]
+            case .ambiguityTrue: return [.ambiguityTrue]
+            case .ambiguityFavourite: return [.ambiguityFavourite]
+            case .ambiguityFalse: return [.ambiguityFalse]
+            case .ambiguityNeutral: return [.ambiguityNeutral]
             }
         }
 
+        var tour: Tour {
+            switch self {
+            case .firstConnection, .updateConnection, .moreConnections: return .garden
+            case .ambiguityIntro, .ambiguityTrue, .ambiguityFavourite, .ambiguityFalse, .ambiguityNeutral:
+                return .ambiguity
+            }
+        }
+    }
 
+    enum Tour: String {
+        case garden = "written-tutorial-step"
+        case ambiguity = "written-ambiguity-tutorial-step"
     }
 
     /// How far somebody got. Account-scoped, so signing into a second account on
     /// one phone starts fresh — the same rule every other local store here
     /// follows, and the reason `AccountScope` exists.
     ///
-    /// **`UserDefaults` and no column, deliberately.** `0034` added columns for
-    /// the onboarding facts because a reinstall re-ran onboarding without them,
-    /// and that reasoning does not reach this: the tutorial only draws while
-    /// `isOnboarding`, so on a restored account it cannot appear whatever this
-    /// says. This exists to stop a repeat *within* a session, not across
-    /// devices.
+    /// Each tour resumes independently, on this device. Existing garden progress
+    /// keeps its original key and ordinals.
     enum Progress {
-        private static var key: String { AccountScope.key("written-tutorial-step") }
-
-        /// The last step somebody finished, or nil if they have seen none.
-        static var completed: Step? {
-            get {
-                guard let raw = UserDefaults.standard.object(forKey: key) as? Int else { return nil }
-                return Step(rawValue: raw)
-            }
-            set {
-                guard let newValue else {
-                    UserDefaults.standard.removeObject(forKey: key)
-                    return
-                }
-                UserDefaults.standard.set(newValue.rawValue, forKey: key)
-            }
-        }
-
-        /// True once this step has been shown and dismissed.
         static func hasSeen(_ step: Step) -> Bool {
-            guard let completed else { return false }
+            let key = AccountScope.key(step.tour.rawValue)
+            guard let raw = UserDefaults.standard.object(forKey: key) as? Int,
+                  let completed = Step(rawValue: raw), completed.tour == step.tour else { return false }
             return completed >= step
         }
 
         static func complete(_ step: Step) {
             guard !hasSeen(step) else { return }
-            completed = step
+            UserDefaults.standard.set(step.rawValue, forKey: AccountScope.key(step.tour.rawValue))
         }
 
-        /// Signing out clears it with everything else — see `signOutLocalState`.
-        static func clear() {
-            completed = nil
+        static func next(in tour: Tour) -> Step? {
+            Step.allCases.first { $0.tour == tour && !hasSeen($0) }
         }
-
     }
 }
 
@@ -203,33 +213,17 @@ struct TutorialOverlay: View {
     let step: Tutorial.Step
     let anchors: [Tutorial.Target: Anchor<CGRect>]
     let geometry: GeometryProxy
-    let advance: () -> Void
 
     /// Dark enough that the lit thing is obviously the subject, light enough
     /// that the rest of the page is still legible — somebody has to be able to
     /// see what they are being pointed *away* from to understand the pointing.
     private static let dim: Double = 0.55
 
-    /// The lit area is grown a little so the thing inside it is not touching
-    /// the edge of its own hole.
-    ///
-    /// **Two figures, because 8 points means something different around a card
-    /// than around a badge.** On a card it is a hairline of clearance. On a
-    /// 48-point badge it is a third again of its width — a circle visibly
-    /// larger than the thing in it, with a ring of parchment between, which
-    /// reads as the mark having missed. Round targets take 3, which is enough
-    /// to keep the badge's own gold ring off the edge and nothing more.
-    private static let padding: CGFloat = 8
-    private static let roundPadding: CGFloat = 3
-    private static let cornerRadius: CGFloat = 16
-
-    /// Each lit area, with the shape and the clearance its target asked for.
-    private var holes: [(rect: CGRect, isRound: Bool)] {
+    private var holes: [(rect: CGRect, shape: Tutorial.Spotlight)] {
         step.targets.compactMap { target in
             guard let anchor = anchors[target] else { return nil }
-            let grow = target.isRound ? Self.roundPadding : Self.padding
-            let rect = geometry[anchor].insetBy(dx: -grow, dy: -grow)
-            return (rect, target.isRound)
+            let shape = target.spotlight
+            return (geometry[anchor].insetBy(dx: -shape.outset, dy: -shape.outset), shape)
         }
     }
 
@@ -263,7 +257,7 @@ struct TutorialOverlay: View {
             // coordinate space stops being the one `geometry[anchor]` resolves
             // into — and every hole is punched out by the top inset, about 60
             // points above the thing it is meant to be lighting. The reader
-            // ignores the safe area instead, in `tutorial(_:advance:)`, so the
+            // ignores the safe area instead, in `tutorial(_:)`, so the
             // rects and the mask share one space.
             Rectangle()
                 .fill(Color.black.opacity(Self.dim))
@@ -271,30 +265,18 @@ struct TutorialOverlay: View {
                     ZStack {
                         Rectangle().fill(.white)
                         ForEach(Array(holes.enumerated()), id: \.offset) { _, hole in
-                            Group {
-                                if hole.isRound {
-                                    // **The shorter side, so it is a circle and
-                                    // not an ellipse.** The badge's bounds are
-                                    // square, so the two agree — but taking the
-                                    // larger side would turn any rounding error
-                                    // into a hole wider than the badge, and this
-                                    // way an error can only ever make it tighter.
-                                    Circle().fill(.black)
-                                        .frame(width: min(hole.rect.width, hole.rect.height),
-                                               height: min(hole.rect.width, hole.rect.height))
-                                } else {
-                                    RoundedRectangle(cornerRadius: Self.cornerRadius,
-                                                     style: .continuous)
-                                        .fill(.black)
-                                        .frame(width: hole.rect.width, height: hole.rect.height)
-                                }
-                            }
-                            .position(x: hole.rect.midX, y: hole.rect.midY)
-                            // Punches through rather than painting over.
-                            .blendMode(.destinationOut)
+                            hole.shape.fill(.black)
+                                .frame(width: hole.rect.width, height: hole.rect.height)
+                                .position(x: hole.rect.midX, y: hole.rect.midY)
+                                .blendMode(.destinationOut)
                         }
                     }
                     .compositingGroup()
+                    .transaction { transaction in
+                        // Jump directly to the next control. An interpolated
+                        // cutout would briefly expose the space between buttons.
+                        if step.tour == .ambiguity { transaction.animation = nil }
+                    }
                 }
                 // **The drawn dim never takes a touch.** Hit testing is done by
                 // the blockers below, which leave the lit area alone — a mask
@@ -379,15 +361,14 @@ extension View {
     /// the overlay built with real frames — a `GeometryReader` wrapped round the
     /// outside would have to guess.
     @ViewBuilder
-    func tutorial(_ step: Tutorial.Step?, advance: @escaping () -> Void) -> some View {
+    func tutorial(_ step: Tutorial.Step?) -> some View {
         overlayPreferenceValue(TutorialAnchorKey.self) { anchors in
             GeometryReader { geometry in
                 if let step {
                     TutorialOverlay(
                         step: step,
                         anchors: anchors,
-                        geometry: geometry,
-                        advance: advance
+                        geometry: geometry
                     )
                 }
             }

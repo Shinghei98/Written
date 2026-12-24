@@ -283,7 +283,8 @@ apply_twice 0528_subject_identity_cards.sql && run_contract 0528_subject_identit
 apply 0529_memories_evidence_strength.sql && run_contract 0529_memories_evidence_strength_contract
 apply 0530_memories_report_provenance.sql && run_contract 0530_memories_report_provenance_contract
 apply_twice 0531_ranked_memory_lists.sql && run_contract 0531_ranked_memory_lists_contract
-apply_after "0531_z"
+apply_twice 0532_memory_term_identity.sql && run_contract 0532_memory_term_identity_contract
+apply_after "0532_z"
 
 # **The calibration and erasure lifecycle, once the whole chain exists.** It
 # seeds its own users and candidates, exercises the three client verbs through

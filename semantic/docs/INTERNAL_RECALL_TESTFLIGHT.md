@@ -1,6 +1,6 @@
 # Written internal profile test
 
-Build 84 adds nine confidence-ranked sections to Memories and uses the existing internal import schema. The pilot selects up to 500 visible still photos per tester. Archive Release with `SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) WRITTEN_INTERNAL_RECALL'` and the configured public X native client ID. Verify the ID in the archive before uploading. Keep this condition off for public builds.
+Build 85 adds four flowerbud progress stages, the sticker notebook and the pilot checkout. The pilot selects up to 500 visible still photos per tester. Archive Release with `SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) WRITTEN_INTERNAL_RECALL'` and the configured public X native client ID. Verify the ID in the archive before uploading. Keep this condition off for public builds.
 
 ## Tester
 
@@ -18,9 +18,11 @@ After connecting Games or Pets, open **Personality**. Send the prompt to the sel
 
 ## Automatic pilot on a Mac
 
-Apply migrations through **0531** in order before restarting the pilot worker. Verify that the worker and database both select `written-cards-15`. Migration 0528 requires a subject-level nonmusic classification for every person or group question. A supported musician or group preference can appear in private Memories. Migration 0529 exposes evidence strength separately from a user’s answer. Migration 0530 binds appended Memories to their own report. Migration 0531 stores each claim’s lists and evidence score. An upgrade preserves existing decks and answers.
+Apply migrations through **0533** in order before restarting the pilot worker. Verify that the worker and database both select `written-cards-15`. Migration 0528 requires a subject-level nonmusic classification for every person or group question. A supported musician or group preference can appear in private Memories. Migration 0529 exposes evidence strength separately from a user’s answer. Migration 0530 binds appended Memories to their own report. Migration 0531 stores each claim’s lists and evidence score. Apply 0533 before distributing the first build with Favourite so the phone can save strong agreement on the swipe receipt. An upgrade preserves existing decks and answers.
 
 The phone finishes outstanding summaries, retries, photo uploads and replay archives before calling `api.request_personality_analysis` for the current Personality import. Requests for the same revision reuse a pending job or valid completed result, including an empty deck. Reopen Written if the phone suspended a pending handoff. The worker needs permission to write the completion receipt, job, questions, evidence and claim report in one transaction.
+
+Build 85 requires migration 0534 for the sticker offer and 0535 for story progress. The flowerbud shows Gathering during uploads and while queued, Reading during source preparation and visual observation, Understanding during global investigation, and Consolidating during binding and publication. The phone checks the milestone and the verified completion together through `api.personality_story_status`. Retries keep the furthest confirmed milestone for the same revision.
 
 Use a private directory outside Git, mode 0700. The original operator account keeps its mode-0600 `scope.json` with `owner_id` (the verified UUID) and `project` (the Supabase project ref) and a mode-0600 random 32-byte `owner.key`. Keep that key across runs. The worker checks the project against the database connection in `WRITTEN_DATABASE_URL` or the existing private `~/.written/env`. Use a database role able to read the private job and create its completion marker. Sign in to the Supabase and Codex CLIs separately.
 
@@ -172,6 +174,8 @@ The last swipe closes presentation immediately. The exit animation hands off to 
 The first uninterrupted deck ends with the flower opening and then Memories. Later completed rounds go directly to Memories. A return visit with no cards does not move the user. A pending report shows saved answers and additions while the page checks for completion. Final publication includes every eligible ranked claim, even when the final deck has no questions. The verified report and a person's answers remain separate. A preference answer cannot confirm every narrower example used to ask it.
 
 The Mac worker publishes the review alongside the queue in one database transaction. Only the owner can request the list or open a claim. The list includes the explanation, status and citation count. Opening a row retrieves the source, action, date, excerpt (up to 320 characters) and stable evidence ID for each citation. Images, unabridged records and worker files stay out of these calls. A withdrawn record disqualifies the entire finding and removes affected historical explanations. An older swipe without a verified display has no evidence attached.
+
+The global investigation returns each subject with its own claims. The sealed report indexes those claims by ontology type and canonical name. Memories opens each term to show its distinct relationships, actions and citations. A narrower work can sit under an explicitly evidenced franchise while a swipe or edit remains scoped to the specific claim. Migration 0532 carries this identity through publication. For archived reports, `tools/replay_memory_terms.py` checks the saved publication before grouping and `tools/memory_refresh.py` can backfill matching receipts. Historical rows without a verified identity remain individually accessible.
 
 Review edits use a version token and a unique request ID. An interrupted request can retry with the same ID. A stale version requires a fresh read. A correction keeps the original wording and receipt. Hiding preserves the answer and excludes that item from subsequent learning exports until restored. Disconnecting Personality cascades to the private report, question evidence and edit ledger.
 

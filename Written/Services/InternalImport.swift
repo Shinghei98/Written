@@ -57,6 +57,22 @@ actor InternalImport {
         try Task.checkCancellation()
     }
 
+    func storyStatus(owner: String, report: PersonalityAnalysis) async throws -> (PersonalityAnalysis, StoryCheckpoint)? {
+        try await checkOwner(owner)
+        let rows = try await PostgREST.callFunction("personality_story_status", arguments: [
+            "p_import_id": report.importID.uuidString.lowercased()
+        ])
+        try await checkOwner(owner)
+        guard rows.count == 1, let row = rows.first,
+              let key = row["import_id"] as? String, UUID(uuidString: key) == report.importID,
+              row["provider"] as? String == report.provider.rawValue,
+              let revision = row["revision"] as? String, !revision.isEmpty,
+              let number = row["phase"] as? Int, let phase = StoryPhase(rawValue: number),
+              let completed = row["completed"] as? Bool else { return nil }
+        return (PersonalityAnalysis(importID: report.importID, completed: completed, provider: report.provider),
+                StoryCheckpoint(owner: owner, importID: report.importID, revision: revision, phase: phase))
+    }
+
     func questions(owner: String, importID: UUID) async throws -> [PersonalityQuestion] {
         try await checkOwner(owner)
         let rows = try await PostgREST.callFunction("personality_questions", arguments: [
@@ -75,7 +91,9 @@ actor InternalImport {
             "p_question_id": id
         ]
         let function: String
-        if let confirmation = value.confirmation {
+        if value == .favourite {
+            function = "favourite_personality_question"
+        } else if let confirmation = value.confirmation {
             function = "answer_personality_question"
             arguments["p_answer"] = confirmation
         } else {
@@ -84,6 +102,7 @@ actor InternalImport {
         let result = try await PostgREST.callFunction(function, arguments: arguments)
         try await checkOwner(owner)
         guard let accepted = result.first?["value"] as? Bool else { throw URLError(.badServerResponse) }
+        if accepted { GardenDraw(owner: owner, importID: importID).refreshAfterFeedback() }
         return accepted
     }
 
@@ -133,6 +152,7 @@ actor InternalImport {
         try await checkOwner(owner)
         guard let accepted = result.first?["value"] as? Bool else { throw ClaimReviewError.invalidResponse }
         guard accepted else { throw ClaimReviewError.changed }
+        GardenDraw(owner: owner, importID: importID).refreshAfterFeedback()
     }
 
     private static func upload(owner: String) async -> Bool {

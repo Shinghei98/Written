@@ -9,13 +9,14 @@ struct GrowProfileView: View {
     /// Owned by `HomeView`, not by this screen: the dashboard reads the same
     /// records, and the two have to be looking at one distillation.
     @ObservedObject var viewModel: DistillViewModel
+    @ObservedObject private var network = Reachability.shared
 
     init(
         viewModel: DistillViewModel,
         isOnboarding: Bool = false,
         isVisible: Bool = true,
         onReviewFinished: @escaping () -> Void = {},
-        onRevealCard: @escaping (String, UUID) -> Void = { _, _ in },
+        onOpenToon: @escaping (GardenDraw) -> Void = { _ in },
         onRevealDrag: @escaping (CGFloat) -> Void = { _ in },
         onRevealEnd: @escaping (Bool) -> Void = { _ in }
     ) {
@@ -23,7 +24,7 @@ struct GrowProfileView: View {
         self.isOnboarding = isOnboarding
         self.isVisible = isVisible
         self.onReviewFinished = onReviewFinished
-        self.onRevealCard = onRevealCard
+        self.onOpenToon = onOpenToon
         self.onRevealDrag = onRevealDrag
         self.onRevealEnd = onRevealEnd
         _displayedSkeleton = State(initialValue: viewModel.skeleton)
@@ -33,25 +34,28 @@ struct GrowProfileView: View {
                                                previousOpening: PersonalityAnalysis.openedImportID)
         _reviewSession = State(initialValue: session)
         #endif
-        if viewModel.treeState.canOpen(.personality), let saved = viewModel.personality {
-            var opened = saved.completed
+        if let saved = viewModel.personality {
             #if WRITTEN_INTERNAL_RECALL
-            if saved.canReview(owner: owner, tree: viewModel.treeState) {
-                opened = session.hasBloomed(owner: owner, importID: saved.importID)
-            }
+            let opened = saved.hasOpenedFlower(owner: owner, review: session)
+            #else
+            let opened = saved.completed
             #endif
-            _rose = State(initialValue: opened ? .bloom : .bud)
+            if opened || viewModel.treeState.canOpen(.personality) {
+                _rose = State(initialValue: opened ? .bloom : .bud)
+            }
         }
     }
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var rose: RoseGarden.Stage = .sapling
+    @State private var rainBegan = Date()
     @State private var personalitySheetOwner: String?
     @State private var justImported: UUID?
     #if WRITTEN_INTERNAL_RECALL
     @State private var reviewSession: PersonalityReviewSession
     @State private var nextReview: ReviewDestination?
+    @State private var tappedRevealID: UUID?
 
     private struct ReviewDestination: Equatable {
         let owner: String
@@ -61,8 +65,7 @@ struct GrowProfileView: View {
 
     private var revealImportID: UUID? {
         guard rose == .bloom, nextReview == nil, rosePresentation.readyToOpen,
-              let analysis = rosePresentation.analysis,
-              analysis.canReview(owner: AccountScope.current, tree: viewModel.treeState)
+              let analysis = rosePresentation.analysis, UUID(uuidString: AccountScope.current) != nil
         else { return nil }
         return analysis.importID
     }
@@ -77,7 +80,7 @@ struct GrowProfileView: View {
     }
     #endif
     private var onReviewFinished: () -> Void
-    private var onRevealCard: (String, UUID) -> Void
+    private var onOpenToon: (GardenDraw) -> Void
 
     /// Whether this is the first time through, before "Explore" has been
     /// tapped. The arrow and the pull-up exist only here: during onboarding
@@ -266,10 +269,12 @@ struct GrowProfileView: View {
     /// it. What it gives back goes to the garden.
     private static var promptsReserve: CGFloat { rowsWindow + MainTabBar.overlayHeight }
 
+    private static let rowSpacing: CGFloat = 8
+
     /// The rows' visible window: **one expanded tab and two closed ones**
     /// (owner, 2026-11-27) — the prompt card, which sits first, and two
     /// connected bars — with the gaps between them, under `rowsTopPadding`.
-    private static let rowsWindow: CGFloat = promptCardHeight + barHeight * 2 + 8 * 2 + rowsTopPadding
+    private static let rowsWindow: CGFloat = promptCardHeight + barHeight * 2 + rowSpacing * 2 + rowsTopPadding
 
     /// A connected bar as drawn: 10 points of padding above and below its
     /// 26-point app icons. Measured on screen (2026-11-27); 44 was a guess, and
@@ -346,7 +351,7 @@ struct GrowProfileView: View {
     /// did, holds the plant still *relative to itself* but moves it from where
     /// it was: every stage loses the same 52 points, including the ones drawn
     /// long before any of this. The bars are what should give, not the plant.
-    private static let barRow: CGFloat = barHeight + 8
+    private static let barRow: CGFloat = barHeight + rowSpacing
 
     /// How far the stack is allowed to *draw* above the reserve.
     ///
@@ -568,7 +573,11 @@ struct GrowProfileView: View {
 
     /// The banner and the watering can share a lifetime: both are the cover for
     /// the wait, so they arrive and leave together.
-    private var isCovering: Bool { isWatering }
+    private var showsStoryProgress: Bool {
+        rose == .bud && network.isOnline && viewModel.storyPhase != nil
+    }
+
+    private var isCovering: Bool { isWatering && !showsStoryProgress }
 
     var body: some View {
         // No full-screen background of its own. What is underneath this page is
@@ -647,7 +656,7 @@ struct GrowProfileView: View {
         // rather than inside `prompts` so the dim covers the plant and the
         // header too — the point of the step is that one thing is lit and the
         // rest of the screen is not.
-        .tutorial(tutorialStep) { }
+        .tutorial(tutorialStep)
         .onAppear { startTutorialIfNeeded() }
         // **The retry the guard above makes necessary.** `onAppear` fires
         // before `restoreSession` has answered on a cold launch, so gating the
@@ -910,20 +919,38 @@ struct GrowProfileView: View {
 
     // MARK: - Sections
 
-    /// The headline block, and the banner that stands in for it while a source
-    /// is being distilled. Cross-faded rather than swapped: the two say the
-    /// same thing about the same screen, and a hard cut reads as navigation.
     private var header: some View {
         ZStack(alignment: .topLeading) {
-            titleBlock
-                .opacity(isCovering ? 0 : 1)
-
-            if let modality = distillingModality {
-                DistillingBanner(modality: modality, progress: distillProgress)
-                    .opacity(isCovering ? 1 : 0)
+            if showsStoryProgress, let phase = viewModel.storyPhase {
+                GardenProgressHeader(title: phase.title, subtitle: phase.subtitle,
+                                     progress: Double(phase.rawValue - 1) / Double(StepProgressBar.stops - 1),
+                                     storyStep: phase.rawValue, pulse: animatesFlowerbud && !reduceMotion)
+            } else if isCovering, let modality = distillingModality {
+                GardenProgressHeader(title: "Distilling \(modality.label)…", subtitle: "Watering with \(modality.label)",
+                                     progress: distillProgress)
+            } else {
+                titleBlock
             }
         }
-        .animation(.easeInOut(duration: 0.35), value: isCovering)
+        // All three headers reserve the same space so a status change never moves the plant.
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: Self.headerBudget, alignment: .topLeading)
+        #if WRITTEN_INTERNAL_RECALL
+        .overlay(alignment: .topTrailing) {
+            if let analysis = viewModel.personality, !viewModel.isDisconnectingAll,
+               let owner = SupabaseAuth.shared.userID ?? SupabaseAuth.storedUserID, owner == AccountScope.current {
+                let notebook = GardenDraw(owner: owner, importID: analysis.importID, entry: .notebook)
+                DrawnToonSticker(draw: notebook, animate: rosePresentation.active && !reduceMotion
+                                 && pickedModality == nil && tutorialStep == nil && !isCovering
+                                 && !reviewSession.isActive(owner: owner, importID: analysis.importID),
+                                 open: onOpenToon)
+                    .id(notebook)
+                    .padding(.trailing, 12)
+            }
+        }
+        #endif
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: isCovering)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: showsStoryProgress)
         .padding(.horizontal, 24)
         .padding(.top, 8)
     }
@@ -1062,13 +1089,11 @@ struct GrowProfileView: View {
                 // and a header that overflows its budget, and a heading a
                 // little small is a far better outcome than one that clips.
                 .minimumScaleFactor(0.35)
-                // Give the flowerbud title room to stay on one line when it fits.
-                .padding(.trailing, rose == .bud ? 0 : 96)
+                .padding(.trailing, rose == .sapling ? 96 : 0)
 
             Group {
                 if rose == .bud {
-                    FlowerbudMessage(animate: rosePresentation.active && !reduceMotion &&
-                                     !isCovering && tutorialStep == nil && pickedModality == nil)
+                    FlowerbudMessage(animate: animatesFlowerbud)
                 } else if rose == .bloom {
                     Text("Click reveal to discover yourself.")
                 } else {
@@ -1081,26 +1106,7 @@ struct GrowProfileView: View {
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: rose == .bud ? 328 : 268, alignment: .leading)
         }
-        // **A fixed budget, and this is what makes the plant deterministic.**
-        //
-        // The header used to take its natural height and the illustration got
-        // whatever remained — so a heading that grew spent the drawing's room,
-        // and the plant was the only element on the screen with no floor. That
-        // is what shrank it on a tester's phone; the art itself was never
-        // fragile, since `TreeGeometry.scale` is `min(width, height)` of
-        // whatever box it is handed and every coordinate is a fraction of that.
-        //
-        // With this fixed, the plant's box reads
-        // `screen − safeArea − headerBudget − promptsReserve`: every term a
-        // constant, so the drawing is the same size at every text setting on a
-        // given device. The hand-measured badge positions were always assuming
-        // that and never actually had it.
-        //
-        // **Text yields instead**, through `lineLimit` and
-        // `minimumScaleFactor` above. That is the trade: at large sizes the
-        // heading is smaller than it wants to be, and the subject of the screen
-        // is untouched.
-        .frame(height: Self.headerBudget, alignment: .topLeading)
+        .padding(.trailing, rose == .bloom ? 124 : 0)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -1112,6 +1118,13 @@ struct GrowProfileView: View {
     /// most three lines inside its 268pt column, so about 57. 180 covers it with
     /// a little slack and no more — slack here is room the plant does not get.
     private static let headerBudget: CGFloat = 180
+
+    private var animatesFlowerbud: Bool {
+        let presentation = rosePresentation
+        return rose == .bud && presentation.analysis != nil && !presentation.readyToOpen
+            && presentation.active && !reduceMotion && !isCovering && tutorialStep == nil
+            && pickedModality == nil && !isAskingFitnessPurpose
+    }
 
     /// Keep all three dots in the line so the words never move as the dots light up.
     private struct FlowerbudMessage: View {
@@ -1152,16 +1165,14 @@ struct GrowProfileView: View {
     }
 
     private var rosePresentation: RosePresentation {
-        let eligible = viewModel.treeState.canOpen(.personality) && displayedSkeleton.illustrated == .sapling
-        let analysis = eligible ? viewModel.personality : nil
-        var ready = analysis?.completed == true
+        let report = viewModel.personality
         #if WRITTEN_INTERNAL_RECALL
-        // The signed-in reader starts the bloom when the first round ends.
-        let owner = AccountScope.current
-        if let analysis, analysis.canReview(owner: owner, tree: viewModel.treeState) {
-            ready = reviewSession.hasBloomed(owner: owner, importID: analysis.importID)
-        }
+        let ready = report?.hasOpenedFlower(owner: AccountScope.current, review: reviewSession) == true
+        #else
+        let ready = report?.completed == true
         #endif
+        let eligible = viewModel.treeState.canOpen(.personality) && displayedSkeleton.illustrated == .sapling
+        let analysis = ready || eligible ? report : nil
         return RosePresentation(analysis: analysis,
             active: scenePhase == .active && isVisible && personalitySheetOwner == nil
                 && !viewModel.isDisconnectingAll, readyToOpen: ready)
@@ -1413,6 +1424,68 @@ struct GrowProfileView: View {
         // nothing clips it, since the drawing is bottom-aligned.
         .aspectRatio(1, contentMode: .fit)
         .frame(maxWidth: .infinity)
+        .background {
+            if animatesFlowerbud {
+                FlowerbudRain(began: rainBegan, plane: .distant)
+                    .padding(.top, -Self.gardenTopGap)
+                    .transition(.identity)
+            }
+        }
+        .overlayPreferenceValue(RoseTipBounds.self) { anchor in
+            if animatesFlowerbud {
+                GeometryReader { proxy in
+                    FlowerbudRain(began: rainBegan, plane: .near(rose: justImported == nil ? anchor.map { proxy[$0] } : nil))
+                }
+                .padding(.top, -Self.gardenTopGap)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+                .transition(.identity)
+            }
+        }
+        .onChange(of: animatesFlowerbud) { active in
+            if active { rainBegan = Date() }
+        }
+    }
+
+    /// Keep the question reader mounted even when it has no controls. Only
+    /// visible rows add spacing here, so an empty reader contributes no gap.
+    private func promptHeader(_ proxy: ScrollViewProxy) -> some View {
+        VStack(spacing: 0) {
+            Color.clear.frame(height: Self.rowsTopPadding - Self.rowSpacing).id(Self.promptsHead)
+
+            #if WRITTEN_INTERNAL_RECALL
+            if let importID = revealImportID {
+                let shake = tappedRevealID != importID && rosePresentation.active && !reduceMotion
+                    && pickedModality == nil && tutorialStep == nil && !isCovering
+                    && !reviewSession.isActive(owner: AccountScope.current, importID: importID)
+                invitationCard(title: "Your flower is ready.",
+                               subtitle: Text("Reveal your taste.").foregroundColor(GardenPalette.muted),
+                               buttonTitle: "Reveal", symbol: "camera.macro", shake: shake) {
+                    tappedRevealID = importID
+                    onOpenToon(GardenDraw(owner: AccountScope.current, importID: importID))
+                }
+                .padding(.top, Self.rowSpacing)
+            }
+            // Mount one reader for the completed report.
+            let owner = AccountScope.current
+            if scenePhase == .active, isVisible, !viewModel.isHydrating, !viewModel.isDisconnectingAll,
+               let analysis = viewModel.personality,
+               analysis.canReview(owner: owner, tree: viewModel.treeState) {
+                PersonalityQuestionCard(owner: owner, importID: analysis.importID,
+                                        show: personalitySheetOwner == nil && rose != .sapling
+                                            && justImported != analysis.importID,
+                                        session: $reviewSession,
+                                        rowSpacing: Self.rowSpacing,
+                                        onFinish: { firstBloom in
+                    nextReview = ReviewDestination(owner: owner, importID: analysis.importID,
+                                                   firstBloom: firstBloom)
+                }) {
+                    proxy.scrollTo(Self.promptsHead, anchor: .top)
+                }
+                .id(owner + analysis.importID.uuidString + viewModel.questionRevision.uuidString)
+            }
+            #endif
+        }
     }
 
     /// The bars at the foot of the screen: one for every source already
@@ -1425,39 +1498,8 @@ struct GrowProfileView: View {
     private var prompts: some View {
         ScrollViewReader { proxy in
             ScrollView(.vertical) {
-                VStack(spacing: 8) {
-                    // The top of the stack, and the room above its first card:
-                    // with the gap below it, the card's top edge sits 16 points
-                    // down — clear of the soft top edge (`barsFade`) — whenever
-                    // the stack is scrolled to the top.
-                    Color.clear.frame(height: Self.rowsTopPadding - 8).id(Self.promptsHead)
-
-                    #if WRITTEN_INTERNAL_RECALL
-                    if let importID = revealImportID {
-                        invitationCard(title: "Your flower is ready.",
-                                       subtitle: Text("Reveal your taste.").foregroundColor(GardenPalette.muted),
-                                       buttonTitle: "Reveal", symbol: "camera.macro") {
-                            onRevealCard(AccountScope.current, importID)
-                        }
-                    }
-                    // Mount one reader for the completed report.
-                    let owner = AccountScope.current
-                    if scenePhase == .active, isVisible, !viewModel.isHydrating, !viewModel.isDisconnectingAll,
-                       let analysis = viewModel.personality,
-                       analysis.canReview(owner: owner, tree: viewModel.treeState) {
-                        PersonalityQuestionCard(owner: owner, importID: analysis.importID,
-                                                show: personalitySheetOwner == nil && rose != .sapling
-                                                    && justImported != analysis.importID,
-                                                session: $reviewSession, inBloom: rose == .bloom,
-                                                onFinish: { firstBloom in
-                            nextReview = ReviewDestination(owner: owner, importID: analysis.importID,
-                                                           firstBloom: firstBloom)
-                        }) {
-                            proxy.scrollTo(Self.promptsHead, anchor: .top)
-                        }
-                        .id(owner + analysis.importID.uuidString + viewModel.questionRevision.uuidString)
-                    }
-                    #endif
+                VStack(spacing: Self.rowSpacing) {
+                    promptHeader(proxy)
 
                     // **The invitation comes first, always** (owner,
                     // 2026-11-27) — the next thing to do above what is done.
@@ -1719,6 +1761,7 @@ struct GrowProfileView: View {
     private func invitationCard(title: String, subtitle: Text, buttonTitle: String, symbol: String,
                                 compact: Bool = false, busy: Bool = false, available: Bool = true,
                                 disabled: Bool = false, failure: String? = nil, note: String? = nil,
+                                shake: Bool = false,
                                 action: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: compact ? 4 : 10) {
@@ -1753,6 +1796,7 @@ struct GrowProfileView: View {
                 .buttonStyle(PressShrinkButtonStyle(fill: GardenPalette.gold, foreground: GardenPalette.card,
                                                    expands: false, font: .system(size: 15, weight: .semibold),
                                                    horizontalPadding: 10, minHeight: 48))
+                .modifier(RevealShake(active: shake))
                 .accessibilityLabel(buttonTitle)
                 .opacity(available ? 1 : 0.5)
                 .disabled(disabled || !available)
@@ -2233,6 +2277,98 @@ struct GrowProfileView: View {
 
         growth = 0
         withAnimation(.easeOut(duration: 1.8)) { growth = 1 }
+    }
+}
+
+#if WRITTEN_INTERNAL_RECALL
+private struct DrawnToonSticker: View {
+    let draw: GardenDraw
+    let animate: Bool
+    let open: (GardenDraw) -> Void
+    @AppStorage private var saved: Data?
+
+    init(draw: GardenDraw, animate: Bool, open: @escaping (GardenDraw) -> Void) {
+        self.draw = draw
+        self.animate = animate
+        self.open = open
+        _saved = AppStorage(draw.notebookKey)
+    }
+
+    var body: some View {
+        ZStack {
+            if let identity = DrawnNotebook.decode(saved)?.identity {
+                Button { open(draw) } label: {
+                    GardenSticker.toon(identity).printedArtwork
+                        .frame(width: 58 * 1.6, height: 66 * 1.6)
+                        .modifier(RevealShake(active: animate, tracksScroll: false))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 6)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Open your \(identity.title) notebook")
+                .accessibilityIdentifier("grow.toon.notebook")
+            }
+        }
+        .task(id: draw) {
+            if DrawnNotebook.decode(saved) == nil { _ = draw.restore() }
+        }
+    }
+}
+#endif
+
+/// A single animation per burst keeps the capsule, flower and text in sync.
+/// The task sleeps through the three seconds at rest, with no frame timer.
+private struct RevealShake: ViewModifier {
+    let active: Bool
+    var tracksScroll = true
+    @State private var inView = true
+    @State private var burst = 0.0
+    private static let duration = 0.8
+    private static let rest = 3.0
+
+    func body(content: Content) -> some View {
+        if !active {
+            content
+        } else if #available(iOS 18, macOS 15, *), tracksScroll {
+            rocking(content)
+                .onScrollVisibilityChange { inView = $0 }
+        } else {
+            rocking(content)
+        }
+    }
+
+    private func rocking(_ content: Content) -> some View {
+        content.modifier(Pose(animatableData: burst))
+            .task(id: inView) {
+                guard inView else { return }
+                do {
+                    // Let the invitation scroll into place before the first shake.
+                    try await Task.sleep(for: .milliseconds(300))
+                    while !Task.isCancelled {
+                        withAnimation(.linear(duration: Self.duration)) { burst += 1 }
+                        try await Task.sleep(for: .seconds(Self.duration + Self.rest))
+                    }
+                } catch { return }
+            }
+    }
+
+    private struct Pose: ViewModifier, Animatable {
+        var animatableData: Double
+        // Three left-right swings, a small rebound, then level again.
+        private static let stops = [0.0, -1, 1, -1, 1, -0.9, 0.9, -0.15, 0]
+
+        var tilt: Double {
+            let step = (animatableData - floor(animatableData)) * Double(Self.stops.count - 1)
+            let i = Int(step)
+            let ease = (1 - cos(.pi * (step - Double(i)))) / 2
+            return Self.stops[i] + (Self.stops[i + 1] - Self.stops[i]) * ease
+        }
+
+        func body(content: Content) -> some View {
+            let amount = tilt
+            content.rotationEffect(.degrees(5 * amount)).offset(x: 3 * amount)
+        }
     }
 }
 
@@ -2737,10 +2873,10 @@ struct ConnectedBar: View {
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 10)
-        .background(GardenPalette.card.opacity(0.7), in: RoundedRectangle(cornerRadius: 18))
+        .background(GardenPalette.connectedSurface, in: RoundedRectangle(cornerRadius: 18))
         .overlay {
             RoundedRectangle(cornerRadius: 18)
-                .strokeBorder(GardenPalette.gold.opacity(0.22), lineWidth: 1)
+                .strokeBorder(GardenPalette.connectedBorder, lineWidth: 1)
         }
         // The whole bar, including the gap between the label and the marks: a
         // row that only answers on its text reads as unreliable rather than as
@@ -2778,25 +2914,29 @@ struct ConnectedBar: View {
     }
 }
 
-/// Stands in for the headline while a source is being distilled: what is
-/// happening, said twice — once in the app's terms and once in the plant's —
-/// and how far along it is.
-struct DistillingBanner: View {
-    let modality: Modality
+private struct GardenProgressHeader: View {
+    let title: String
+    let subtitle: String
     let progress: Double
+    var storyStep: Int?
+    var pulse = false
 
     var body: some View {
         VStack(spacing: 8) {
-            Text("Distilling \(modality.label)…")
+            Text(verbatim: title)
                 .font(BrandFont.title(30))
                 .foregroundStyle(GardenPalette.ink)
 
-            Text("Watering with \(modality.label)")
+            Text(verbatim: subtitle)
                 .font(.system(size: 15))
                 .foregroundStyle(GardenPalette.muted)
 
-            StepProgressBar(progress: progress)
+            StepProgressBar(progress: progress, pulse: pulse)
                 .frame(width: 196, height: 12)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Progress")
+                .accessibilityValue(storyStep.map { "Step \($0) of \(StepProgressBar.stops)" } ?? "In progress")
+                .accessibilityIdentifier("grow.progress")
                 .padding(.top, 6)
         }
         .multilineTextAlignment(.center)
@@ -2805,13 +2945,10 @@ struct DistillingBanner: View {
     }
 }
 
-/// A line with stops along it and a knob at the head, as in the reference.
 private struct StepProgressBar: View {
     let progress: Double
-    /// Dots along the track. The head walks between them at one pace, so this
-    /// is also how the wait is paced — see `GrowProfileView`.
+    let pulse: Bool
     static let stops = 4
-    private var steps: Int { Self.stops }
 
     var body: some View {
         GeometryReader { geometry in
@@ -2828,16 +2965,24 @@ private struct StepProgressBar: View {
                     .fill(GardenPalette.ink)
                     .frame(width: head, height: 2)
 
-                ForEach(0..<steps, id: \.self) { step in
-                    let at = width * CGFloat(step) / CGFloat(steps - 1)
+                ForEach(0..<Self.stops, id: \.self) { step in
+                    let at = width * CGFloat(step) / CGFloat(Self.stops - 1)
                     Circle()
                         .fill(at <= head + 0.5 ? GardenPalette.ink : GardenPalette.ink.opacity(0.16))
                         .frame(width: 5, height: 5)
                         .position(x: at, y: middle)
                 }
 
-                Circle()
-                    .fill(GardenPalette.ink)
+                Group {
+                    if pulse {
+                        TimelineView(.animation(minimumInterval: 1.0 / 12)) { tick in
+                            let angle = tick.date.timeIntervalSinceReferenceDate * .pi
+                            Circle().fill(GardenPalette.ink.opacity(0.8 + 0.2 * cos(angle)))
+                        }
+                    } else {
+                        Circle().fill(GardenPalette.ink)
+                    }
+                }
                     .frame(width: 9, height: 9)
                     .position(x: head, y: middle)
             }

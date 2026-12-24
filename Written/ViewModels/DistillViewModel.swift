@@ -72,6 +72,9 @@ final class DistillViewModel: ObservableObject {
     @Published private(set) var treeState: TreeState = .empty
     @Published private(set) var personality: PersonalityAnalysis? = PersonalityAnalysis.cached()?.restored
     private var personalityRevision: UInt = 0
+    // A cancelled attempt may unwind after its replacement has already started.
+    @Published private var storyWork: [UUID: (owner: String, importID: UUID)] = [:]
+    @Published private var storyCheckpoint = StoryCheckpoint.cached()
     #if WRITTEN_INTERNAL_RECALL
     @Published private var profileImports = PersonalityImportWindow()
     #endif
@@ -908,6 +911,25 @@ final class DistillViewModel: ObservableObject {
 
     // MARK: - Personality
 
+    var storyPhase: StoryPhase? {
+        guard let report = personality, !report.completed, !isDisconnectingAll else { return nil }
+        let active = storyWork.values.contains { $0.owner == AccountScope.current && $0.importID == report.importID }
+        #if WRITTEN_INTERNAL_RECALL
+        guard active || profileImports.hasUploads else { return nil }
+        #else
+        guard active else { return nil }
+        #endif
+        guard let storyCheckpoint, storyCheckpoint.owner == AccountScope.current,
+              storyCheckpoint.importID == report.importID else { return .gathering }
+        return storyCheckpoint.phase
+    }
+
+    private func keepCheckpoint(_ next: StoryCheckpoint?) {
+        guard next != storyCheckpoint else { return }
+        storyCheckpoint = next
+        StoryCheckpoint.cache(next)
+    }
+
     #if WRITTEN_INTERNAL_RECALL
     /// Invalidate the on-screen list as soon as the user changes a connection.
     var questionRevision: UUID { profileImports.revision }
@@ -925,6 +947,7 @@ final class DistillViewModel: ObservableObject {
 
     private func profileChanged() {
         profileImports.connected()
+        keepCheckpoint(nil)
         guard let previous = personality else { return }
         // A receipt for this same report can predate a new source.
         setPersonality(PersonalityAnalysis(importID: previous.importID, completed: false,
@@ -944,56 +967,65 @@ final class DistillViewModel: ObservableObject {
         }
     }
 
-    private func finishProfileUploads(_ request: PersonalityImportWindow.Request) async -> Bool {
+    private func finishProfileUploads(_ request: PersonalityImportWindow.Request) async -> PersonalityImportWindow.UploadState {
         let owner = request.owner
         if let source = PersonalityImportWindow.unstagedSources.first {
             syncFailure = "Couldn’t save the \(Modality.displayName(forSource: source)) upload. Please reconnect it."
-            return false
+            return .blocked
         }
-        guard await InternalImport.shared.record(owner: owner) else { return false }
+        guard await InternalImport.shared.record(owner: owner) else { return .blocked }
         do {
             let store = try PendingHealthReplayStore.forAccount(owner)
             while let (source, rows) = try store.nextSummary() {
                 guard !Task.isCancelled, pendingAnalysis == request,
                       await SyncService.shared.push(source: source, records: rows, expectedOwner: owner) == nil,
-                      pendingAnalysis == request else { return false }
+                      pendingAnalysis == request else { return .blocked }
                 try store.removeSummary(source)
                 if source == "photos", photoAnalysisTask == nil { LibraryPhotoUploader.finishVision(owner: owner) }
             }
         } catch {
             syncFailure = "Couldn’t read a pending upload. Written will try again."
-            return false
+            return .blocked
         }
         guard !Task.isCancelled, pendingAnalysis == request,
-              await SyncService.shared.flushHealthReplay(owner: owner) == nil else { return false }
+              await SyncService.shared.flushHealthReplay(owner: owner) == nil else { return .blocked }
         if AppConfig.xReplayEnabled {
             await retryXArchive()
-            guard await XReplayStore.shared.pendingReport(owner: owner) == nil else { return false }
+            guard await XReplayStore.shared.pendingReport(owner: owner) == nil else { return .blocked }
         }
-        guard !Task.isCancelled, pendingAnalysis == request,
-              await LibraryPhotoUploader.uploadsFinished(owner: owner), photoAnalysisTask == nil,
-              await RawArchive.shared.finishImports(owner: owner) else { return false }
-        return !Task.isCancelled && pendingAnalysis == request
+        guard !Task.isCancelled, pendingAnalysis == request else { return .blocked }
+        let photos = await LibraryPhotoUploader.finishUploads(owner: owner)
+        guard photos == .ready else { return photos }
+        if photoAnalysisTask != nil { return .transferring }
+        let archives = await RawArchive.shared.finishImports(owner: owner)
+        return !Task.isCancelled && pendingAnalysis == request ? archives : .blocked
     }
 
     func requestProfileAnalysis(_ request: PersonalityImportWindow.Request, inBackground: Bool) async {
         // Hand off as soon as this revision's uploads settle.
         let background = inBackground ? BackgroundTime.begin("profile-analysis") : nil
         defer { background?.end() }
+        let ticket = UUID()
+        defer { storyWork.removeValue(forKey: ticket) }
         var retry: UInt64 = 3
         while !Task.isCancelled, pendingAnalysis == request {
-            if await finishProfileUploads(request), await InternalImport.shared.requestAnalysis(request),
+            if storyWork[ticket] == nil { storyWork[ticket] = (request.owner, request.importID) }
+            let uploads = await finishProfileUploads(request)
+            if uploads == .ready, await InternalImport.shared.requestAnalysis(request),
                !Task.isCancelled, pendingAnalysis == request {
                 if inBackground { return }
                 // Late media or an X removal can supersede a running job without
                 // a new tap. Recheck readiness and renew the same request about
                 // once a minute. The server preserves an unchanged job.
-                await waitForPersonality(request.importID, maxPolls: 10)
+                await pollForPersonality(request.importID, maxPolls: 10)
                 guard !Task.isCancelled, pendingAnalysis == request else { return }
                 retry = 3
                 continue
             }
             if inBackground { return }
+            // File transfers can continue during this sleep. A rejected request
+            // or a failed prerequisite is idle until the next attempt.
+            if uploads != .transferring { storyWork.removeValue(forKey: ticket) }
             do { try await Task.sleep(nanoseconds: retry * 1_000_000_000) } catch { return }
             retry = min(retry * 2, 20)
         }
@@ -1001,6 +1033,9 @@ final class DistillViewModel: ObservableObject {
     #endif
 
     private func setPersonality(_ value: PersonalityAnalysis?) {
+        if value == nil || value?.completed == true || storyCheckpoint?.importID != value?.importID {
+            keepCheckpoint(nil)
+        }
         personalityRevision &+= 1
         personality = value
         #if DEBUG && targetEnvironment(simulator)
@@ -1050,7 +1085,35 @@ final class DistillViewModel: ObservableObject {
     }
 
     /// Only a matching result receipt can open this report's deck.
-    func waitForPersonality(_ id: UUID, maxPolls: Int = .max) async {
+    func waitForPersonality(_ id: UUID) async {
+        guard let pending = personality, pending.importID == id, !pending.completed, !Task.isCancelled else { return }
+        let ticket = UUID()
+        storyWork[ticket] = (AccountScope.current, id)
+        defer { storyWork.removeValue(forKey: ticket) }
+        await pollForPersonality(id, maxPolls: .max)
+    }
+
+    private func readStoryStatus(owner: String, report: PersonalityAnalysis, poll: Int) async
+        -> (PersonalityAnalysis, StoryCheckpoint?)? {
+        #if DEBUG && targetEnvironment(simulator)
+        if let fixture = DebugLaunch.personalityFixture {
+            guard let result = DebugLaunch.analysisReceipt(for: report.importID, provider: report.provider,
+                                                            fixture: fixture, poll: poll) else { return nil }
+            let phase = fixture == "story-stages" ? StoryPhase(rawValue: min(poll, 4)) : nil
+            return (result, phase.map { StoryCheckpoint(owner: owner, importID: report.importID,
+                                                        revision: "fixture", phase: $0) })
+        }
+        #endif
+        #if WRITTEN_INTERNAL_RECALL
+        guard let status = try? await InternalImport.shared.storyStatus(owner: owner, report: report) else { return nil }
+        return (status.0, status.1)
+        #else
+        guard let result = try? await RestoreService.shared.personalityAnalysis(owner: owner) else { return nil }
+        return (result, nil)
+        #endif
+    }
+
+    private func pollForPersonality(_ id: UUID, maxPolls: Int) async {
         let owner = AccountScope.current
         let revision = personalityRevision
         guard let pending = personality, pending.importID == id, !pending.completed else { return }
@@ -1059,21 +1122,17 @@ final class DistillViewModel: ObservableObject {
         while polls < maxPolls, !Task.isCancelled, personality == pending,
               AccountScope.current == owner, !isDisconnectingAll {
             polls += 1
-            let result: PersonalityAnalysis?
-            #if DEBUG && targetEnvironment(simulator)
-            if let fixture = DebugLaunch.personalityFixture {
-                result = DebugLaunch.analysisReceipt(for: id, provider: pending.provider, fixture: fixture)
-            } else {
-                result = try? await RestoreService.shared.personalityAnalysis(owner: owner)
-            }
-            #else
-            result = try? await RestoreService.shared.personalityAnalysis(owner: owner)
-            #endif
+            let status = await readStoryStatus(owner: owner, report: pending, poll: polls)
             guard !Task.isCancelled, AccountScope.current == owner, personality == pending, revision == personalityRevision,
                   !isDisconnectingAll else { return }
-            if let result, result.importID == id, result.provider == pending.provider, result.completed {
-                setPersonality(result)
-                return
+            if let (result, checkpoint) = status, result.importID == id, result.provider == pending.provider {
+                if result.completed {
+                    setPersonality(result)
+                    return
+                }
+                if let checkpoint, checkpoint.advances(storyCheckpoint) {
+                    keepCheckpoint(checkpoint)
+                }
             }
             do { try await Task.sleep(nanoseconds: delay * 1_000_000_000) } catch { return }
             delay = min(delay * 2, 6)
@@ -3970,7 +4029,7 @@ final class DistillViewModel: ObservableObject {
                 name: "青花瓷",
                 creator: "周杰倫 Jay Chou",
                 detail: "rank=0",
-                extra: "album=我很忙;genres=Mandopop|Pop",
+                extra: "preview=1;album=我很忙;genres=Mandopop|Pop",
                 collectedAt: now
             )
         ]
@@ -3988,7 +4047,7 @@ final class DistillViewModel: ObservableObject {
                     name: "Preview song \(index + 1)",
                     creator: artist,
                     detail: "rank=\(index + 1)",
-                    extra: "album=Preview;genres=\(genres)",
+                    extra: "preview=1;album=Preview;genres=\(genres)",
                     collectedAt: now
                 )
             }

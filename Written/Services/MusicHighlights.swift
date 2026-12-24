@@ -320,6 +320,32 @@ enum MusicHighlights {
             : "\(title)|\(performer)"
     }
 
+    #if WRITTEN_INTERNAL_RECALL
+    /// Count recordings chosen for a library or returned as repeat listening.
+    /// Pool tags across duplicate imports before computing any genre share.
+    static func stickerTracks(in records: [DistilledRecord]) -> [GardenMusicSticker.Track] {
+        var tracks: [String: GardenMusicSticker.Track] = [:]
+        var removed = Set<String>()
+        let sources: Set<String> = ["apple_music", "music_library", "spotify"]
+        let actions: Set<String> = ["library_song", "saved_track", "top_track", "heavy_rotation"]
+        for record in records where sources.contains(record.source) && actions.contains(record.dataType) {
+            guard record.extraValue("preview") != "1", !record.name.isEmpty,
+                  let artist = creditedArtists(of: record).first else { continue }
+            if let type = record.extraValue("resource_type"),
+               !["songs", "song", "library-songs", "track"].contains(type) { continue }
+            let key = dedupeKey(for: record)
+            if record.isRemovedByUser {
+                removed.insert(key)
+                continue
+            }
+            tracks[key, default: .init(artist: artist.lowercased(), genres: [])]
+                .genres.formUnion(MusicPayload(record: record).genres)
+        }
+        for key in removed { tracks.removeValue(forKey: key) }
+        return Array(tracks.values)
+    }
+    #endif
+
     /// Every music row that counts as listening, **undeduplicated**.
     ///
     /// Exists for one caller: `Ontology.terms` builds each term's source set

@@ -9,13 +9,6 @@ import SwiftUI
 import UIKit
 
 extension GardenIdentity {
-    var title: String {
-        switch self {
-        case .gunner: return "Gunner"
-        case .nomad: return "Nomad"
-        }
-    }
-
     fileprivate var artworkName: String {
         switch self {
         case .gunner: return "GardenGunner"

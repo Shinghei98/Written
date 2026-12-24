@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from contextlib import contextmanager
+from enum import IntEnum
 from hashlib import sha256
 import hmac
 from pathlib import Path
@@ -21,6 +22,14 @@ import direct_claims
 from written_ontology import observation_rows
 from written_ontology import sol_recall as recall
 from written_ontology.sol_pipeline import _json
+
+
+class StoryPhase(IntEnum):
+    # Gathering (1) belongs to the phone and the queued job.
+    READING = 2
+    UNDERSTANDING = 3
+    CONSOLIDATING = 4
+
 
 class ReaderSlots:
     """Bound concurrent readers across pilot participants."""
@@ -139,6 +148,7 @@ class Session:
             raise ValueError("Private response cache required")
         self.stats = defaultdict(Counter)
         self.phases = {}
+        self.report_story_phase = None
         self.metrics_lock = threading.Lock()
         self.coverage = []
         self.ontology = ontology
@@ -345,8 +355,12 @@ class Session:
             if not evidence:
                 raise sol.RequestExhausted("no-resolved-observations")
             job = direct_claims.investigation(list(evidence.values()))
+            if self.report_story_phase:
+                self.report_story_phase(StoryPhase.UNDERSTANDING)
             result = self.read(job, cache, verify)
             mark("global")
+            if self.report_story_phase:
+                self.report_story_phase(StoryPhase.CONSOLIDATING)
             investigation = dict(received=len(evidence), unresolved=len(observed)-len(evidence),
                                  findings=len(result["claims"]))
             pool, citations = recall.stage_review(root, observed, result)

@@ -31,19 +31,27 @@ struct AppShell: View {
     @ObservedObject private var gardenAuth = SupabaseAuth.shared
 
     private var activeDraw: GardenDraw? {
-        guard let draw, tab == .distill, draw.owner == gardenAuth.userID,
+        guard let draw, tab == .distill, draw.owner == (gardenAuth.userID ?? SupabaseAuth.storedUserID),
               draw.owner == AccountScope.current, !viewModel.isDisconnectingAll,
-              let profile = viewModel.personality, profile.importID == draw.importID,
-              profile.canReview(owner: draw.owner, tree: viewModel.treeState) else { return nil }
+              let profile = viewModel.personality, profile.importID == draw.importID else { return nil }
+        if draw.entry == .reveal, PersonalityAnalysis.bloomedImportID != draw.importID { return nil }
         return draw
     }
     #endif
 
-    private func offerCard(owner: String, importID: UUID) {
+    private var growIsVisible: Bool {
+        #if WRITTEN_INTERNAL_RECALL
+        tab == .distill && activeDraw == nil
+        #else
+        tab == .distill
+        #endif
+    }
+
+    private func openToon(_ request: GardenDraw) {
         #if WRITTEN_INTERNAL_RECALL
         guard tab == .distill, scenePhase == .active else { return }
         withAnimation(.easeInOut(duration: 0.4)) {
-            draw = GardenDraw(owner: owner, importID: importID)
+            draw = request
         }
         #endif
     }
@@ -136,12 +144,12 @@ struct AppShell: View {
                 GrowProfileView(
                     viewModel: viewModel,
                     isOnboarding: isOnboarding,
-                    isVisible: tab == .distill,
+                    isVisible: growIsVisible,
                     onReviewFinished: {
                         guard tab == .distill, scenePhase == .active else { return }
                         withAnimation(.easeInOut(duration: 0.32)) { tab = .dashboard }
                     },
-                    onRevealCard: offerCard,
+                    onOpenToon: openToon,
                     // Only ever used during onboarding — `canReveal` is false
                     // afterwards, so these are never called in regular use.
                     onRevealDrag: {
@@ -202,14 +210,30 @@ struct AppShell: View {
         // bar and outside both the garden's scroll view and its pull-up gesture.
         .overlayPreferenceValue(PersonalityReview.self) { review in
             if let review, tab == .distill, scenePhase == .active, activeDraw == nil {
-                PersonalitySwipeView(review: review)
-                    .id(review.question.id)
+                AmbiguityReviewScreen(review: review)
+                    .id(gardenAuth.userID)
             }
         }
         .overlay {
             if let request = activeDraw {
-                GardenCardReveal {
-                    try await InternalImport.shared.claimReview(owner: request.owner, importID: request.importID)
+                GardenCardReveal(draw: request) {
+                    let drawn = request.restore()
+                    if case .page(var saved) = drawn {
+                        saved.petWatercolor = GardenStickerPreparation.load(owner: request.owner, importID: request.importID).1
+                        return saved
+                    }
+                    let page = try await InternalImport.shared.claimReview(owner: request.owner, importID: request.importID)
+                    guard activeDraw == request else { throw CancellationError() }
+                    let (prepared, pet) = GardenStickerPreparation.load(owner: request.owner, importID: request.importID)
+                    var reading = GardenReading.resolve(page, keeping: drawn?.identity)
+                    reading.nomadNote = prepared?.nomadNote
+                    reading.originStamp = GardenOriginStamp.resolve(page.items, declared: prepared?.origin)
+                    reading.hobbyWord = GardenStickerPreparation.hobbyWord(prepared?.hobby, claims: page.items)
+                    reading.petWatercolor = pet
+                    reading.musicStickerWord = GardenMusicSticker.word(
+                        tracks: MusicHighlights.stickerTracks(in: viewModel.records), claims: page.items, declaredGenre: prepared?.genre
+                    )
+                    return reading
                 } onContinue: {
                     guard request == activeDraw else { return }
                     withAnimation(.easeInOut(duration: 0.32)) {
@@ -222,7 +246,6 @@ struct AppShell: View {
             }
         }
         .onChange(of: activeDraw) { if $0 == nil { draw = nil } }
-        .onChange(of: scenePhase) { if $0 == .background { draw = nil } }
         #endif
         // Measured, not guessed, and in a `background` so it costs no layout
         // height — the one rule the bottom of this screen cannot bend, since

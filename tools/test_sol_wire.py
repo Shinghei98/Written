@@ -31,7 +31,7 @@ class Wire(TestCase):
         Draft202012Validator.check_schema(schema)
         Draft202012Validator(schema).validate(data)
         self.assertEqual(wire.decode(job, data), raw)
-        self.assertIn(wire.VERSION, prompt)
+        self.assertIn(wire.version(job.schema), prompt)
         self.assertEqual(json.loads(prompt.partition(wire.MARKER)[2])["evidence"], job.payload["evidence"])
         self.assertLess(len(sol._json(data)), len(sol._json(raw)))
         return data
@@ -62,10 +62,10 @@ class Wire(TestCase):
             job, raw = self.direct(task)
             packed = self.check(job, raw)
             if task == "fusion":
-                self.assertEqual(set(packed), {"f"})
-                self.assertEqual(packed["f"][2]["s"], ["Cliff Path"])
-                self.assertEqual(packed["f"][1]["s"], ["Aube", "Deliberate saves", "暁", "Photography"])
-                self.assertEqual(packed["f"][0]["r"], [
+                self.assertEqual(set(packed), {"terms"})
+                self.assertEqual(packed["terms"][2]["n"], ["Cliff Path"])
+                self.assertEqual(packed["terms"][1]["c"][0]["s"], ["Deliberate saves", "Photography"])
+                self.assertEqual(packed["terms"][0]["c"][0]["r"], [
                     ["targeted", 2, 1], ["against", 3], ["enjoyment_indirect", 1]])
             else:
                 self.assertEqual(packed, {"o": [[i, "Atelier 手工"] for i in (3, 1, 2)]})
@@ -76,13 +76,13 @@ class Wire(TestCase):
                 self.assertEqual(send.call_args.args[:2], wire.request(job))
                 self.assertEqual(send.call_args.kwargs["model"], job.model)
             key = sol._request_key(job)[0]
-            signed = [sol.DIRECT, task, job.model, sol._effort(job.model), wire.VERSION, *wire.request(job), [sol.recall.sha(p) for p in job.images]]
+            signed = [sol.DIRECT, task, job.model, sol._effort(job.model), wire.version(job.schema), *wire.request(job), [sol.recall.sha(p) for p in job.images]]
             self.assertEqual(sha256(sol._json(signed).encode()).hexdigest(), key)
             self.assertEqual(sol.recall.load(self.cache/(key+".json"))["response"], raw)
 
     def test_no_fallback_to_older_or_malformed_envelope(self):
         job, raw = self.direct()
-        for wrong in (raw, None, {"c": []}, {"f": {}, "o": []}, {"f": [], "o": []}, {"f": None},
+        for wrong in (raw, None, {"f": []}, {"terms": {}}, {"c": []}, {"f": {}, "o": []}, {"f": [], "o": []}, {"f": None},
                       {"f": [], "keep": []}):
             with self.assertRaisesRegex(ValueError, "invalid-wire-envelope"):
                 wire.decode(job, wrong)
@@ -94,14 +94,15 @@ class Wire(TestCase):
 
     def test_only_rejected_slots_are_lost(self):
         job, raw = self.direct()
-        first, *rest = self.check(job, raw)["f"]
-        invalid = [dict(first, extra=[]), dict(first, s=[]), dict(first, s=["foo"]*6),
+        term, *rest = self.check(job, raw)["terms"]
+        first, = term["c"]
+        invalid = [dict(first, extra=[]), dict(first, s=None), dict(first, s=["foo"]*6),
                    dict(first, t="unknown"), dict(first, s=[3]), None, {},
                    *(dict(first, r=r) for r in [
                        [], [[]], [["targeted"]], [["targeted", 3, 3]], [["targeted", 0]],
                        [["targeted", 4]], [["targeted", True]], [["fictional", 1]],
                        [["diagnostic", 1], ["enjoyment_indirect", 2]]])]
-        packed = dict(f=[first, *invalid, *rest])
+        packed = dict(terms=[dict(term, c=[first, *invalid]), *rest])
         expanded = wire.decode(job, packed)
         self.assertEqual(wire.encode(job, expanded), packed)
         with patch.object(sol, "_run_codex", return_value=packed) as send:

@@ -1,17 +1,98 @@
 #if WRITTEN_INTERNAL_RECALL
 import Foundation
 
-enum GardenIdentity: String, CaseIterable, Sendable {
+enum GardenIdentity: String, CaseIterable, Codable, Sendable {
     case gunner, nomad
+
+    var title: String {
+        switch self {
+        case .gunner: "Gunner"
+        case .nomad: "Nomad"
+        }
+    }
+}
+
+enum GardenOriginStamp: String, CaseIterable, Codable, Sendable {
+    case hongKong = "Hong Kong"
+    case texas = "Texas"
+    case tokyo = "Tokyo"
+
+    var asset: String { "GardenStamp" + rawValue.replacingOccurrences(of: " ", with: "") }
+
+    static func resolve(_ items: [ReviewClaim], declared: String? = nil) -> Self? {
+        var confirmed = Set<String>()
+        var withheld = Set<String>()
+        for item in items {
+            let origin = place(in: item.displayLabel)
+            if item.correction != nil, let old = place(in: item.label), old != origin {
+                withheld.insert(old)
+            }
+            guard let origin else { continue }
+            if item.hidden || item.answer == "no" || item.answer == "neutral" {
+                withheld.insert(origin)
+            } else if item.added || item.correction != nil || item.answer == "yes" {
+                confirmed.insert(origin)
+            }
+        }
+        if confirmed.isEmpty, let declared { confirmed.insert(declared.lowercased()) }
+        let origins = confirmed.subtracting(withheld)
+        guard origins.count == 1, let name = origins.first else { return nil }
+        return allCases.first { $0.rawValue.lowercased() == name }
+    }
+
+    // The review page carries free-text additions and edits. Match the whole
+    // declaration so a visit, a school address or a mention cannot pick a stamp.
+    private static func place(in label: String) -> String? {
+        let text = label.precomposedStringWithCompatibilityMapping.lowercased()
+            .replacingOccurrences(of: "’", with: "'")
+            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let prefixes = text.hasSuffix("?") ? ["are you from ", "did you grow up in "]
+            : ["hometown:", "my hometown is ", "i grew up in ", "grew up in ", "i am from ", "i'm from "]
+        guard let prefix = prefixes.first(where: text.hasPrefix) else { return nil }
+        let place = text.dropFirst(prefix.count).trimmingCharacters(in: CharacterSet(charactersIn: ".? "))
+        return place.isEmpty ? nil : place
+    }
 }
 
 /// A private illustration choice, never a new assertion about the person.
-/// Resolve a fresh owner/import-scoped review page. Keep no history here.
-struct GardenReading: Equatable, Sendable {
+struct GardenReading: Codable, Equatable, Sendable {
     let identity: GardenIdentity
     let highlights: [String]
+    var originStamp: GardenOriginStamp? = nil
+    var musicStickerWord: String? = nil
+    var hobbyWord: String? = nil
+    var petWatercolor: Data? = nil
+    var nomadNote: String? = nil
 
-    static func resolve(_ page: ClaimReviewPage) -> GardenReading {
+    // The watercolor already has a private file for this import.
+    private enum CodingKeys: String, CodingKey {
+        case identity, highlights, originStamp, musicStickerWord, hobbyWord, nomadNote
+    }
+
+    var notebookParagraphs: [String] {
+        var paragraphs: [String] = []
+        switch identity {
+        case .nomad:
+            let prepared = nomadNote?.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let prepared, !prepared.isEmpty {
+                paragraphs.append(prepared)
+            } else {
+                // Shared campus copy can stand alone until a destination list is prepared.
+                paragraphs.append("Two hours after finals and you’re spotted at Lambert Airport again. The lack of direct flights never stops you from following your nomadic spirit.")
+            }
+        case .gunner:
+            paragraphs.append("Gunner is the friend who puts in the hours and comes back tomorrow to try again.")
+            if !highlights.isEmpty {
+                let themes = highlights.map {
+                    $0.prefix(2).allSatisfy(\.isUppercase) ? $0 : $0.lowercased()
+                }.formatted(.list(type: .and))
+                paragraphs.append("Your answers about \(themes) brought Gunner to mind.")
+            }
+        }
+        return paragraphs + ["With love,\nWritten"]
+    }
+
+    static func resolve(_ page: ClaimReviewPage, keeping drawn: GardenIdentity? = nil) -> GardenReading {
         var confirmed = Set<Cue>()
         var withheld = Set<Cue>()
         var hidden = Set<String>()
@@ -42,9 +123,9 @@ struct GardenReading: Equatable, Sendable {
             .filter { !hidden.contains($0.subject) && !hidden.contains($0.label.lowercased()) }
             .sorted { $0.label < $1.label }
         // With no matching confirmation, show a collection illustration without a rationale.
-        var result = GardenReading(identity: .nomad, highlights: [])
+        var result = GardenReading(identity: drawn ?? .nomad, highlights: [])
         var best = 0
-        for identity in GardenIdentity.allCases {
+        for identity in GardenIdentity.allCases where drawn == nil || drawn == identity {
             var seen = Set<String>()
             let themes = ranked.filter {
                 $0.identity == identity && seen.insert($0.theme).inserted
@@ -58,6 +139,7 @@ struct GardenReading: Equatable, Sendable {
                 result = Self(identity: identity, highlights: labels)
             }
         }
+        result.originStamp = GardenOriginStamp.resolve(page.items)
         return result
     }
 

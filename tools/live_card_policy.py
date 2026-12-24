@@ -141,6 +141,7 @@ def _direct_selection(data, rows, records, meta, owner, directory, excluded):
         entry = reviews[keys[row["id"]]]
         d, = deepcopy(entry["decisions"])
         d.pop("list_class", None)  # Display metadata stays on the sealed Memory.
+        d.pop("memory_term", None)
         form = d["form"]
         if d.get("memory_only") is True:
             if form != "record" or row["confidence"] != "supported":

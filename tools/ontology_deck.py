@@ -5,10 +5,10 @@ caller owns permissions, contextual review, wording and the final wire format.
 This adapter never consults an earlier deck, feedback or a persistent vocabulary.
 """
 from written_ontology.question_concepts import card_key
-from written_ontology import public_names
+from written_ontology.v1.memory_terms import claim_tag as _hint, term_id as _term
 from written_ontology.sol_pipeline import MODEL
 from written_ontology.v1 import (
-    VERSION, Packet, Proposition, Store, cards, catalogue, diagnosticity, extraction, links, scoring,
+    VERSION, Packet, Proposition, Store, cards, catalogue, diagnosticity, links, scoring,
 )
 from written_ontology.v1.claims import alias_key, digest
 
@@ -93,20 +93,6 @@ def _parents(q, previous):
     elif parents:
         raise ValueError("Unexpected question prerequisite")
     return parents, None
-
-
-def _term(kind, name):
-    if pair := public_names.pair(name):
-        name = pair.english
-    return digest(["reviewed-term-1", kind, alias_key(name)])
-
-
-def _hint(claim):
-    hint = claim.get("ontology")
-    if isinstance(hint, dict) and claim["kind"] in ("interest", "experience"):
-        status, normalized = extraction._annotation([dict(hint, id=1)], claim)
-        if status == "proposed":
-            return normalized
 
 
 def creator_kind(subject, hints):

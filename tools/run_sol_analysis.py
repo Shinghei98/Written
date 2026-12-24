@@ -212,7 +212,7 @@ def _request_key(job):
     images = [recall.sha(p) for p in job.images]
     if job.task == "vision" and images != [c.get("image_sha256") for c in job.cards]:
         raise AnalysisError("changed-image")
-    parts = [DIRECT, job.task, job.model, _effort(job.model), sol_wire.VERSION, packet.prompt, packet.schema, images]
+    parts = [DIRECT, job.task, job.model, _effort(job.model), sol_wire.version(job.schema), packet.prompt, packet.schema, images]
     key = sha256(_json(parts).encode()).hexdigest()
     return key, prompt
 

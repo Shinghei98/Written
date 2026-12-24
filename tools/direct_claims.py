@@ -35,6 +35,7 @@ def schema():
                           original=sol.STR, parent=sol.STR, evidence=sol._array(support), reason=sol.STR)
     # An unfamiliar optional display class must not invalidate a sound finding.
     finding["properties"]["list_class"] = sol.STR
+    finding["properties"]["franchise"] = sol._object(english=sol.STR, original=sol.STR)
     return sol._object(findings=sol._array(finding))
 
 
@@ -72,7 +73,7 @@ For a subject that overlaps with work, look for independent evidence of a volunt
 Consider practical needs and contrary evidence. What would help you understand this person?
 
 Investigate in this order, drawing on the whole inventory throughout. These questions are
-guides. Stay open to discoveries beyond them. Return one set of evidence-backed findings.
+guides. Stay open to discoveries beyond them. Return each distinct subject once, with its independently supported claims underneath.
 
 1. What has this person experienced?
 Reconstruct their history first. What have they likely done at least once, regardless of
@@ -152,8 +153,12 @@ can point to a performer. In modern recorded music, the performing artist or gro
 usually the stronger starting point; a songwriter or producer needs evidence of a preference
 for their work across performers or some other direct sign. A track can be liked for itself.
 For creators or founders, look for deliberate engagement with their own work or ideas across
-items. Distinguish watched shows from shows someone genuinely likes. Keep all such discoveries
-in the same findings list, once per proposition, with the private-only discoveries at the end."""
+items. Inside each term keep watching, reading, playing and liking separate, with citations for
+each claim. Use one established name per subject across sources and roles. Disambiguate
+unrelated namesakes. For a work with an evidenced franchise, use the franchise as the heading
+and scope a claim to its specific title when appropriate. Keep independent spin-offs distinct.
+A title's evidence does not establish an interest in its entire franchise. Keep supplementary
+private-only terms at the end."""
 
 _GUIDE = """A frame, OCR and metadata count once. Nearby places are estimates.
 Cite the first number in each evidence row. Rows are arranged for reading, not numbered by position.
@@ -163,8 +168,8 @@ available cumulative count per identified track group. Hints, adjacent dates and
 are search cues only. Check the rows. Singletons and unnamed observations may be absent from the index.
 
 Use English for name. Leave original empty for common nouns.
-Use city for any destination visit, screen for watching a title, book for reading, game for playing. Use the franchise,
-never an installment. A work preference alone is interest_work. Use activity for a gerund pursuit,
+Use city for any destination visit, screen for watching a title, book for reading, game for playing.
+A work preference alone is interest_work. Use activity for a gerund pursuit,
 instrument for the instrument played, language for a language learned, collecting for the objects collected,
 cooking or baking for those pursuits, occasion for an unusual past act. Name the actual activity
 in a gerund phrase when that experience is meaningful in its own right.
@@ -260,18 +265,23 @@ def _memory_supported(kind, action, citations, roles, name, original, composer_c
     return assessment["roles"], assessment["strength"] == "strong"
 
 
-def _finding(row, cards, composer_credits):
+def target_spec(target, parent=""):
+    """Resolve a direct finding's action and ontology type from its existing target."""
     from ontology_deck import _FORMS
-    name, reason = row["name"].strip(), row["reason"].strip()
-    target = row["target"]
     form = "activity" if target in _ACTIVITY else _IDENTITIES.get(target, target)
     if target in ("topic", "interest_concept"):
-        form = "specialty" if row["parent"].strip() else "topic"
+        form = "specialty" if parent.strip() else "topic"
     if target in _MEMORY or target in _RECORDS:
         kind, action = (_MEMORY if target in _MEMORY else _RECORDS)[target]
-        form, domain = "record", ""
-    else:
-        kind, _, domain, action = _FORMS[form]
+        return "record", kind, "", action
+    kind, _, domain, action = _FORMS[form]
+    return form, kind, domain, action
+
+
+def _finding(row, cards, composer_credits):
+    name, reason = row["name"].strip(), row["reason"].strip()
+    target = row["target"]
+    form, kind, domain, action = target_spec(target, row["parent"])
     if not name:
         raise ValueError("invalid-finding")
     roles, enjoyment, actions, observed, sources = {}, {}, set(), set(), set()
@@ -343,6 +353,28 @@ def _finding(row, cards, composer_credits):
                term=label, action=action, parent=parent)
     item = dict(claim=claim, annotation=tag, form=form, target=target,
                 name=name, original=original, roles=roles, enjoyment=enjoyment)
+    item["memory_term"] = dict(english=name, original=original) if original and label != name and form != "activity" else label
+    if "franchise" in row:
+        if kind != "work":
+            raise ValueError("invalid-finding")
+        try:
+            public_names.pair(row["franchise"])
+        except ValueError:
+            raise ValueError("invalid-finding") from None
+        heading = row["franchise"]
+        # The model explicitly proposed a franchise. Verify that its cited context
+        # names both endpoints. A prefix inside the title alone is ambiguous.
+        for key, role in roles.items():
+            if key not in cited or not diagnosticity.FACTOR[role]:
+                continue
+            context = public_names.key(observation_rows.grounding_text(cited[key]))
+            if not credited(context, name, original):
+                continue
+            for spelling in sorted(filter(None, (name, original)), key=len, reverse=True):
+                context = context.replace(public_names.key(spelling), " ")
+            if credited(context, heading["english"], heading["original"]):
+                item["memory_term"] = heading
+                break
     if row.get("list_class") in memory_lists.LIST_CLASSES:
         item["list_class"] = row["list_class"]
     return item
@@ -422,13 +454,15 @@ def validate(job, raw):
         kept = [item for item in items if excluded.isdisjoint(item["claim"]["ids"])]
         rejected["work-calendar-event"] += len(items) - len(kept)
         items = kept
-    # Additional private findings must never renumber a regular discovery or duplicate
-    # its proposition. Watching a work and liking it have different relationship keys.
+    # Keep a second reading when it contributes independent evidence or a different
+    # interpretation of a citation. Equal titles alone cannot retire support.
     ordinary = [i for i in items if i["target"] not in _MEMORY]
     seen = set()
     def subjects(item):
         tag = item["annotation"]
-        return {(tag["type"], tag["relationship"], tag["action"], public_names.key(label))
+        witnesses = tuple(sorted(item["roles"].items()))
+        return {(tag["type"], tag["relationship"], tag["action"], public_names.key(label), witnesses,
+                 item.get("list_class") if tag["type"] in {"person", "group"} else None)
                 for label in (item["name"], item["original"]) if label}
     for item in ordinary:
         seen.update(subjects(item))
@@ -451,7 +485,7 @@ def _decision(item):
     enjoyment = item["enjoyment"]
     # Position within this claim's ordered citations survives local ID rebinding.
     readings = [dict(ids=[n], role=r) for n, r in enumerate(roles.values(), 1)]
-    decision = dict(form=form, readings=readings)
+    decision = dict(form=form, readings=readings, memory_term=item["memory_term"])
     if "list_class" in item:
         decision["list_class"] = item["list_class"]
     if item["target"] in _MEMORY:

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Written Celestial Animation"
+  short_description: "Preview Written’s rose, starfield and card reveal"
+  default_prompt: "Use $written-celestial-animation to preview the moonlit transition with the existing Written artwork."

@@ -73,7 +73,7 @@ share a group. A scheduled entry alone cannot establish attendance.</p>
 {''.join(blocks)}</main></html>"""
 
 
-def _claim(claim: dict, index: int, evidence: dict[str, dict]) -> str:
+def _claim(claim: dict, index: int, evidence: dict[str, dict], *, term_label: str | None = None) -> str:
     cited = [evidence[evidence_id] for evidence_id in claim["ids"]]
     sources = sorted({row["source"] for row in cited}, key=str.casefold)
     count = claim["event_count"]
@@ -95,6 +95,12 @@ def _claim(claim: dict, index: int, evidence: dict[str, dict]) -> str:
         grouped = ('<details><summary>Grouped signals</summary>'
                    '<p class="meta">These narrower readings were grouped during review. '
                    'They are not scored as separate findings.</p><ul>' + children + '</ul></details>')
+    heading, label = "h3", claim["label"]
+    if term_label is not None:
+        relationship = (claim.get("ontology") or {}).get("action") or claim["kind"]
+        relationship = relationship.replace("_", " ").capitalize()
+        heading = "h4"
+        label = relationship if label == term_label else f"{relationship} · {label}"
     return f'''
     <article class="claim" id="claim-{index}" tabindex="-1"
       data-kind="{_text(claim["kind"])}" data-confidence="{_text(claim["confidence"])}"
@@ -102,7 +108,7 @@ def _claim(claim: dict, index: int, evidence: dict[str, dict]) -> str:
       <div class="tags">
         <span>{_text(claim["kind"])}</span><span>{_text(claim["confidence"])}</span>
       </div>
-      <h3>{_text(claim["label"])}</h3>
+      <{heading}>{_text(label)}</{heading}>
       <p class="context">{_text(claim["reason"])}</p>
       <p class="meta">{_text(claim["id"])} · {_text(events)} ·
         Evidence score {_text(claim["score"])}/100 · {_text(", ".join(sources))}</p>
@@ -112,6 +118,32 @@ def _claim(claim: dict, index: int, evidence: dict[str, dict]) -> str:
       </details>
     </article>
     '''
+
+
+def _term_inventory(terms: list, claims: list, anchors: dict, evidence: dict) -> str:
+    """Use the frozen index without combining claims, witnesses or confidence."""
+    blocks, used_claims, used_terms = [], set(), set()
+    for position, term in enumerate(terms):
+        tid, label, ids = term["term_id"], term["term_label"], term["claim_ids"]
+        if (not isinstance(ids, list) or not ids or len(set(ids)) != len(ids)
+                or not set(ids) <= anchors.keys() or used_claims.intersection(ids)):
+            raise ValueError("Invalid claim references in the term inventory")
+        used_claims.update(ids)
+        if tid is None:
+            if len(ids) != 1:
+                raise ValueError("An unbound claim must stand alone")
+            index = anchors[ids[0]]
+            blocks.append(_claim(claims[index], index, evidence))
+            continue
+        if not isinstance(tid, str) or not tid or tid in used_terms or not isinstance(label, str) or not label.strip():
+            raise ValueError("Invalid term heading")
+        used_terms.add(tid)
+        children = "".join(_claim(claims[anchors[cid]], anchors[cid], evidence, term_label=label) for cid in ids)
+        blocks.append(f'<section class="term-group" aria-labelledby="term-{position}">'
+                      f'<h3 id="term-{position}">{_text(label)}</h3>{children}</section>')
+    if used_claims != anchors.keys() or len(claims) != len(used_claims):
+        raise ValueError("Term inventory must cover every claim exactly once")
+    return "".join(blocks)
 
 
 def _comparison(comparison: dict, anchors: dict[str, int]) -> str:
@@ -231,7 +263,10 @@ def render(report: dict, comparison: dict | None = None) -> str:
     sources = _options({row["source"] for row in evidence.values()}, "All sources")
     kinds = _options({claim["kind"] for claim in claims}, "All claim types")
     confidence = _options({claim["confidence"] for claim in claims}, "All confidence levels")
-    claim_html = "".join(_claim(claim, index, evidence) for index, claim in enumerate(claims))
+    if "terms" in report:
+        claim_html = _term_inventory(report["terms"], claims, anchors, evidence)
+    else:
+        claim_html = "".join(_claim(claim, index, evidence) for index, claim in enumerate(claims))
     inventory = []
     for key, row in evidence.items():
         anchor = f' id="record-{records[key]}" tabindex="-1"' if showing_cards else ""
@@ -369,6 +404,9 @@ p { margin: .65rem 0; }
 .claim, .evaluation, #inventory > details { background: var(--white);
   border: 1px solid var(--line); border-radius: .7rem; padding: 1rem 1.2rem; margin-top: .7rem; }
 .claim:target { border: 2px solid var(--brand); }
+.term-group { margin-top: 1.5rem; }
+.term-group .claim { margin-inline-start: .75rem; }
+.term-group h4 { font: bold 1.15rem/1.3 Georgia, serif; margin: 0; overflow-wrap: anywhere; }
 .tags { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: .65rem; }
 .tags span, .tag { display: inline-block; color: var(--brand); background: #e9efe6;
   font-size: .82rem; font-weight: 650; border-radius: 1rem; padding: .1rem .65rem; }
@@ -395,13 +433,14 @@ dd { margin: 0; overflow-wrap: anywhere; font-size: .9rem; }
 
 
 _SCRIPT = """
-function bindFilters(rows, controls, count, label, accepts) {
+function bindFilters(rows, controls, count, label, accepts, afterUpdate) {
   const update = () => {
     const visible = rows.filter(row => {
       row.hidden = !accepts(row);
       return !row.hidden;
     }).length;
     count.textContent = visible + " of " + rows.length + " " + label;
+    if (afterUpdate) afterUpdate();
   };
   controls.forEach(control => control.addEventListener("input", update));
   update();
@@ -429,12 +468,16 @@ function coverageMatches(row) {
     one:groups === 1, several:groups > 1, unknown:groups === 0})[coverage.value];
 }
 const claimControls = [search, kind, confidence, source, coverage];
+const termGroups = [...document.querySelectorAll(".term-group")];
 const updateClaims = bindFilters(
   [...document.querySelectorAll(".claim")], claimControls, find("claim-count"), "claims",
-  row => matches(row, search) && matchesValue(row.dataset.kind, kind)
+  row => (matches(row, search) || (row.parentElement.classList.contains("term-group")
+    && matches(row.parentElement.querySelector("h3"), search)))
+    && matchesValue(row.dataset.kind, kind)
     && matchesValue(row.dataset.confidence, confidence) && coverageMatches(row)
     && (source.value === "" || [...row.querySelectorAll(".record")]
-      .some(record => record.dataset.source === source.value))
+      .some(record => record.dataset.source === source.value)),
+  () => termGroups.forEach(group => { group.hidden = !group.querySelector(".claim:not([hidden])"); })
 );
 
 const inventorySearch = find("inventory-search");

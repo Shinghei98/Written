@@ -40,10 +40,21 @@ class CorrectionTests(TestCase):
                     for q in self.cards}
         self.assertEqual({c["id"]:[e["id"] for e in c["evidence"]] for c in claims}, expected)
         self.assertEqual({c["confidence"] for c in claims}, {"tentative"})
-        legacy, _, _ = review.inventory(self.data, self.digest, ())
-        self.assertEqual([c["id"] for c in legacy], [review.claim_id(self.data["claims"][0])])
+        unbound, _, _ = review.inventory(self.data, self.digest, ())
+        self.assertEqual(len({c["id"] for c in unbound}), 2)
+        self.assertEqual(len({c["term_id"] for c in unbound}), 1)
+        self.assertEqual({c["term_action"] for c in unbound}, {"read","watched"})
         self.view["ontology"]["selection_version"] = "written-cards-7"
-        self.assertEqual(review.inventory(self.data, self.digest, (), review=self.view)[0], legacy)
+        self.assertEqual(review.inventory(self.data, self.digest, (), review=self.view)[0], unbound)
+        archived = deepcopy(self.data)
+        for entry in archived["eligibility"].values():
+            del entry["decisions"][0]["memory_term"]
+        old, = review.project(archived, receipts.digest(archived), ())[0]
+        self.assertEqual(old["id"], review.claim_id(archived["claims"][0]))
+        self.assertNotIn("term_action", old)
+        del archived["claims"][0]["ontology"]
+        mixed, = review.project(archived, receipts.digest(archived), ())[0]
+        self.assertNotIn("term_id", mixed)
 
     def test_enjoyment_cannot_bind_to_play_or_reinterpret_an_untyped_claim(self):
         title = "River Parade"
@@ -90,7 +101,10 @@ class CorrectionTests(TestCase):
                     row["receipt_sha256"] = "0"*64
                 claims, _, _ = review.inventory(self.data, self.digest, (), review=view)
                 self.assertEqual(len(claims), 2)
-                self.assertEqual(claims[0]["id"], review.claim_id(self.data["claims"][0]))
+                reading = self.data["claims"][0]
+                detached = review.projected_id(reading, self.data["eligibility"]["read"]["decisions"][0])
+                self.assertEqual(claims[0]["id"], detached)
+                self.assertNotEqual(detached, "K"+q["ontology_trace"]["proposition"][:32])
                 self.assertNotEqual(claims[1]["id"], claims[0]["id"])
 
 
@@ -114,7 +128,12 @@ class ReviewTests(TestCase):
             typed = project(evidence, dict(proposal, list_class=classification))
             self.assertEqual(typed["memory_lists"], names)
             self.assertEqual(typed["evidence_score"], without["evidence_score"])
-            self.assertEqual(typed["receipt"], without["receipt"])
+            self.assertEqual(typed["term_id"], without["term_id"])
+            self.assertEqual(typed["evidence"], without["evidence"])
+            if classification == "unknown":
+                self.assertEqual(typed["receipt"], without["receipt"])
+            else:
+                self.assertNotEqual(typed["id"], without["id"])
         more = dict(proposal, evidence=[dict(role="targeted", ids=[1, 2, 3])])
         self.assertGreater(project(evidence, more)["evidence_score"], without["evidence_score"])
         repeated = [*evidence[:2], dict(evidence[2], event=evidence[0]["event"])]
