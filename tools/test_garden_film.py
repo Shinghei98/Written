@@ -1,19 +1,14 @@
 """Run with Python 3 and FFmpeg. No app account, network or private imagery."""
 import json
+import struct
 import subprocess
 import unittest
+from fractions import Fraction
 from pathlib import Path
 
 ASSETS = Path(__file__).resolve().parents[1] / "Written" / "Resources"
 MOVIE = ASSETS / "GardenFilm.mp4"
 SHEET = ASSETS / "GardenAperture.png"
-
-
-def media(path):
-    data = subprocess.check_output([
-        "ffprobe", "-v", "error", "-show_streams", "-of", "json", str(path)
-    ])
-    return {s["codec_type"]: s for s in json.loads(data)["streams"]}
 
 
 class GardenFilmTests(unittest.TestCase):
@@ -22,8 +17,8 @@ class GardenFilmTests(unittest.TestCase):
         cls.layout = json.loads((ASSETS / "GardenPlacement.json").read_text())
         cls.matte = subprocess.check_output([
             "ffmpeg", "-v", "error", "-xerror", "-i", str(SHEET),
-            "-f", "rawvideo", "-pix_fmt", "gray", "-"
-        ])
+            "-f", "rawvideo", "-pix_fmt", "ya8", "-"
+        ])[1::2]
 
     def weight(self, frame, x, y):
         # Blender frame numbers start at one. Read tile rows from the top.
@@ -33,28 +28,68 @@ class GardenFilmTests(unittest.TestCase):
         return self.matte[(row * 512 + int(y * 512)) * 3456 + col * 288 + int(x * 288)]
 
     def test_shared_movie(self):
-        streams = media(MOVIE)
-        v = streams["video"]
-        self.assertEqual((v["width"], v["height"], v["codec_name"]), (720, 1280, "h264"))
-        self.assertEqual((int(v["nb_frames"]), v["r_frame_rate"]), (456, "24/1"))
-        self.assertAlmostEqual(float(streams["audio"]["duration"]), 19, delta=1 / 24)
+        # Check every presentation timestamp through the reframe splice.
+        packets = subprocess.check_output([
+            "ffmpeg", "-v", "error", "-i", str(MOVIE), "-map", "0:v:0", "-map", "0:a:0",
+            "-c", "copy", "-f", "framecrc", "-"
+        ], text=True).splitlines()
+        self.assertIn("#codec_id 0: h264", packets)
+        self.assertIn("#dimensions 0: 720x1280", packets)
+        self.assertIn("#codec_id 1: aac", packets)
+        timebases = [Fraction(line.split(": ")[1]) for line in packets if line.startswith("#tb ")]
+        records = [line.split(",") for line in packets if not line.startswith("#")]
+        video_times = sorted(int(p[2]) * timebases[0] for p in records if p[0].strip() == "0")
+        self.assertEqual(video_times, [Fraction(frame, 24) for frame in range(456)])
+        audio_end = max(int(p[2]) + int(p[3]) for p in records if p[0].strip() == "1")
+        self.assertAlmostEqual(float(audio_end * timebases[1]), 19, delta=1 / 24)
         subprocess.run(["ffmpeg", "-v", "error", "-xerror", "-i", str(MOVIE),
                         "-f", "null", "-"], check=True)
 
     def test_geometry_and_mask(self):
-        v = media(SHEET)["video"]
-        self.assertEqual((v["width"], v["height"]), (3456, 4096))
+        self.assertEqual(struct.unpack_from(">II", SHEET.read_bytes(), 16), (3456, 4096))
         self.assertEqual(len(self.matte), 3456 * 4096)
         self.assertEqual([self.layout[k] for k in ("width", "height", "fps")], [1080, 1920, 24])
         poses = self.layout["frames"]
         self.assertEqual([p["frame"] for p in poses], list(range(361, 457)))
         for p in poses:
-            self.assertAlmostEqual(p["width"] / p["height"], 5 / 8, places=5)
+            self.assertAlmostEqual(p["width"] / p["height"], 512 / 875, places=5)
             self.assertGreater(p["height"], 1200)
             for pos, size, limit in [("x", "width", 1080), ("y", "height", 1920)]:
                 self.assertTrue(p[size] / 2 <= p[pos] <= limit - p[size] / 2)
             for x, y in [(.03, .5), (.95, .5), (.5, .05), (.5, .95)]:
                 self.assertEqual(self.weight(p["frame"], x, y), 0)
+
+    def test_open_plate_matches_matte_and_placement(self):
+        # Detect the old wider white card behind a newly narrowed matte, or a
+        # shifted matte that would leave a strip of the plate on the artwork.
+        frames = (411, 425, 456)
+        select = "+".join(f"eq(n\\,{n - 1})" for n in frames)
+        w, h = 288, 512
+        plates = subprocess.check_output([
+            "ffmpeg", "-v", "error", "-xerror", "-i", str(MOVIE),
+            "-vf", f"select={select},scale={w}:{h}", "-fps_mode", "passthrough",
+            "-f", "rawvideo", "-pix_fmt", "gray", "-"
+        ])
+        self.assertEqual(len(plates), len(frames) * w * h)
+        for i, frame in enumerate(frames):
+            p = self.layout["frames"][frame - 361]
+            cx, cy = p["x"] / self.layout["width"], p["y"] / self.layout["height"]
+            mx, my = int(cx * w), int(cy * h)
+            start = i * w * h
+            plate = plates[start:start + w * h]
+            for scan, matte, center, size, dimension in [
+                (plate[my * w:(my + 1) * w], [self.weight(frame, x / w, cy) for x in range(w)],
+                 cx * w, p["width"], self.layout["width"]),
+                (plate[mx::w], [self.weight(frame, cx, y / h) for y in range(h)],
+                 cy * h, p["height"], self.layout["height"]),
+            ]:
+                half = len(scan) * size / dimension / 2
+                for step in (-1, 1):
+                    indices = range(int(center), -1 if step < 0 else len(scan), step)
+                    expected = center + step * half
+                    for pixels, threshold in ((scan, 200), (matte, 127)):
+                        edge = next(j for j in indices if pixels[j] < threshold)
+                        self.assertAlmostEqual(edge, expected, delta=2, msg=f"frame {frame}")
 
     def test_two_different_fronts_and_scrubbing(self):
         # Difference between two opposite-color inputs after the same alpha
