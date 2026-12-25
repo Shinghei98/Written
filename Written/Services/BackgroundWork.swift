@@ -15,10 +15,8 @@ import UIKit
 //    sources with no natural fraction get a heartbeat that only moves while
 //    the work is genuinely still running and never claims to finish.
 // 3. `BackgroundUploads` — a background `URLSession`: files handed to it are
-//    sent by the system **after the app is suspended or even quit**, and the
-//    app is woken to hear the result. Used for the heavy upload (tester
-//    photos). Anything it could not send stays on disk and is re-queued on the
-//    next open, so an interruption costs time, never data.
+//    sent by the system while the app is suspended. A user force-quit
+//    cancels system transfers. Written reconciles those files on next open.
 //
 // Sign-in and any provider pages that must render in WebKit need the foreground.
 // Amazon hands its authorized order pages to a native reader after sign-in.
@@ -52,8 +50,8 @@ final class BackgroundTime {
 }
 
 /// A connection that keeps going off screen (iOS 26+), plus `BackgroundTime`
-/// everywhere. `begin` must be called while the app is on screen — iOS only
-/// accepts continued-processing requests from the foreground app.
+/// everywhere. An import resumed by iOS can join continued processing when
+/// the app next becomes active, without restarting the import.
 @MainActor
 final class ContinuedWork {
     /// Matches `BGTaskSchedulerPermittedIdentifiers` in `Written-Info.plist`.
@@ -63,7 +61,15 @@ final class ContinuedWork {
     private var task: AnyObject?          // BGContinuedProcessingTask, iOS 26+
     private var fraction: Double = 0
     private var heartbeat: Timer?
+    private var activationObserver: NSObjectProtocol?
     private var finished = false
+
+    // A granted continued-processing task may do network work after the
+    // scene deactivates. Background URLSession transfers submitted at that
+    // point can be deferred even when isDiscretionary is false.
+    var canTransferDirectly: Bool {
+        !finished && (task != nil || UIApplication.shared.applicationState == .active)
+    }
 
     private init(name: String) { time = BackgroundTime.begin(name) }
 
@@ -72,16 +78,31 @@ final class ContinuedWork {
     ///   - reportsProgress: true when the caller will call `report(_:)` with a
     ///     real fraction; false for a heartbeat that creeps toward 90% while the
     ///     work runs — iOS expires a task whose progress never moves.
-    ///   - continues: false takes the grace time only — for work the person
-    ///     did not just start, or when the app is not on screen (iOS accepts
-    ///     the request from a foreground app only, and fails it otherwise).
+    ///   - continues: request continued processing once from the foreground.
+    ///     False takes the grace time only.
     static func begin(
         _ key: String, title: String, subtitle: String, reportsProgress: Bool = false,
         continues: Bool = true, onExpiration: (@MainActor () -> Void)? = nil
     ) -> ContinuedWork {
         let work = ContinuedWork(name: key)
         if #available(iOS 26.0, *), continues {
-            work.submit(key: key, title: title, subtitle: subtitle, onExpiration: onExpiration)
+            if UIApplication.shared.applicationState == .active {
+                work.submit(key: key, title: title, subtitle: subtitle, onExpiration: onExpiration)
+            } else {
+                #if DEBUG && WRITTEN_PHOTO_TIMING
+                if key == "photos" { PhotoTiming.mark("processingDeferred") }
+                #endif
+                work.activationObserver = NotificationCenter.default.addObserver(
+                    forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
+                ) { [weak work] _ in
+                    MainActor.assumeIsolated {
+                        guard let work, work.activationObserver != nil,
+                              UIApplication.shared.applicationState == .active else { return }
+                        work.stopWaitingForActivation()
+                        work.submit(key: key, title: title, subtitle: subtitle, onExpiration: onExpiration)
+                    }
+                }
+            }
         }
         if !reportsProgress {
             work.heartbeat = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak work] _ in
@@ -92,6 +113,12 @@ final class ContinuedWork {
             }
         }
         return work
+    }
+
+    private func stopWaitingForActivation() {
+        guard let activationObserver else { return }
+        NotificationCenter.default.removeObserver(activationObserver)
+        self.activationObserver = nil
     }
 
     @available(iOS 26.0, *)
@@ -115,6 +142,9 @@ final class ContinuedWork {
                     task.setTaskCompleted(success: true); return
                 }
                 self.task = task
+                #if DEBUG && WRITTEN_PHOTO_TIMING
+                if key == "photos" { PhotoTiming.mark("processingGranted") }
+                #endif
                 task.progress.totalUnitCount = 1000
                 task.progress.completedUnitCount = Int64(self.fraction * 1000)
                 task.expirationHandler = { [weak self, weak task] in
@@ -123,13 +153,21 @@ final class ContinuedWork {
                     Task { @MainActor in
                         guard let task, self?.task === task else { return }
                         self?.task = nil
+                        #if DEBUG && WRITTEN_PHOTO_TIMING
+                        if key == "photos" { PhotoTiming.mark("processingExpired") }
+                        #endif
                         task.setTaskCompleted(success: false)
                         onExpiration?()
                     }
                 }
             }
         }
-        guard registered else { return }
+        guard registered else {
+            #if DEBUG && WRITTEN_PHOTO_TIMING
+            if key == "photos" { PhotoTiming.mark("processingUnregistered") }
+            #endif
+            return
+        }
         let request = BGContinuedProcessingTaskRequest(identifier: id, title: title, subtitle: subtitle)
         // The work is already running in the app; queueing it to start later
         // would be a second copy.
@@ -139,6 +177,9 @@ final class ContinuedWork {
         } catch {
             // Refused (system busy, or not in the foreground): the grace time
             // still covers the first half-minute.
+            #if DEBUG && WRITTEN_PHOTO_TIMING
+            if key == "photos" { PhotoTiming.mark("processingRefused", 0, (error as NSError).code) }
+            #endif
         }
     }
 
@@ -153,6 +194,7 @@ final class ContinuedWork {
     func end(success: Bool = true) {
         guard !finished else { return }
         finished = true
+        stopWaitingForActivation()
         heartbeat?.invalidate()
         if #available(iOS 26.0, *), let task = task as? BGContinuedProcessingTask {
             if success { task.progress.completedUnitCount = task.progress.totalUnitCount }
@@ -164,23 +206,27 @@ final class ContinuedWork {
     }
 }
 
-/// The system-run upload queue. Files are sent even after the app is suspended
-/// or quit; results arrive through the delegate, waking the app if need be.
+/// The system-run upload queue. Results arrive through the delegate,
+/// waking the app if need be.
 final class BackgroundUploads: NSObject, URLSessionDataDelegate {
     static let shared = BackgroundUploads()
     static let identifier = "com.written.datingapp.uploads"
 
-    /// Set by the app delegate when iOS wakes the app for this session's
-    /// events; called once they have all been delivered.
-    var systemCompletion: (() -> Void)?
+    /// iOS can deliver several wakes for one batch of delegate callbacks.
+    /// Each wake has its own acknowledgement.
+    @MainActor private var systemCompletions: [() -> Void] = []
+    @MainActor private var handoff: (id: UUID, complete: () -> Void)?
 
     /// Told about each finished upload: (task description, succeeded).
     private var listeners: [(String, Bool) -> Void] = []
     private let lock = NSLock()
+    // URLSession can remove a finished task from allTasks before it calls
+    // our delegate. Keep ownership through the last receipt write.
+    private var outstanding: [Int: (name: String, queue: PhotoTransferQueue)] = [:]
 
     private lazy var session: URLSession = {
         let configuration = URLSessionConfiguration.background(withIdentifier: Self.identifier)
-        configuration.isDiscretionary = false          // as soon as possible, not when convenient
+        configuration.isDiscretionary = false  // Applies when enqueued in the foreground.
         configuration.sessionSendsLaunchEvents = true  // wake the app for results
         configuration.allowsCellularAccess = true
         configuration.httpMaximumConnectionsPerHost = 4
@@ -190,32 +236,55 @@ final class BackgroundUploads: NSObject, URLSessionDataDelegate {
     /// Touch the session so a relaunch reconnects to transfers already in flight.
     func reconnect() { _ = session }
 
+    @MainActor func handleEvents(_ completion: @escaping () -> Void) {
+        systemCompletions.append(completion)
+        reconnect()
+    }
+
     func onFinish(_ listener: @escaping (String, Bool) -> Void) {
         lock.lock(); listeners.append(listener); lock.unlock()
     }
 
-    /// Descriptions of uploads the system is still holding.
-    func inFlight() async -> Set<String> {
+    /// Adopt surviving tasks once when a producer attaches to the session.
+    func inFlight(tracking queue: PhotoTransferQueue? = nil, prefix: String = "") async -> Set<String> {
         let tasks = await session.allTasks
-        return Set(tasks.filter { $0.state == .running || $0.state == .suspended }.compactMap(\.taskDescription))
-    }
-
-    /// Take back queued uploads whose description starts with `prefix` and
-    /// that have not begun sending — the app, on screen, sends faster itself.
-    /// Their files stay where they are.
-    func reclaim(prefix: String) async {
-        for task in await session.allTasks where task.countOfBytesSent == 0 {
-            if task.taskDescription?.hasPrefix(prefix) == true { task.cancel() }
+        return lock.withLock {
+            var names = Set<String>()
+            for (id, item) in outstanding where item.name.hasPrefix(prefix) {
+                names.insert(item.name)
+                if let queue { outstanding[id] = (item.name, queue) }
+            }
+            for task in tasks where task.state == .running || task.state == .suspended {
+                guard let name = task.taskDescription, name.hasPrefix(prefix) else { continue }
+                names.insert(name)
+                if let queue { outstanding[task.taskIdentifier] = (name, queue) }
+            }
+            return names
         }
     }
 
-    /// Take unsent files out of the queue and let transfers already sending settle.
-    func stopUploads(withPrefixes prefixes: [String]) async -> Bool {
+    func count(in queue: PhotoTransferQueue) -> Int {
+        lock.withLock { outstanding.values.reduce(0) { $0 + ($1.queue === queue ? 1 : 0) } }
+    }
+
+    /// Disconnect can abandon a retired folder immediately. A later connection
+    /// has distinct task prefixes, even when it uploads the same photos.
+    func cancelUploads(withPrefixes prefixes: [String]) async {
+        for task in await session.allTasks {
+            if let name = task.taskDescription, prefixes.contains(where: name.hasPrefix) {
+                task.cancel()
+            }
+        }
+    }
+
+    /// Leave valid transfers running across wakes. Withdraw stale legacy
+    /// tasks before adopting the remaining transfers.
+    func stopStaleUploads(withPrefixes prefixes: [String], keeping current: Set<String>) async -> Bool {
         let deadline = ContinuousClock.now + .seconds(20)
         while true {
             let pending = await session.allTasks.filter { task in
                 guard task.state != .completed, let description = task.taskDescription else { return false }
-                return prefixes.contains(where: description.hasPrefix)
+                return !current.contains(description) && prefixes.contains(where: description.hasPrefix)
             }
             guard !pending.isEmpty else { return true }
             for task in pending where task.countOfBytesSent == 0 || task.state == .suspended { task.cancel() }
@@ -225,9 +294,10 @@ final class BackgroundUploads: NSObject, URLSessionDataDelegate {
     }
 
     /// Queue `file` for upload. `description` identifies it to listeners.
-    func enqueue(_ request: URLRequest, file: URL, description: String) {
+    func enqueue(_ request: URLRequest, file: URL, description: String, queue: PhotoTransferQueue) {
         let task = session.uploadTask(with: request, fromFile: file)
         task.taskDescription = description
+        lock.withLock { outstanding[task.taskIdentifier] = (description, queue) }
         #if DEBUG && WRITTEN_PHOTO_TIMING
         if Self.isPhotoUpload(description) {
             PhotoTiming.mark("bg.enqueue", -task.taskIdentifier, description.hasPrefix("library-manifest|") ? 1 : 0)
@@ -250,7 +320,19 @@ final class BackgroundUploads: NSObject, URLSessionDataDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         let status = (task.response as? HTTPURLResponse)?.statusCode ?? 0
         let ok = error == nil && (200..<300).contains(status)
-        guard let description = task.taskDescription else { return }
+        let description = task.taskDescription
+        let taskID = task.taskIdentifier
+        func finish(_ confirmed: Bool) {
+            if let description {
+                let current = lock.withLock { listeners }
+                for listener in current { listener(description, confirmed) }
+            }
+            // Failed transfers also release their slots. Their staged files
+            // stay on disk for the next pass.
+            let item = lock.withLock { outstanding.removeValue(forKey: taskID) }
+            item?.queue.changed()
+        }
+        guard let description else { finish(false); return }
         #if DEBUG && WRITTEN_PHOTO_TIMING
         if Self.isPhotoUpload(description) {
             let result = error.map { error in
@@ -260,14 +342,35 @@ final class BackgroundUploads: NSObject, URLSessionDataDelegate {
             PhotoTiming.mark("bg.complete", -task.taskIdentifier, result)
         }
         #endif
-        lock.lock(); let current = listeners; lock.unlock()
-        for listener in current { listener(description, ok) }
+        if error == nil, PhotoObject.isConflict(status), description.hasPrefix("library-photos|"),
+           let request = task.originalRequest {
+            Task { finish(await LibraryPhotoUploader.matchesStoredCopy(request, description: description)) }
+        } else {
+            finish(ok)
+        }
     }
 
     func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
         DispatchQueue.main.async {
-            self.systemCompletion?()
-            self.systemCompletion = nil
+            let completions = self.systemCompletions
+            guard !completions.isEmpty else { return }
+            self.systemCompletions.removeAll()
+            self.finishHandoff()
+            // iOS can suspend us immediately after acknowledgement. Give
+            // the producer time to hand back a batch, never wait on the
+            // network, a slow iCloud read or geocoding indefinitely.
+            let id = UUID()
+            self.handoff = (id, { completions.forEach { $0() } })
+            guard LibraryPhotoUploader.resumeIfOwed() else { self.finishHandoff(); return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
+                if self.handoff?.id == id { self.finishHandoff() }
+            }
         }
+    }
+
+    @MainActor func finishHandoff() {
+        let completion = handoff?.complete
+        handoff = nil
+        completion?()
     }
 }

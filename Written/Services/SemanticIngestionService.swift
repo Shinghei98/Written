@@ -21,6 +21,13 @@ actor SemanticIngestionService {
 
     static let shared = SemanticIngestionService()
 
+    /// Serialize the purge with staging so the last cancelled write cannot
+    /// race the directory removal and leave a batch for the next connection.
+    func discardPendingImports(owner: String) throws {
+        guard AccountScope.current == owner else { throw CancellationError() }
+        try PendingEnvelopeStore.purge()
+    }
+
     /// What the endpoint says it did — `0053`'s receipt, verbatim.
     ///
     /// `stored` and `duplicates` are the coverage comparison Phase 1 asks for:
@@ -106,7 +113,8 @@ actor SemanticIngestionService {
         truncated: [TruncatedScope] = [],
         coverage: Coverage? = nil
     ) async -> Summary {
-        guard AppConfig.semanticIngestionEnabled, !envelopes.isEmpty else { return Summary() }
+        guard AppConfig.semanticIngestionEnabled, !envelopes.isEmpty, !Task.isCancelled,
+              !SyncService.hasPendingDisconnect(owner: AccountScope.current) else { return Summary() }
 
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
@@ -123,6 +131,7 @@ actor SemanticIngestionService {
         // run did before `0055`.
         let batches = envelopes.chunked(into: AppConfig.semanticIngestionBatchSize)
         for (index, slice) in batches.enumerated() {
+            guard !Task.isCancelled else { return Summary() }
             guard let body = encode(
                 slice, connector: connector, ingestionID: ingestionID,
                 isFinal: index == batches.count - 1,
@@ -208,7 +217,9 @@ actor SemanticIngestionService {
     /// stores nothing the second time and says so in its receipt.
     @discardableResult
     func flush() async -> Summary {
-        guard AppConfig.semanticIngestionEnabled else { return Summary() }
+        let owner = AccountScope.current
+        guard AppConfig.semanticIngestionEnabled, !Task.isCancelled,
+              !SyncService.hasPendingDisconnect(owner: owner) else { return Summary() }
 
         var summary = Summary()
         let pending = PendingEnvelopeStore.load()
@@ -225,7 +236,10 @@ actor SemanticIngestionService {
         }
 
         for batch in pending {
-            switch await send(batch.body, token: token) {
+            guard !Task.isCancelled, AccountScope.current == owner else { return summary }
+            let response = await send(batch.body, token: token)
+            guard !Task.isCancelled, AccountScope.current == owner else { return summary }
+            switch response {
             case .success(let receipt):
                 PendingEnvelopeStore.clear(batch.id)
                 summary.batchesSent += 1

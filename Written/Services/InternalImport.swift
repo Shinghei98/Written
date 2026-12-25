@@ -9,9 +9,10 @@ actor InternalImport {
     private var savedOwner: String?
     private var pending: [String: Task<Bool, Never>] = [:]
     private var erasing: Set<String> = []
+    private var acceptedRequest: PersonalityImportWindow.Request?
 
     func record(owner: String) async -> Bool {
-        guard !Task.isCancelled, !erasing.contains(owner),
+        guard !Task.isCancelled, !erasing.contains(owner), !SyncService.hasPendingDisconnect(owner: owner),
               UUID(uuidString: owner) != nil, AccountScope.current == owner else { return false }
         if savedOwner == owner { return true }
         if let task = pending[owner] { return await task.value }
@@ -19,36 +20,59 @@ actor InternalImport {
         let task = Task { await Self.upload(owner: owner) }
         pending[owner] = task
         let success = await task.value
+        guard !task.isCancelled else { return false }
         pending[owner] = nil
-        guard success, !task.isCancelled, !erasing.contains(owner),
+        guard success, !erasing.contains(owner),
               AccountScope.current == owner else { return false }
         savedOwner = owner
         return true
     }
 
-    func beginErasure(owner: String) async {
+    func beginErasure(owner: String) {
         erasing.insert(owner)
+        if acceptedRequest?.owner == owner { acceptedRequest = nil }
         if savedOwner == owner { savedOwner = nil }
-        if let task = pending[owner] {
-            task.cancel()
-            _ = await task.value
-        }
+        pending.removeValue(forKey: owner)?.cancel()
     }
 
     func finishErasure(owner: String) { erasing.remove(owner) }
 
-    /// Only the report identifier leaves the phone. The server authenticates
-    /// the owner, binds the connection snapshot and deduplicates retries.
-    func requestAnalysis(_ request: PersonalityImportWindow.Request) async -> Bool {
+    /// The server binds the first accepted photo subset to this investigation.
+    /// On renewal, null asks the server to reuse it. An empty list on the
+    /// first request means the run should proceed with zero photos.
+    func requestAnalysis(_ request: PersonalityImportWindow.Request, photosConnected: Bool) async -> Bool {
         let owner = request.owner
-        guard !erasing.contains(owner), AccountScope.current == owner,
-              await SupabaseAuth.shared.currentUserID() == owner, !Task.isCancelled else { return false }
-        let reply = try? await PostgREST.callFunction(
-            "request_personality_analysis",
-            arguments: ["p_import_id": request.importID.uuidString.lowercased()]
-        )
-        return reply?.first?["value"] as? Bool == true && !Task.isCancelled
-            && !erasing.contains(owner) && AccountScope.current == owner
+        guard await SupabaseAuth.shared.currentUserID() == owner, !Task.isCancelled,
+              !erasing.contains(owner), AccountScope.current == owner else { return false }
+        var arguments: [String: Any] = ["p_import_id": request.importID.uuidString.lowercased(),
+                                        "p_photo_manifest": NSNull()]
+        if acceptedRequest != request {
+            if photosConnected {
+                do {
+                    arguments["p_photo_manifest"] = try await LibraryPhotoUploader.readyManifest(owner: owner) {
+                        snapshotID, page, photos in
+                        try await self.checkOwner(owner)
+                        let result = try await PostgREST.callFunction("stage_personality_photo_page", arguments: [
+                            "p_import_id": request.importID.uuidString.lowercased(),
+                            "p_snapshot_id": snapshotID.uuidString.lowercased(),
+                            "p_page": page, "p_photos": photos
+                        ])
+                        guard result.first?["value"] as? Bool == true else { throw URLError(.badServerResponse) }
+                    }
+                } catch { return false }
+            } else {
+                arguments["p_photo_manifest"] = PhotoManifest.ready([])
+            }
+        }
+        guard !Task.isCancelled, AccountScope.current == owner else { return false }
+        let reply = try? await PostgREST.callFunction("request_personality_analysis", arguments: arguments)
+        guard !Task.isCancelled, !erasing.contains(owner), AccountScope.current == owner else { return false }
+        guard reply?.first?["value"] as? Bool == true else {
+            if acceptedRequest == request { acceptedRequest = nil }
+            return false
+        }
+        acceptedRequest = request
+        return true
     }
 
     private func checkOwner(_ owner: String) async throws {
@@ -157,11 +181,12 @@ actor InternalImport {
 
     private static func upload(owner: String) async -> Bool {
         guard let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
+              let root = try? await ImportStorage.root(owner: owner),
               let token = await SupabaseAuth.shared.validAccessToken(),
               await SupabaseAuth.shared.currentUserID() == owner,
               AccountScope.current == owner, !Task.isCancelled else { return false }
 
-        let path = "storage/v1/object/library-photos/\(owner)/internal-import.json"
+        let path = "storage/v1/object/library-photos/\(root)/internal-import.json"
         var request = URLRequest(url: AppConfig.supabaseURL.appendingPathComponent(path),
                                  cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
         request.httpMethod = "POST"

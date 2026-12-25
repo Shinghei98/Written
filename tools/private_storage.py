@@ -21,6 +21,17 @@ class StorageFailure(RuntimeError):
     """A bounded diagnostic code only. Never include a URL, key, name or HTTP body."""
 
 
+def checked_root(owner, root):
+    """Allow only this owner's original folder or one canonical generation beneath it."""
+    if not isinstance(owner, UUID) or not owner.int or not isinstance(root, str):
+        raise StorageFailure("storage-scope")
+    if root != str(owner):
+        account, _, generation = root.partition("/")
+        if account != str(owner) or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", generation):
+            raise StorageFailure("storage-scope")
+    return root
+
+
 MANIFEST_SCHEMA = "written-photo-manifest-v2"
 OBJECT_LIMIT = 5 * 1024 * 1024  # Per Storage object, never per camera roll.
 
@@ -141,7 +152,8 @@ class PrivateStorage:
         if not re.fullmatch("[a-z0-9]{20}", ref) or not isinstance(owner, UUID) or not owner.int:
             raise ValueError("Invalid private storage scope")
         self.ref = ref
-        self.prefix = f"/storage/v1/object/authenticated/library-photos/{owner}/"
+        self.owner = owner
+        self.root = None
         self._key = None
         self._lock = threading.RLock()
         self._local = threading.local()
@@ -149,6 +161,26 @@ class PrivateStorage:
         self._defer = 0.0
         self._refresh_at = 0.0
         self.stats = Counter()
+
+    def bind(self, root):
+        # A worker can retry requests, but one run must never switch folders.
+        root = checked_root(self.owner, root)
+        with self._lock:
+            if self.root is not None and self.root != root:
+                raise StorageFailure("storage-generation-changed")
+            self.root = root
+
+    def release(self):
+        """Called after a watch iteration has joined all of its download tasks."""
+        with self._lock:
+            self.root = None
+
+    @property
+    def prefix(self):
+        with self._lock:
+            if self.root is None:
+                raise StorageFailure("storage-unbound")
+            return f"/storage/v1/object/authenticated/library-photos/{self.root}/"
 
     def _count(self, code):
         with self._lock:
@@ -184,6 +216,7 @@ class PrivateStorage:
         page = is_manifest_page(name)
         if not page and not re.fullmatch(r"[0-9a-f]{32}\.jpg|(?:manifest|internal-import|recall-consent)\.json", name):
             raise StorageFailure("object-scope")
+        path = self.prefix + name
         photo = name.endswith(".jpg")
         limit = OBJECT_LIMIT if photo or page or name == "manifest.json" else 65536
         kind = "photo" if photo else "control"
@@ -205,7 +238,7 @@ class PrivateStorage:
             status = None
             try:
                 conn = self._connection()
-                conn.request("GET", self.prefix + name + "?fresh=" + uuid4().hex, headers=headers)
+                conn.request("GET", path + "?fresh=" + uuid4().hex, headers=headers)
                 # http.client never follows a redirect to another origin.
                 with conn.getresponse() as reply:
                     status = reply.status

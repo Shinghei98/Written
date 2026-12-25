@@ -34,18 +34,18 @@ enum PendingEnvelopeStore {
         let body: Data
     }
 
+    private static var directoryURL: URL {
+        URL.applicationSupportDirectory.appendingPathComponent("written-pending-envelopes-\(AccountScope.current)")
+    }
+
     private static var directory: URL? {
-        guard let support = try? FileManager.default.url(
-            for: .applicationSupportDirectory, in: .userDomainMask,
-            appropriateFor: nil, create: true
-        ) else { return nil }
-        let directory = support.appendingPathComponent(
-            "written-pending-envelopes-\(AccountScope.current)"
-        )
+        let directory = directoryURL
         if !FileManager.default.fileExists(atPath: directory.path) {
-            try? FileManager.default.createDirectory(
-                at: directory, withIntermediateDirectories: true
-            )
+            do {
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            } catch {
+                return nil
+            }
         }
         return directory
     }
@@ -118,7 +118,14 @@ enum PendingEnvelopeStore {
     /// nothing on this device, and a batch of somebody's calendar titles is the
     /// last thing to make an exception for.
     static func clear() {
-        guard let directory else { return }
-        try? FileManager.default.removeItem(at: directory)
+        try? purge()
+    }
+
+    static func purge() throws {
+        do {
+            try FileManager.default.removeItem(at: directoryURL)
+        } catch CocoaError.fileNoSuchFile {
+            // A completed reset can be retried after the app exits.
+        }
     }
 }

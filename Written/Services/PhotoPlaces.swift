@@ -1,5 +1,6 @@
 import CoreLocation
 import MapKit
+import UIKit
 
 /// **Where an internal tester's photo was taken, as names, never coordinates**
 /// (owner, 2026-11-29: "we need to at least know what city or what restaurant
@@ -111,9 +112,9 @@ enum PhotoPlaces {
     }
 
     /// Look up what is not cached yet, busiest spots first, within `budget`
-    /// seconds. Returns how many spots are still owed.
-    @discardableResult
-    static func resolve(_ locations: Spots, owner: String, budget: TimeInterval = 240) async -> Int {
+    /// seconds. Only a changed cache can add labels to the current inventory.
+    static func resolve(_ locations: Spots, owner: String, budget: TimeInterval = 240) async
+        -> (remaining: Int, changed: Bool) {
         #if DEBUG && WRITTEN_PHOTO_TIMING
         let pass = PhotoTiming.nextID()
         let prepare = PhotoTiming.start("place_prepare", pass)
@@ -137,6 +138,9 @@ enum PhotoPlaces {
         var placesThrottled = false, venuesThrottled = false
         while !Task.isCancelled, AccountScope.current == owner, Date() < deadline,
               (pi < placeSpots.count && !placesThrottled) || (vi < venueSpots.count && !venuesThrottled) {
+            // Spend a background transfer wake on the photos themselves.
+            // Unresolved places stay owed until the app is active again.
+            guard await UIApplication.shared.applicationState == .active else { break }
             if pi < placeSpots.count && !placesThrottled {
                 #if DEBUG && WRITTEN_PHOTO_TIMING
                 let item = PhotoTiming.nextID()
@@ -190,8 +194,9 @@ enum PhotoPlaces {
             PhotoTiming.end("place_sleep", pause, sleepStart)
             #endif
         }
-        save(cache, owner: owner)
-        return (placeSpots.count - pi) + (venueSpots.count - vi)
+        let changed = pi + vi > 0
+        if changed { save(cache, owner: owner) }
+        return ((placeSpots.count - pi) + (venueSpots.count - vi), changed)
     }
 
     private static func venue(near location: CLLocation) async throws -> Venue {

@@ -146,8 +146,8 @@ struct DashboardTab: View {
             // an unopened tab does not merely startle: it owns the screen, and
             // HealthKit — which presents its sheet out of another process —
             // cannot draw over it and times out instead. See the note there.
-            .task(id: isVisible) {
-                guard isVisible else { return }
+            .task(id: isVisible && !viewModel.isHydrating) {
+                guard isVisible, !viewModel.isHydrating else { return }
                 viewModel.captureLocationIfNeeded()
             }
 #if DEBUG

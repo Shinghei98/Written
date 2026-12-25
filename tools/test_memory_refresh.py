@@ -162,13 +162,19 @@ class MemoryRefreshTests(TestCase):
         anchor = {"files":{marker:["a",3],"p.jpg":["other",3]}}
         live = {**anchor["files"], marker:["b",5]}
         project = Mock(owner="owner")
+        project.storage.root = "owner/new-folder"
         project.connection.side_effect = lambda **kw: nullcontext(self.db)
         project.control_files.return_value = {marker:live[marker]}
         project.download.side_effect = lambda path, name: path.write_bytes(b"newer")
         project.files.return_value = live
         locked = dict(live)
-        self.db.execute.side_effect = lambda query,params: ([(k,*v) for k,v in locked.items()]
-                                                            if "for share" in query else Mock())
+        def snapshot(query, params):
+            if "for share" in query:
+                self.assertIn("private.import_storage_root", query)
+                self.assertCountEqual(params[1], ["owner/new-folder/" + k for k in live])
+                return [(k, *v) for k, v in locked.items()]
+            return Mock()
+        self.db.execute.side_effect = snapshot
         def checked(view, **kwargs):
             self.assertEqual(view.storage(project.owner,marker), b"newer")
             self.assertEqual(kwargs, dict(owner_id=project.owner, recheck=export, memory_regroup=True))
@@ -186,6 +192,41 @@ class MemoryRefreshTests(TestCase):
                 memory._apply_regroup(project,root,self.job,anchor,{})
             fill.assert_called_once()
         self.assertEqual((objects/marker).read_bytes(), b"old")
+
+    def test_regroup_locks_only_storage_files_and_rechecks_frozen_manifest(self):
+        import personality_worker as worker
+        root = Path(self.enterContext(TemporaryDirectory()))
+        objects, export = root/"objects", root/"export"
+        objects.mkdir()
+        export.mkdir()
+        marker = worker.ex.IMPORT
+        manifest = worker.source_files.MANIFEST
+        doc = dict(visibility="visible-only-v1", photos=[])
+        live = worker.CutoffFiles({marker:["a",3]},doc,{})
+        (objects/marker).write_bytes(b"old")
+        (export/"consent.json").write_bytes(b"old")
+        (objects/manifest).write_bytes(live.manifest)
+        anchor = {"files":dict(live)}
+        project = Mock(owner="owner")
+        project.storage.root = "owner/folder"
+        project.connection.side_effect = lambda **kw: nullcontext(self.db)
+        project.control_files.return_value = {marker:live[marker]}
+        project.download.side_effect = lambda path, name: path.write_bytes(b"old")
+        project.files.return_value = live
+        def snapshot(query, params):
+            if "for share" in query:
+                self.assertEqual(params[1], ["owner/folder/" + marker])
+                return [(marker, *live[marker])]
+            return Mock()
+        self.db.execute.side_effect = snapshot
+        with (patch.object(worker.Live,"ready"),patch.object(worker.ex,"run"),
+              patch("source_verification._expiry",return_value=None),patch.object(memory,"backfill_terms") as fill):
+            memory._apply_regroup(project,root,self.job,anchor,{})
+            fill.assert_called_once()
+            (objects/manifest).write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "frozen photo manifest"):
+                memory._apply_regroup(project,root,self.job,anchor,{})
+            fill.assert_called_once()
         self.assertEqual((export/"consent.json").read_bytes(), b"old")
 
     def test_moved_deck_or_wrong_account_stops_before_writes(self):

@@ -13,15 +13,14 @@ import export_internal_recall as ex
 import sol_workload as workload
 
 
-# The existing job revision covers connections, active X pages and image
-# versions. It does not cover arbitrary in-place record changes, a flat photo
-# manifest, or all of the controls involved in superseding an older grant.
-# Return digests only. No server migration or timestamp-only assumption.
+# The job revision covers connections, active X pages and image versions,
+# including any frozen manifest. Also check the selected record contents,
+# legacy flat manifests and all controls that could supersede a grant.
 STAMP = """
 with scope as materialized (
     select u.id, private.personality_revision(u.id) as rev
       from public.users u
-      join storage.objects o on o.owner_id=u.id::text and o.bucket_id='library-photos'
+      join private.current_import_objects o on o.owner_id=u.id::text and o.bucket_id='library-photos'
                              and o.name=u.id::text||'/internal-import.json'
       left join private.personality_jobs j on j.user_id=u.id
      where u.id=%(owner)s and private.profile_test_eligible(u.id)
@@ -47,7 +46,7 @@ select s.rev, (select jsonb_object_agg(source,signature) from fingerprints),
        (select encode(sha256(convert_to(jsonb_agg(jsonb_build_array(
                    o.name,o.owner_id,o.version,o.metadata->>'size',o.updated_at)
                    order by o.name)::text,'UTF8')),'hex')
-          from storage.objects o where o.bucket_id='library-photos'
+          from private.current_import_objects o where o.bucket_id='library-photos'
            and o.name like s.id::text||'/%%' and
             (split_part(o.name,'/',2) in ('internal-import.json','recall-consent.json')
               or ('photos'=any(%(names)s::text[]) and split_part(o.name,'/',2) like 'manifest%%'))),
@@ -147,6 +146,11 @@ class SourceGuard:
         self.project.check_membership()
         owner = self.project.owner
         def preload(selected):
+            if view.photo_cutoff:
+                # The job revision covers the frozen manifest and pinned
+                # Storage versions. Live summary rows and later manifests
+                # do not belong to this investigation.
+                selected = selected - {"photos"}
             self.params["names"] = sorted(selected)
             kinds = {s:tuple(sorted(ex.record_types(s))) for s in selected
                      if s != "twitter" and not (image_only and s == "photos")}

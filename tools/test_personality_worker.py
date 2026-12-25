@@ -108,7 +108,7 @@ class WorkerTests(unittest.TestCase):
             worker.focused_deck(self.folder, sha256(raw).hexdigest(), lambda: None)
         select.assert_not_called()
 
-    def test_incomplete_photo_inventory_blocks_every_reader(self):
+    def test_legacy_import_without_a_cutoff_still_needs_its_full_inventory(self):
         self.photo_import()
         with patch.object(self.project, "session") as session, patch.object(worker,"finish") as finish:
             self.rewrite(encoded(dict(json.loads(self.original), photos_still_to_upload=1)))
@@ -125,6 +125,106 @@ class WorkerTests(unittest.TestCase):
         finish.assert_not_called()
         self.assertFalse((self.folder/"anchor.json").exists())
 
+    def test_cutoff_does_not_read_or_wait_for_the_live_manifest_and_stays_frozen_on_retry(self):
+        self.photo_import()
+        frozen = json.loads(self.original)
+        del self.data[MANIFEST]
+        available = self.project.files.side_effect
+        self.project.files.side_effect = lambda db: worker.CutoffFiles(
+            available(db), frozen, {PHOTO:"unchanged"})
+        self.project.download = MagicMock(side_effect=self.project.download)
+        links = [dict(user_id=str(self.owner), source=s, connected_at=AT) for s in ("photos","chatgpt")]
+        with patch.object(worker.Live, "connections", return_value=links):
+            worker.current(self.project, self.folder, self.job, export=True)
+            receipt = json.loads((self.folder/"export"/"photo-receipt.json").read_bytes())
+            self.assertEqual(receipt["files"], {PHOTO: sha256(self.data[PHOTO]).hexdigest()})
+            self.assertEqual(receipt["missing"], [])
+            self.data["b"*32+".jpg"] = b"late photo"
+            self.rewrite(b"stale, unreadable live manifest")
+            links[0].update(record_count=500, last_distilled_at="2025-02-04T00:00:00Z")
+            _, files = worker.current(self.project, self.folder, self.job)
+            self.assertEqual(set(files), {worker.ex.IMPORT,MANIFEST,PHOTO})
+            self.assertCountEqual([c.args[1] for c in self.project.download.call_args_list],
+                                  [worker.ex.IMPORT, PHOTO])
+            with worker._stable_inputs(self.project, self.job, self.folder/"objects", files, write=True):
+                pass
+        self.assertTrue(self.committed)
+
+    def test_empty_cutoff_excludes_late_and_preexisting_photos_from_prepared_evidence(self):
+        self.photo_import()
+        frozen = dict(json.loads(self.original),count=0,photos=[])
+        available = self.project.files.side_effect
+        self.project.files.side_effect = lambda db: worker.CutoffFiles(available(db), frozen, {})
+        self.project.download = MagicMock(side_effect=self.project.download)
+        report = dict(user_id=str(self.owner), source="chatgpt", item_id="current", data_type="personality_v4",
+                      detail=json.dumps(["e01",None,None,None,"did","Made a ceramic bowl."]),
+                      extra=dict(import_id=self.job["import_id"]))
+        def rows(owner, source, kinds):
+            self.assertEqual(source, "chatgpt")
+            return [report]
+        with patch.object(worker.Live, "records", side_effect=rows):
+            run = worker.prepare_job(self.project, self.folder, self.job)
+            self.data["b"*32+".jpg"] = b"after cutoff"
+            worker.current(self.project, self.folder, self.job)
+        proof = json.loads((run/"proof.json").read_bytes())
+        self.assertEqual(proof["cards_by_source"], {"photos":0, "chatgpt":1})
+        self.assertEqual([c.args[1] for c in self.project.download.call_args_list], [worker.ex.IMPORT])
+        self.assertEqual(json.loads((self.folder/"export"/"photo-receipt.json").read_bytes())["files"], {})
+
+    def test_large_database_cutoff_survives_export_preparation_and_late_arrivals(self):
+        self.photo_import()
+        # Each JPEG is small. The aggregate metadata exceeds the per-object
+        # Storage ceiling, but only exists as a frozen database snapshot.
+        jpeg = self.data.pop(PHOTO)
+        del self.data[MANIFEST]
+        photos = [dict(file=f"{i:032x}.jpg",kind="saved",event=str(i),note="x"*1030)
+                  for i in range(5000)]
+        names = {p["file"] for p in photos}
+        self.data.update(dict.fromkeys(names,jpeg))
+        frozen = dict(json.loads(self.original), selection="visible-library-v1", count=len(photos),photos=photos)
+        versions = dict.fromkeys(names,"unchanged")
+        available = self.project.files.side_effect
+        self.project.files.side_effect = lambda db: worker.CutoffFiles(available(db),frozen,versions)
+        report = dict(user_id=str(self.owner), source="chatgpt", item_id="current", data_type="personality_v4",
+                      detail=json.dumps(["e01",None,None,None,"did","Tried making a ceramic bowl."]),
+                      extra=dict(import_id=self.job["import_id"]))
+        with (patch.object(worker.Live,"image_names",return_value=names),
+              patch.object(worker.Live,"records",return_value=[report]),
+              patch("incremental_ocr._namespace", return_value=None),
+              patch("prepare_internal_recall._scan_images", return_value={})):
+            run = worker.prepare_job(self.project, self.folder, self.job)
+            self.data[PHOTO] = b"late arrival"
+            self.data[MANIFEST] = b"unrelated live inventory"
+            _, refreshed = worker.current(self.project, self.folder, self.job)
+        self.assertGreater(len(refreshed.manifest), worker.source_files.OBJECT_LIMIT)
+        self.assertNotIn(PHOTO,refreshed)
+        receipt = json.loads((self.folder/"export"/"photo-receipt.json").read_bytes())
+        self.assertEqual(set(receipt["files"]), names)
+        self.assertEqual(receipt["missing"], [])
+        proof = worker.verified_proof(run, self.owner, self.project.key)
+        self.assertEqual(proof["cards_by_source"]["photos"],len(photos))
+
+    def test_full_library_paged_manifest_accepts_more_than_one_page(self):
+        self.photo_import()
+        self.project.verifier = None
+        jpeg = self.data.pop(PHOTO)
+        photos = [dict(file=f"{i:032x}.jpg",kind="saved") for i in range(501)]
+        names = {p["file"] for p in photos}
+        self.data.update(dict.fromkeys(names,jpeg))
+        pages = []
+        for group in (photos[:500], photos[500:]):
+            page = encoded(group)
+            name = "manifest-" + sha256(page).hexdigest() + ".json"
+            pages.append(dict(file=name,count=len(group)))
+            self.data[name] = page
+        root = json.loads(self.original)
+        del root["photos"]
+        self.rewrite(encoded(dict(root, schema="written-photo-manifest-v2", count=len(photos),pages=pages)))
+        with patch.object(worker.Live,"image_names",return_value=names):
+            worker.current(self.project, self.folder, self.job, export=True)
+        saved = json.loads((self.folder/"export"/"photos"/MANIFEST).read_bytes())
+        self.assertEqual(saved["photos"], photos)
+
     def test_pilot_holds_previous_full_inventory_and_only_reads_current_subset(self):
         self.photo_import()
         legacy = json.loads(self.original)
@@ -134,15 +234,15 @@ class WorkerTests(unittest.TestCase):
                 self.rewrite(encoded(dict(legacy, count=count, photos_still_to_upload=pending)))
                 with self.assertRaisesRegex(worker.NotReady, "current pilot photo inventory"):
                     worker.current(self.project, self.folder, self.job, export=True)
-        marked = dict(legacy, selection=worker.PILOT_PHOTO_POLICY)
-        with self.subTest("over 500"):
+        marked = dict(legacy, selection=worker.LEGACY_PHOTO_POLICY)
+        with self.subTest("legacy sample over 500"):
             self.rewrite(encoded(dict(marked, count=501, photos=[dict(file=f"{i:032x}.jpg", kind="saved")
                                                                   for i in range(501)])))
             with self.assertRaisesRegex(worker.NotReady, "current pilot photo inventory"):
                 worker.current(self.project, self.folder, self.job, export=True)
-        with self.subTest("unavailable former full upload does not block subset"):
+        with self.subTest("released sample remains readable despite unrelated extra images"):
             self.data["b"*32+".jpg"] = b"unrelated previously uploaded asset"
-            self.rewrite(self.original)
+            self.rewrite(encoded(marked))
             worker.current(self.project, self.folder, self.job, export=True)
             receipt = json.loads((self.folder/"export"/"photo-receipt.json").read_bytes())
             self.assertEqual(set(receipt["files"]), {PHOTO})
@@ -215,8 +315,12 @@ class WorkerTests(unittest.TestCase):
 
     def test_source_inventory_scopes_both_controls_to_the_owner(self):
         db = MagicMock()
-        db.execute.return_value = [(worker.ex.IMPORT,"v",3)]
+        scope = MagicMock()
+        root = f"{self.owner}/{uuid4()}"
+        scope.fetchone.return_value = (root,)
+        db.execute.side_effect = [scope, [(worker.ex.IMPORT,"v",3)]]
         self.assertEqual(self.project.control_files(db), {worker.ex.IMPORT:["v",3]})
+        self.assertEqual(self.project.storage.root, root)
         query, params = db.execute.call_args.args
         self.assertIn("name in (%s, %s)", query)
         self.assertEqual(params, tuple(f"{self.owner}/{n}" for n in (worker.ex.IMPORT,worker.ex.DECISION)))

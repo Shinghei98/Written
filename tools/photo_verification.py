@@ -1,11 +1,58 @@
 """Short read-only snapshots for the private downloader. Never open a model session."""
 from dataclasses import dataclass, field
+from hashlib import sha256
 from threading import Lock
 from time import monotonic
 
 from psycopg.types.json import Jsonb
 
 import export_internal_recall as ex
+from written_ontology.sol_pipeline import _json
+
+
+# Read the folder, the current job's photo subset and object versions in
+# the same snapshot. A null cutoff is an import made before this protocol.
+PHOTO_SCOPE_SQL = """
+    select private.import_storage_root(a.id), c.manifest, c.versions,
+           j.user_id is not null and not exists (
+               select from public.source_connections s where s.user_id=a.id and s.source='photos'
+           ) as without_photos
+      from (values (%s::uuid)) a(id)
+      left join private.personality_jobs j on j.user_id=a.id
+      left join private.personality_photo_cutoffs c using(user_id, import_id)
+"""
+
+
+def _controls(files):
+    return {k:v for k,v in files.items() if k in {ex.IMPORT, ex.DECISION}}
+
+
+class CutoffFiles(dict):
+    """An ordinary version inventory with a database-backed manifest."""
+
+    def __init__(self, files, manifest, versions):
+        super().__init__(_controls(files))
+        rows = ex.visible_photos(manifest, internal=True)
+        if (len(rows) != len(versions) or len(rows) != len(manifest["photos"])
+                or {r["file"] for r in rows} != versions.keys()):
+            raise ex.Refused("Inconsistent photo cutoff.")
+        for name, version in versions.items():
+            if not ex._photo_name(name) or not version or name not in files or files[name][0] != version:
+                raise ex.Refused("A selected photo changed.")
+            self[name] = files[name]
+        self.manifest = _json(manifest).encode()
+        self.photo_count = len(rows)
+        self["manifest.json"] = [sha256(self.manifest).hexdigest(), len(self.manifest)]
+
+
+def bind_files(storage, scope, files):
+    root, manifest, versions, without_photos = scope
+    storage.bind(root)
+    if without_photos:
+        return _controls(files)
+    if manifest is None and versions is None:
+        return files
+    return CutoffFiles(files, manifest, versions)
 
 
 PENDING_SQL = """
@@ -21,7 +68,7 @@ REPORT_STATE_SQL = """
     from public.summary_distilled_records d
     where d.user_id=%s and d.source='chatgpt' and d.data_type='personality_v4'
       and d.item_id='current' and d.removed_at is null
-      and exists (select from storage.objects o where o.bucket_id='library-photos'
+      and exists (select from private.current_import_objects o where o.bucket_id='library-photos'
                   and o.name=d.user_id::text || '/recall-consent.json')
 """
 
@@ -30,7 +77,7 @@ REPORT_STATE_SQL = """
 INVENTORY_SQL = """
     with items as (
       select split_part(name,'/',2) filename, version, (metadata->>'size')::bigint bytes
-      from storage.objects where bucket_id='library-photos'
+      from private.current_import_objects where bucket_id='library-photos'
         and name like %s and name ~ '^[^/]+/[^/]+$'
     ), buckets as (
       select case when filename ~ '^[0-9a-f]{32}[.]jpg$' then left(filename,2)
@@ -108,8 +155,8 @@ def controls_snapshot(owner, files, controls):
 
 class Verifier:
     """One socket per project, a fresh transaction on every check, no locks during GETs."""
-    def __init__(self, owner, connect):
-        self.owner, self.connect = owner, connect
+    def __init__(self, owner, connect, storage):
+        self.owner, self.connect, self.storage = owner, connect, storage
         self._lock = Lock()
         self._db = None
         self._parts = {}
@@ -160,6 +207,7 @@ class Verifier:
             db.execute("set local time zone 'UTC'")
             db.execute("set local lock_timeout = '5s'")
             db.execute("set local statement_timeout = '15s'")
+            scope = db.execute(PHOTO_SCOPE_SQL, (self.owner,))
             if job is None:
                 controls = read_controls(db, self.owner)
             else:
@@ -171,5 +219,5 @@ class Verifier:
         if job is not None:
             if pending.fetchall() != [(job["import_id"], job["revision"])]:
                 raise ex.Refused("Job was superseded.")
-            return self._merge(changes.fetchall())
-        return controls_snapshot(self.owner, self._merge(changes.fetchall()), controls)
+        files = bind_files(self.storage, scope.fetchone(), self._merge(changes.fetchall()))
+        return files if job is not None else controls_snapshot(self.owner, files, controls)

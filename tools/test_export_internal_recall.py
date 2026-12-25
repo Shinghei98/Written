@@ -1057,7 +1057,10 @@ class ExportTests(unittest.TestCase):
             response = opener.return_value.open.return_value.__enter__.return_value
             response.status = 200
             response.read.return_value = b"{}"
-            client.storage(UUID(OWNER), "recall-consent.json")
+            with patch.object(client, "query", return_value=[OWNER]):
+                client.storage(UUID(OWNER), "recall-consent.json")
+            with patch.object(client, "query", return_value=[f"{OWNER}/{OTHER}"]), self.assertRaises(export.Refused):
+                client.storage(UUID(OWNER), "internal-import.json")
             req = opener.return_value.open.call_args.args[0]
             self.assertEqual(req.get_method(), "GET")
             self.assertEqual(req.full_url.split("?")[0],

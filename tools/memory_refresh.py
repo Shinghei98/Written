@@ -299,15 +299,25 @@ def _apply_regroup(project, original, job, anchor, manifest):
                           order by source for update""", (project.owner,)).fetchall()
             live = project.files(db)
             view = worker.Live(project,db,live,objects)
-            pinned = [f"{project.owner}/{name}" for name in view.local]
+            # Lock the physical rows, including the generation in the Storage keys.
+            root = project.storage.root
+            physical = set(view.local)
+            if view.photo_cutoff:
+                # The database snapshot, not Storage, owns this manifest.
+                name = worker.source_files.MANIFEST
+                if live[name] != anchor["files"].get(name) or _bytes(view.local[name]) != live.manifest:
+                    raise ValueError("The frozen photo manifest changed")
+                physical.remove(name)
+            pinned = [f"{root}/{name}" for name in physical]
             locked = {name: [version,size] for name,version,size in db.execute("""
-                select split_part(name,'/',2),version,(metadata->>'size')::bigint
+                select substr(name, length(%s) + 2),version,(metadata->>'size')::bigint
                   from storage.objects
                  where bucket_id='library-photos' and name=any(%s)
+                   and private.import_storage_root(%s)=%s
                    and (name<>%s or owner_id=%s)
                  order by name for share
-                """,(pinned,f"{project.owner}/{marker}",str(project.owner)))}
-            if (locked.keys() != view.local.keys() or locked.get(marker) != expected
+                """,(root,pinned,project.owner,root,f"{root}/{marker}",str(project.owner)))}
+            if (locked.keys() != physical or locked.get(marker) != expected
                     or live.get(marker) != expected or marker not in anchor["files"]
                     or any(v != anchor["files"].get(name) for name,v in locked.items() if name != marker)
                     or any(live.get(name) != v for name,v in locked.items())):

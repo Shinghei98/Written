@@ -327,6 +327,8 @@ struct AppShell: View {
         }
         .onChange(of: reachability.isOnline) { online in
             if online {
+                viewModel.resumeDisconnectIfNeeded()
+                guard !viewModel.isDisconnectingAll else { return }
                 Task(priority: .utility) {
                     #if WRITTEN_INTERNAL_RECALL
                     await resumeInternalImport()
@@ -462,6 +464,7 @@ struct AppShell: View {
             // weekly, silently, when the app comes back — see
             // `StreamingConnector`.
             if phase == .active {
+                viewModel.resumeDisconnectIfNeeded()
                 viewModel.refreshStreamingIfDue()
                 viewModel.importSafariIfDelivered()
                 Task(priority: .utility) {

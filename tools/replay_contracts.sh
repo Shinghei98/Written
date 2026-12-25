@@ -284,7 +284,14 @@ apply 0529_memories_evidence_strength.sql && run_contract 0529_memories_evidence
 apply 0530_memories_report_provenance.sql && run_contract 0530_memories_report_provenance_contract
 apply_twice 0531_ranked_memory_lists.sql && run_contract 0531_ranked_memory_lists_contract
 apply_twice 0532_memory_term_identity.sql && run_contract 0532_memory_term_identity_contract
-apply_after "0532_z"
+apply_after "0532_z" "0541_z"
+run_contract 0540_disconnect_feedback_cleanup_contract
+run_contract 0541_atomic_disconnect_contract
+apply_after "0541_z" "0544_z"
+run_contract 0542_retire_import_storage_contract
+run_contract 0543_import_cleanup_runner_contract
+run_contract 0544_personality_photo_cutoff_contract
+apply_after "0544_z"
 
 # **The calibration and erasure lifecycle, once the whole chain exists.** It
 # seeds its own users and candidates, exercises the three client verbs through

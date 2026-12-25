@@ -26,7 +26,7 @@ from tempfile import TemporaryDirectory
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import UUID, uuid4
 
-from private_storage import OBJECT_LIMIT, expand_manifest, is_manifest_page
+from private_storage import OBJECT_LIMIT, checked_root, expand_manifest, is_manifest_page
 from prepare_internal_recall import (
     ACTIONS, CALENDARS, CONNECTED, DISTILLED, MEDIA_ACTIONS, RETAIL, SUPPORTED, VIDEO, VIDEO_ACTIONS,
     IMPORT_SCHEMA, LEGACY_SOURCES, SCHEMA, _active, _authorize, _bytes, _check_connections, _extra, _owner,
@@ -44,12 +44,12 @@ IMPORT = "internal-import.json"
 
 PRESET_SQL = """
             select jsonb_build_object('version', o.version, 'report', d.extra, 'connection', to_jsonb(c))
-            from storage.objects o
+            from private.current_import_objects o
             join public.summary_distilled_records d
               on d.user_id = %s and d.source = 'chatgpt' and d.data_type = 'personality_v4'
              and d.item_id = 'current' and d.removed_at is null and d.extra->>'import_id' is not null
             join public.source_connections c on c.user_id = d.user_id and c.source = d.source
-            join storage.objects i on i.bucket_id = o.bucket_id
+            join private.current_import_objects i on i.bucket_id = o.bucket_id
              and i.name = d.user_id::text || '/internal-import.json'
             where o.bucket_id = 'library-photos' and o.name = d.user_id::text || '/recall-consent.json'
               and o.updated_at < d.distilled_at and o.updated_at < i.updated_at
@@ -83,11 +83,22 @@ class Supabase:
             raise Refused("Check the Supabase project and credentials.")
         self.ref = m[1]
         self.opener = build_opener(NoRedirect())
+        self.storage_root = None
 
     def storage(self, owner, name):
         if name not in {DECISION, IMPORT, "manifest.json"} and not (_photo_name(name) or is_manifest_page(name)):
             raise Refused("Invalid Storage object name.")
-        url = (f"{self.base}/storage/v1/object/authenticated/library-photos/{owner}/{name}"
+        # Revalidate the generation whenever the export checks the user's decision.
+        # The image and page reads between checks must all use that folder.
+        if name in {DECISION, IMPORT}:
+            roots = self.query("""select private.import_storage_root(%s)
+                from private.current_import_objects
+                where bucket_id='library-photos' and name=%s""", owner, f"{owner}/{name}")
+            if len(roots) != 1 or self.storage_root is not None and self.storage_root != roots[0]:
+                raise Refused("Import folder changed or unavailable.")
+            self.storage_root = checked_root(owner, roots[0])
+        root = checked_root(owner, self.storage_root)
+        url = (f"{self.base}/storage/v1/object/authenticated/library-photos/{root}/{name}"
                f"?fresh={uuid4().hex}")
         req = Request(url, headers={"apikey": self.key, "Authorization": "Bearer " + self.key,
                                     "Cache-Control": "no-cache, no-store"})
@@ -126,7 +137,7 @@ class Supabase:
     def has_choice(self, owner):
         # A failed read must never fall back to a different file.
         present = self.query("""
-            select exists (select 1 from storage.objects
+            select exists (select 1 from private.current_import_objects
                 where bucket_id = 'library-photos' and name = %s)
         """, f"{owner}/{DECISION}")
         if present == [True]:
@@ -177,7 +188,7 @@ class Supabase:
 
     def image_names(self, owner):
         return set(self.query("""
-            select split_part(name, '/', 2) from storage.objects
+            select split_part(name, '/', 2) from private.current_import_objects
             where bucket_id = 'library-photos' and split_part(name, '/', 1) = %s
             and name ~ '^[^/]+/[0-9a-f]{32}[.]jpg$'
         """, str(owner)))
@@ -251,6 +262,12 @@ def _state(remote, owner, selected, *, private_sol=False):
     automatic = selected is None
     _validate_scope(owner, grant, selected)
     links = remote.connections(owner, selected)
+    if getattr(remote, "photo_cutoff", False):
+        # The frozen input is bound to this connection. Later on-device
+        # summarization can change its counts and timestamps independently.
+        links = [dict(c, record_count=remote.inventory.photo_count,
+                      last_distilled_at=c["connected_at"]) if c["source"] == "photos" else c
+                 for c in links]
     routes = _routes(owner, grant, links) if automatic else None
     if automatic:
         selected = {s for s, r in routes.items() if r["route"] == "model"}
@@ -278,6 +295,8 @@ def record_types(source):
 
 
 def _summaries(remote, owner, source, *, internal=True):
+    if source == "photos" and getattr(remote, "photo_cutoff", False):
+        return []  # The pinned JPEGs and their manifest are the entire photo input.
     if source == "twitter":
         return []  # X is stored as a separate, replaceable archive.
     rows = _read_rows(remote, owner, source, record_types(source))

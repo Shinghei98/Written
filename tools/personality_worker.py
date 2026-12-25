@@ -39,9 +39,10 @@ from source_verification import SourceGuard, Changed as SourcesChanged
 import swipe_receipts
 import source_files
 import sol_workload as workload
-from photo_verification import PENDING_SQL, Verifier, SnapshotReads, read_controls, controls_snapshot
+from photo_verification import (PENDING_SQL, PHOTO_SCOPE_SQL, CutoffFiles, Verifier, SnapshotReads,
+                                bind_files, read_controls, controls_snapshot)
 from private_storage import PrivateStorage, StorageFailure, is_manifest_page, manifest_pages
-from prepare_internal_recall import PHOTO_VISIBILITY, PILOT_PHOTO_LIMIT, PILOT_PHOTO_POLICY, _bytes, prepare
+from prepare_internal_recall import PHOTO_VISIBILITY, LEGACY_PHOTO_POLICY, PILOT_PHOTO_POLICY, _bytes, prepare
 from publish_personality_result import _publish, verified_proof, verified_receipt
 from run_sol_analysis import DIRECT, RequestExhausted
 from incremental_sol import Session, StoryPhase
@@ -208,7 +209,7 @@ class Project:
         self.exhausted = set()
         self.paused_job = None
         self.storage = PrivateStorage(self.project, self.owner)
-        self.verifier = Verifier(self.owner, lambda: database(self.project))
+        self.verifier = Verifier(self.owner, lambda: database(self.project), self.storage)
         self.key = self.root/"owner.key"
         check(self.key.stat().st_mode & 0o077 == 0 and len(_bytes(self.key)) >= 32, "Missing private key")
         # Isolate old response, OCR, and JPEG caches even for identical requests.
@@ -294,20 +295,32 @@ class Project:
         latest = self.verifier.read(job=job)
         return files if files == latest else latest
 
+    def _inventory(self, db, sql, params, *, photos=False):
+        # Bind the download folder in the same snapshot as the object versions.
+        with db.pipeline():
+            scope = db.execute(PHOTO_SCOPE_SQL if photos else "select private.import_storage_root(%s)",
+                               (self.owner,))
+            rows = db.execute(sql, params)
+        files = {name: [version, size] for name, version, size in rows}
+        if photos:
+            return bind_files(self.storage, scope.fetchone(), files)
+        self.storage.bind(scope.fetchone()[0])
+        return files
+
     def files(self, db):
-        return {name: [version,size] for name,version,size in db.execute("""
+        return self._inventory(db, """
             select split_part(name, '/', 2), version, (metadata->>'size')::bigint
-            from storage.objects where bucket_id='library-photos'
+            from private.current_import_objects where bucket_id='library-photos'
             and name like %s and name ~ '^[^/]+/[^/]+$'
-        """, (str(self.owner) + "/%",))}
+        """, (str(self.owner) + "/%",), photos=True)
 
     def control_files(self, db):
         """Read just this owner's consent and import versions for a source check."""
-        return {name: [version, size] for name, version, size in db.execute("""
+        return self._inventory(db, """
             select split_part(name, '/', 2), version, (metadata->>'size')::bigint
-            from storage.objects where bucket_id='library-photos'
+            from private.current_import_objects where bucket_id='library-photos'
             and name in (%s, %s)
-        """, (f"{self.owner}/{ex.IMPORT}", f"{self.owner}/{ex.DECISION}"))}
+        """, (f"{self.owner}/{ex.IMPORT}", f"{self.owner}/{ex.DECISION}"))
 
     def download(self, dest, name):
         start = workload._ms()
@@ -323,6 +336,7 @@ class Live(ex.Supabase):
     """Reuse the same ownership, withdrawal, source and evidence checks as manual exports."""
     def __init__(self, project, db, inventory, objects):
         self.project, self.db, self.inventory = project, db, inventory
+        self.photo_cutoff = isinstance(inventory, CutoffFiles)
         self.local = {p.name:p for p in objects.rglob("*") if p.is_file()}
 
     def query(self, sql, *params):
@@ -333,6 +347,9 @@ class Live(ex.Supabase):
         raw = _bytes(self.local[name])
         check(len(raw) == self.inventory[name][1], "Storage size mismatch")
         if name == source_files.MANIFEST:
+            if self.photo_cutoff:
+                check(raw == self.inventory.manifest, "Frozen photo manifest changed")
+                return raw
             from private_storage import expand_manifest
             return expand_manifest(raw, lambda page: self.storage(owner, page))
         return raw
@@ -347,8 +364,9 @@ class Live(ex.Supabase):
                 check(source_files.MANIFEST in self.inventory, "Waiting for photo manifest")
                 manifest = source_files._manifest(self, owner)
                 count = manifest.get("count")
-                check(manifest.get("selection") == PILOT_PHOTO_POLICY and type(count) is int
-                      and count == len(manifest["photos"]) <= PILOT_PHOTO_LIMIT,
+                selection = manifest.get("selection")
+                check(type(count) is int and count == len(manifest["photos"])
+                      and (selection == PILOT_PHOTO_POLICY or (selection == LEGACY_PHOTO_POLICY and count <= 500)),
                       "Waiting for the current pilot photo inventory")
                 # Place lookups may retry independently after the final upload.
                 check(not manifest.get("photos_still_to_upload"), "Waiting for photo uploads")
@@ -436,8 +454,10 @@ def job_folder(root, job):
 def _refresh_files(project, job, objects, files, latest, *, staging=False):
     """Prove refreshed controls equivalent before accepting their Storage versions."""
     if files == latest:
-        return files
+        return latest
     changed = {name for name in files.keys() | latest.keys() if files.get(name) != latest.get(name)}
+    if source_files.MANIFEST in changed and isinstance(latest, CutoffFiles):
+        raise Rebuild("Frozen photo manifest changed")
     if any(map(is_manifest_page, changed)):
         # An incoming index is published last. Until then its pages do not
         # belong to this job. Every page in the current index remains pinned.
@@ -489,7 +509,8 @@ def objects_for(project, folder, job, files):
         check(saved["job"] == job, "Different import")
         # The original export and photo receipt pin the exact manifest bytes,
         # whose size may differ from a verified timestamp-only rewrite.
-        return saved["files"], _refresh_files(project, job, objects, saved["files"], files)
+        latest = _refresh_files(project, job, objects, saved["files"], files)
+        return (latest if isinstance(latest, CutoffFiles) else saved["files"]), latest
     # Never expose a partial transfer as a ready folder, even after interruption.
     with tempfile.TemporaryDirectory(dir=folder) as scratch:
         fresh = Path(scratch)/"objects"
@@ -498,8 +519,9 @@ def objects_for(project, folder, job, files):
         # Read only the current control documents and explicitly listed images.
         controls = {ex.IMPORT, ex.DECISION, source_files.MANIFEST} & files.keys()
         with ThreadPoolExecutor(max_workers=3) as pool:
-            list(pool.map(lambda name: project.download(fresh/name, name), sorted(controls)))
-        if source_files.MANIFEST in controls:
+            list(pool.map(lambda name: source_files.read_control(project, files, fresh/name, name),
+                          sorted(controls)))
+        if source_files.MANIFEST in controls and not isinstance(files, CutoffFiles):
             pages = source_files._manifest_controls(project, files, _bytes(fresh/source_files.MANIFEST))
             for name, path in pages.items():
                 os.link(path, fresh/name)
@@ -826,6 +848,9 @@ def watch(project, *, stop=None):
                 _failure(exc)
                 stop.wait(delay)
                 delay = min(900, delay * 2)
+            finally:
+                # A long-lived owner watcher may pick up a new import on the next poll.
+                project.storage.release()
 
 
 def launch_agent(project, *, script_path=None):

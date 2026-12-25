@@ -5,8 +5,8 @@ import Photos
 import UIKit
 import Vision
 
-/// Local labels and uploads use the same visible inventory. A missing Vision
-/// label does not remove the original image from the upload.
+/// The pilot sends the visible inventory and lets the server read the images
+/// available at handoff. Standard builds also produce local Vision labels.
 struct PhotosDistiller {
     enum PhotosError: LocalizedError {
         case denied
@@ -35,36 +35,29 @@ struct PhotosDistiller {
         return options
     }
 
-    /// The original lazy fetch remains available outside the internal pilot.
+    /// PhotoKit keeps the visible library lazy. Both builds traverse it in
+    /// bounded windows, without first sorting a second copy in memory.
     struct Inventory {
         let library: PHFetchResult<PHAsset>
-        var indices: [Int]? = nil
-        var count: Int { indices?.count ?? library.count }
+        var count: Int { library.count }
 
         func object(at position: Int) -> PHAsset {
-            library.object(at: indices?[position] ?? position)
+            library.object(at: position)
         }
 
         static func images(newestFirst: Bool = true) -> Self {
             let library = PHAsset.fetchAssets(with: .image, options: PhotosDistiller.options(newestFirst: newestFirst))
-            #if WRITTEN_INTERNAL_RECALL
-            var metadata = [PilotPhotoSample.Asset]()
-            metadata.reserveCapacity(library.count)
-            library.enumerateObjects { asset, _, _ in
-                metadata.append(.init(id: asset.localIdentifier, created: asset.creationDate, hidden: asset.isHidden))
-            }
-            let selected = PilotPhotoSample.indices(metadata)
-            return Self(library: library, indices: newestFirst ? Array(selected.reversed()) : selected)
-            #else
             return Self(library: library)
-            #endif
         }
     }
 
     // Fetch results are snapshots. Check current membership again before
     // trusting cached labels, upload receipts or a JPEG staged before hiding.
     static func visibleBatch(_ assets: [PHAsset]) -> [PHAsset] {
-        let ids = assets.filter { !$0.isHidden }.map(\.localIdentifier)
+        visibleAssets(assets.filter { !$0.isHidden }.map(\.localIdentifier))
+    }
+
+    static func visibleAssets(_ ids: [String]) -> [PHAsset] {
         guard !ids.isEmpty, hasAccess else { return [] }
         let options = visibleOptions()
         options.includeAllBurstAssets = true
@@ -78,7 +71,8 @@ struct PhotosDistiller {
     }
 
     static func stillVisible(_ asset: PHAsset) -> Bool {
-        !visibleBatch([asset]).isEmpty
+        guard let current = visibleBatch([asset]).first else { return false }
+        return current.modificationDate == asset.modificationDate
     }
 
     static var hasAccess: Bool {
@@ -87,25 +81,31 @@ struct PhotosDistiller {
     }
 
     static func inventoryRecord(count: Int) -> DistilledRecord {
-        DistilledRecord(
+        #if WRITTEN_INTERNAL_RECALL
+        let extra = "images=\(count)"
+        #else
+        let extra = "images=\(count);analysed=0;pending=\(count)"
+        #endif
+        return DistilledRecord(
             source: "photos", dataType: "photo_summary", itemID: "library",
             name: "Photo library", creator: "", detail: "\(count) photos",
-            extra: "images=\(count);analysed=0;pending=\(count)", collectedAt: Date())
+            extra: extra, collectedAt: Date())
     }
 
-    func distill(owner: String, replacing: Bool = false,
-                 inventoryReady: @MainActor (Int) throws -> Void) async throws -> [DistilledRecord] {
+    static func inventory(replacing: Bool) async throws -> Inventory {
         let status = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
         guard status == .authorized || status == .limited else { throw PhotosError.denied }
-        // Oldest first keeps completed local batches stable when new photos
-        // arrive. The JPEG stream independently starts from the newest end.
+        // Oldest first keeps completed local batches stable when new photos arrive.
         let images = Inventory.images(newestFirst: false)
         #if !WRITTEN_INTERNAL_RECALL
         guard images.count > 0 || replacing else { throw PhotosError.empty }
         #endif
         try Task.checkCancellation()
-        try await inventoryReady(images.count)
+        return images
+    }
 
+    #if !WRITTEN_INTERNAL_RECALL
+    func distill(owner: String, images: Inventory) async throws -> [DistilledRecord] {
         var totals = Totals()
         let directory = LibraryPhotoUploader.visionDirectory(owner: owner)
         var retained = Set<String>()
@@ -144,11 +144,7 @@ struct PhotosDistiller {
         for file in files where !retained.contains(file.lastPathComponent) && !Task.isCancelled {
             try? FileManager.default.removeItem(at: file)
         }
-        #if WRITTEN_INTERNAL_RECALL
-        let summary = images
-        #else
         let summary = Inventory(library: PHAsset.fetchAssets(with: Self.options()))
-        #endif
         return Self.records(totals, imageCount: images.count, library: summary, collectedAt: Date())
     }
 
@@ -270,14 +266,6 @@ struct PhotosDistiller {
                                 collectedAt: Date) -> [DistilledRecord] {
         var records: [DistilledRecord] = []
         let total = max(totals.analysed, 1)
-        let selected = library.indices.map { positions in
-            Set(positions.map { library.library.object(at: $0).localIdentifier })
-        }
-        let scope = selected.map { ids in
-            let files = ids.map { LibraryPhotoUploader.fileName(for: $0) }.sorted().joined(separator: "\n")
-            let digest = SHA256.hash(data: Data(files.utf8)).map { String(format: "%02x", $0) }.joined()
-            return ";photo_inventory=" + digest
-        } ?? ""
         func row(_ type: String, _ key: String, _ t: Tally) -> DistilledRecord {
             let share = Double(t.count) / Double(total)
             var extra = "photos=\(t.count);share=\(String(format: "%.4f", share))"
@@ -288,23 +276,16 @@ struct PhotosDistiller {
                 source: "photos", dataType: type, itemID: key,
                 name: key.replacingOccurrences(of: "_", with: " "),
                 creator: "", detail: "\(t.count) photo\(t.count == 1 ? "" : "s")",
-                extra: extra + scope, collectedAt: collectedAt)
+                extra: extra, collectedAt: collectedAt)
         }
         // Sorted, so `Array.sort`'s instability cannot reorder ties between
         // distillations of the same library.
         for (key, tally) in totals.labels.sorted(by: { $0.key < $1.key }) { records.append(row("photo_label", key, tally)) }
         for (key, tally) in totals.animals.sorted(by: { $0.key < $1.key }) { records.append(row("photo_animal", key, tally)) }
 
-        // In the pilot, only albums represented in the selected set contribute.
         let albumOptions = visibleOptions()
         func countInAlbum(_ album: PHAssetCollection) -> Int {
-            let members = PHAsset.fetchAssets(in: album, options: albumOptions)
-            guard let selected else { return members.count }
-            var count = 0
-            members.enumerateObjects { asset, _, _ in
-                if !asset.isHidden && selected.contains(asset.localIdentifier) { count += 1 }
-            }
-            return count
+            PHAsset.fetchAssets(in: album, options: albumOptions).count
         }
         // The user's own albums: names they chose, and how big each is.
         let albums = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .albumRegular, options: nil)
@@ -315,7 +296,7 @@ struct PhotosDistiller {
                 source: "photos", dataType: "album", itemID: album.localIdentifier,
                 name: album.localizedTitle ?? "Album", creator: "",
                 detail: "\(count) item\(count == 1 ? "" : "s")",
-                extra: "count=\(count)" + scope, collectedAt: collectedAt))
+                extra: "count=\(count)", collectedAt: collectedAt))
         }
 
         // One row of library totals.
@@ -358,9 +339,10 @@ struct PhotosDistiller {
             source: "photos", dataType: "photo_summary", itemID: "library",
             name: "Photo library", creator: "",
             detail: "\(totals.analysed) photos looked at",
-            extra: summary + scope, collectedAt: collectedAt))
+            extra: summary, collectedAt: collectedAt))
         return records
     }
+    #endif
 }
 
 /// An iCloud request can outlive a task, or deliver a preview before its

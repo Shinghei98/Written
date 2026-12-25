@@ -16,10 +16,11 @@
 // had deleted their accounts. The privacy page promises deletion and 5.1.1(v)
 // is the reason this function exists, so the objects go first now.
 //
-// **The two buckets are keyed differently and that is the whole difficulty:**
+// Account photos and imported material use user IDs. Attachments use conversation IDs.
 //
 //   `profile-photos`  <user_id>/<position>.<ext>      — the folder is the user
 //   `chat-media`      <conversation_id>/<uuid>.<ext>  — the folder is not
+//   `library-photos`, `raw-source-archives`  <user_id>/[<generation>/]<file>
 //
 // So a person's attachments cannot be found by folder name. Their conversation
 // ids have to be read **before** the auth row goes, because `conversations`
@@ -71,7 +72,7 @@ function json(body: unknown, status: number): Response {
  * 100 would silently leave the rest behind — which is exactly the failure this
  * whole change exists to stop.
  */
-async function objectsUnder(bucket: string, folder: string): Promise<string[]> {
+async function objectsUnder(bucket: string, folder: string, includeGenerations = false): Promise<string[]> {
   const keys: string[] = [];
   const limit = 100;
   for (let offset = 0; ; offset += limit) {
@@ -84,11 +85,21 @@ async function objectsUnder(bucket: string, folder: string): Promise<string[]> {
       throw new Error(`list ${bucket}/${folder}: ${await response.text()}`);
     }
     const page = await response.json();
-    if (!Array.isArray(page) || page.length === 0) return keys;
+    if (!Array.isArray(page)) throw new Error("Invalid Storage listing");
+    if (page.length === 0) return keys;
     for (const entry of page) {
-      // A folder placeholder has no `id`. Recursing is not needed — neither
-      // bucket nests — and skipping it keeps a null key out of the delete.
-      if (entry?.name && entry?.id) keys.push(`${folder}/${entry.name}`);
+      const name = entry?.name;
+      if (typeof name !== "string" || !name || name.includes("/") || name === "." || name === "..") {
+        throw new Error("Invalid Storage entry");
+      }
+      const path = `${folder}/${name}`;
+      if (entry.id) {
+        keys.push(path);
+      } else if (includeGenerations && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(name)) {
+        keys.push(...await objectsUnder(bucket, path));
+      } else {
+        throw new Error("Unexpected Storage subfolder");
+      }
     }
     if (page.length < limit) return keys;
   }
@@ -149,9 +160,15 @@ Deno.serve(async (req: Request) => {
     photoCount = photoKeys.length;
 
     // SQL deletion from storage.objects would leave the actual bodies behind.
-    const archiveKeys = await objectsUnder("raw-source-archives", user.id);
-    for (let start = 0; start < archiveKeys.length; start += 100) {
-      await removeObjects("raw-source-archives", archiveKeys.slice(start, start + 100));
+    for (const bucket of ["raw-source-archives", "library-photos"]) {
+      const keys = await objectsUnder(bucket, user.id, true);
+      for (let start = 0; start < keys.length; start += 100) {
+        await removeObjects(bucket, keys.slice(start, start + 100));
+      }
+      // An overlapping retired-folder cleanup can shift listing offsets.
+      if ((await objectsUnder(bucket, user.id, true)).length) {
+        throw new Error("Import cleanup did not finish. Try deleting the account again.");
+      }
     }
   } catch (error) {
     // Deliberately before the account is touched, so this is retryable: the

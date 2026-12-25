@@ -130,6 +130,7 @@ class PhotoManifestTests(unittest.TestCase):
             with patch.object(storage, "_project_key", return_value="sb_secret_fake"), \
                  patch.object(storage, "HTTPSConnection") as https:
                 reader = storage.PrivateStorage(p.project, p.owner)
+                reader.bind(str(p.owner))
                 reply = https.return_value.getresponse.return_value.__enter__.return_value
                 reply.status, reply.length = 200, len(pages[name])
                 reply.read.return_value = pages[name]

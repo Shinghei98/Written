@@ -87,7 +87,7 @@ struct HealthReplayChecks {
         precondition(health?.records.map(\.itemID) == ["later"])
         precondition((try? reopened.stageSummary([], source: "../other")) == nil)
         #endif
-        reopened.clear()
+        try reopened.clear()
         let afterDisconnect = try reopened.next()
         precondition(afterDisconnect == nil)
         #if WRITTEN_INTERNAL_RECALL

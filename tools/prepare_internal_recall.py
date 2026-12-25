@@ -82,8 +82,8 @@ DISTILLED = {
 }
 ACTIONS = {"captured": "Camera capture", "screenshot": "Screenshot", "saved": "Saved image"}
 PHOTO_VISIBILITY = "visible-only-v1"
-PILOT_PHOTO_POLICY = "visible-timeline-500-v1"
-PILOT_PHOTO_LIMIT = 500
+PILOT_PHOTO_POLICY = "visible-library-v1"
+LEGACY_PHOTO_POLICY = "visible-timeline-500-v1"
 
 
 def hidden_photo(row):
@@ -568,7 +568,7 @@ def _photo_inventory(photos, receipt, owner, *, internal):
     rows = visible_photos(manifest, internal=internal)
     # Aggregate labels and albums cannot be attributed to particular files.
     photo_scope = None
-    if manifest.get("selection") == PILOT_PHOTO_POLICY:
+    if manifest.get("selection") in (PILOT_PHOTO_POLICY, LEGACY_PHOTO_POLICY):
         files = sorted(row["file"] for row in rows)
         photo_scope = sha256("\n".join(files).encode()).hexdigest()
     return rows, bool(rows) and len(rows) == len(manifest["photos"]), photo_scope

@@ -30,6 +30,7 @@ def response(status=200, body=b"content", length=None, after=None):
 class StorageTest(unittest.TestCase):
     def setUp(self):
         self.reader = storage.PrivateStorage("x"*20, uuid4())
+        self.reader.bind(str(self.reader.owner))
         self.auth = self.start(patch.object(storage, "_project_key", return_value="sb_secret_fake"))
         self.https = self.start(patch.object(storage, "HTTPSConnection"))
         self.socket = self.https.return_value
@@ -61,6 +62,28 @@ class StorageTest(unittest.TestCase):
                 self.reader.read(name)
         self.auth.assert_not_called()
         self.https.assert_not_called()
+
+    def test_downloads_are_pinned_to_one_owners_current_folder(self):
+        owner = uuid4()
+        reader = storage.PrivateStorage("x"*20, owner)
+        with self.assertRaisesRegex(storage.StorageFailure, "unbound"):
+            reader.read(PHOTO)
+        for root in (str(uuid4()), f"{owner}/../", f"{owner}/{uuid4()}/old", f"{uuid4()}/{uuid4()}"):
+            with self.assertRaisesRegex(storage.StorageFailure, "scope"):
+                reader.bind(root)
+        self.https.assert_not_called()
+        root = f"{owner}/{uuid4()}"
+        reader.bind(root)
+        reader.read(PHOTO)
+        path = self.socket.request.call_args.args[1].partition("?")[0]
+        self.assertEqual(path, f"/storage/v1/object/authenticated/library-photos/{root}/{PHOTO}")
+        for replacement in (str(owner), f"{owner}/{uuid4()}"):
+            with self.assertRaisesRegex(storage.StorageFailure, "generation-changed"):
+                reader.bind(replacement)
+        reader.release()
+        reader.bind(replacement)
+        reader.read(PHOTO)
+        self.assertIn(f"/{replacement}/", self.socket.request.call_args.args[1])
 
     def test_incomplete_and_transient_requests_retried(self):
         self.socket.getresponse.side_effect = [response(length=100), ConnectionResetError(),

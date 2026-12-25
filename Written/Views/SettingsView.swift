@@ -289,7 +289,7 @@ struct SettingsView: View {
             Button {
                 isConfirmingDisconnect = true
             } label: {
-                if viewModel.isDisconnectingAll {
+                if viewModel.disconnectRequestRunning {
                     ProgressView()
                         .controlSize(.small)
                         .tint(GardenPalette.muted)
@@ -299,7 +299,7 @@ struct SettingsView: View {
                         .foregroundStyle(GardenPalette.muted)
                 }
             }
-            .disabled(viewModel.isDisconnectingAll)
+            .disabled(viewModel.disconnectRequestRunning || isDeleting)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 14)
             .confirmationDialog(
@@ -310,10 +310,19 @@ struct SettingsView: View {
                 Button("Disconnect all", role: .destructive) { viewModel.disconnectAll() }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("Disconnect every app and delete its imported data, including uploaded library photos. Your plant goes back to the beginning. Your account, profile photos and conversations stay.")
+                Text("Your plant will reset. Written will finish deleting your imports and uploaded library photos even if you close the app. Your account, profile photos and conversations stay.")
+            }
+
+            if let error = viewModel.disconnectAllError {
+                Text(error)
+                    .font(.footnote)
+                    .foregroundStyle(GardenPalette.muted)
+                    .multilineTextAlignment(.center)
+                    .padding(.bottom, 8)
             }
 
             Button("Sign out") { isConfirmingSignOut = true }
+                .disabled(viewModel.disconnectRequestRunning)
                 .font(.system(size: 16))
                 .foregroundStyle(GardenPalette.muted)
                 .frame(maxWidth: .infinity)
@@ -349,7 +358,7 @@ struct SettingsView: View {
                             .foregroundStyle(Color(red: 0.72, green: 0.18, blue: 0.16))
                     }
                 }
-                .disabled(isDeleting)
+                .disabled(isDeleting || viewModel.disconnectRequestRunning)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 14)
                 .confirmationDialog(

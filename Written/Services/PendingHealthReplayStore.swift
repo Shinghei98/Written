@@ -92,8 +92,12 @@ struct PendingHealthReplayStore {
         }
     }
 
-    func clear() {
-        try? FileManager.default.removeItem(at: directory)
+    func clear() throws {
+        do {
+            try FileManager.default.removeItem(at: directory)
+        } catch CocoaError.fileNoSuchFile {
+            return
+        }
     }
 
     #if WRITTEN_INTERNAL_RECALL

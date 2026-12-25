@@ -66,6 +66,7 @@ enum OwnerPhotoLocationExport {
             PHAsset.fetchAssets(with: .image, options: options)
         guard assets.count > 0 else { throw CocoaError(.fileNoSuchFile) }
         let cached = PhotoPlaces.ownerLookup(owner: owner)
+        let identity = LibraryPhotoUploader.ownerPhotoIdentity(owner: owner)
         let iso = ISO8601DateFormatter()
         var rows = [OwnerPhotoLocation.Fields]()
         var imageIndices = [(asset: Int, row: Int)]()
@@ -73,7 +74,7 @@ enum OwnerPhotoLocationExport {
         for index in 0..<assets.count {
             let asset = assets.object(at: index)
             guard !asset.isHidden else { continue }
-            var row = LibraryPhotoUploader.ownerPhotoIdentity(asset)
+            var row = identity(asset)
             if asset.mediaType == .image {
                 imageIndices.append((index, rows.count))
             } else {

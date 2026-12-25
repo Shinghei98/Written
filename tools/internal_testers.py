@@ -23,9 +23,9 @@ from prepare_internal_recall import _bytes, _grant, IMPORT_SCHEMA, SUPPORTED
 # user-supplied path component to UUID. An eligible account alone isn't a pilot
 # import. Validate the contents again before starting any reader.
 DISCOVER = """
-    select j.user_id, o.version::text
+    select j.user_id, o.version::text, private.import_storage_root(j.user_id)
       from private.personality_jobs j
-      join storage.objects o on o.owner_id=j.user_id::text
+      join private.current_import_objects o on o.owner_id=j.user_id::text
            and o.name=j.user_id::text || '/internal-import.json'
      where o.bucket_id='library-photos' and o.version is not null
        and j.completed_at is null and j.ready_at<=now()
@@ -56,10 +56,12 @@ def private_folder(base, owner):
 
 
 class Tester(worker.Project):
-    def __init__(self, base, owner, version):
+    def __init__(self, base, owner, marker):
         super().__init__(private_folder(base, owner))
         check(self.owner == owner and self.project == base.project, "Tester scope mismatch")
-        self.version = version
+        self.marker = marker
+        self.version, root = marker
+        self.storage.bind(root)
         self.stop = threading.Event()
         self.invalid_marker = False
 
@@ -74,12 +76,13 @@ class Tester(worker.Project):
 
     def confirm(self, db):
         self.check_membership()
-        row = db.execute("""select version::text from storage.objects
+        row = db.execute("""select version::text,private.import_storage_root(%s)
+            from private.current_import_objects
             where bucket_id='library-photos' and name=%s and owner_id=%s
             and private.profile_test_eligible(%s)
             and exists(select from public.source_connections where user_id=%s and source='chatgpt')""",
-            (f"{self.owner}/{worker.ex.IMPORT}", str(self.owner), self.owner, self.owner)).fetchone()
-        check(row == (self.version,), "Internal enrollment changed")
+            (self.owner, f"{self.owner}/{worker.ex.IMPORT}", str(self.owner), self.owner, self.owner)).fetchone()
+        check(row == self.marker, "Internal enrollment changed")
 
     def pending(self, db, *, lock=False):
         self.confirm(db)
@@ -98,10 +101,10 @@ class Tester(worker.Project):
 
 def discover(db):
     result = {}
-    for owner, version in db.execute(DISCOVER).fetchall():
+    for owner, version, root in db.execute(DISCOVER).fetchall():
         check(isinstance(owner, UUID) and owner.int and version and owner not in result,
               "Invalid internal import")
-        result[owner] = version
+        result[owner] = (version, root)
     return result
 
 
@@ -109,8 +112,8 @@ def verify(base):
     with base.connection() as db:
         worker.check_selection(db)
         rows = discover(db)
-    for owner, version in rows.items():
-        tester = Tester(base, owner, version)
+    for owner, marker in rows.items():
+        tester = Tester(base, owner, marker)
         tester.validate_marker()
         with tester.connection() as db:
             tester.confirm(db)
@@ -143,17 +146,17 @@ class Fleet:
     def reconcile(self, rows):
         self.rejected = {k:v for k,v in self.rejected.items() if rows.get(k) == v}
         for owner, (tester, thread) in list(self.running.items()):
-            if rows.get(owner) != tester.version:
+            if rows.get(owner) != tester.marker:
                 tester.stop.set()
             if not thread.is_alive():
                 if tester.invalid_marker:
-                    self.rejected[owner] = tester.version
+                    self.rejected[owner] = tester.marker
                 del self.running[owner]
-        for owner, version in rows.items():
-            if owner in self.running or self.rejected.get(owner) == version:
+        for owner, marker in rows.items():
+            if owner in self.running or self.rejected.get(owner) == marker:
                 continue
             try:
-                tester = Tester(self.base, owner, version)
+                tester = Tester(self.base, owner, marker)
                 thread = threading.Thread(target=run_one, args=(tester,), daemon=True)
                 thread.start()
                 self.running[owner] = (tester, thread)

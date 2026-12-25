@@ -533,7 +533,7 @@ PetSmart CSV also has a `gotcha_day` column for the adoption date when it is
 saved on the pet's profile. The manifest records provenance as
 `written_csv_from_petsmart_account_pages`.
 
-Storage keys use `<owner>/<source>__<run-id>__<object>.json.gz`, with a source of
+Storage keys use `<active-root>/<source>__<run-id>__<object>.json.gz`, with a source of
 `netflix_export`, `playstation_export`, `xbox_export`, `amazon_orders`,
 `chewy_orders`, or `petsmart_orders`. Written uploads the manifest after
 Storage acknowledges all parts. To replay a run, download its
@@ -543,3 +543,64 @@ script checks the part offsets and hashes, then verifies the original file's
 length and SHA-256 before creating the CSV. It preserves all supplied bytes,
 including repeated rows, encoding, and newline style. Disconnect All and
 Written account deletion also remove these archives.
+
+## Server-side import cleanup (0542–0543)
+
+Apply migrations 0540 through 0543 and deploy the two functions to the same
+project before releasing the updated client. The root starts as `<owner>`.
+After a reset, it becomes `<owner>/<generation>`. Each accepted reset queues
+the previous folder in the same transaction. The worker only removes direct
+files in that folder from `library-photos` and `raw-source-archives`.
+
+```sh
+supabase functions deploy import-cleanup --use-api --no-verify-jwt
+supabase functions deploy delete-account --use-api
+```
+
+Set the endpoint with the linked project's reference. The scheduler and
+worker exchange one-use tickets. The service credential stays in the Edge
+runtime. An empty configuration leaves jobs queued.
+
+```sql
+insert into private.import_cleanup_config(worker_url)
+values ('https://<project-ref>.supabase.co/functions/v1/import-cleanup')
+on conflict (id) do update set worker_url = excluded.worker_url;
+
+select active, schedule from cron.job where jobname = 'written-import-cleanup';
+select count(*) as queued, min(created_at) as oldest, max(attempts) as attempts
+from private.import_cleanup_jobs;
+```
+
+Cron dispatches up to four due jobs per minute. Each invocation processes
+up to 20 batches of 100 files and yields after 45 seconds. Unacknowledged
+requests retry after 2 to 32 minutes. A second empty sweep at least one minute
+later retires the job. Check the function logs and cron job history if the
+oldest job persists through repeated attempts.
+
+Run `node --test tools/test_import_cleanup.mjs` and exercise
+`supabase/tests/0543_import_cleanup_runner_contract.sql` in a disposable
+database. For a hosted smoke test, disconnect a synthetic account, reconnect
+immediately with the same filenames, and verify the old objects disappear
+while the current objects survive.
+
+## Personality photo snapshots (0544)
+
+Apply [0544](migrations/0544_personality_photo_cutoff.sql) after 0542–0543,
+restart the updated private worker and then distribute the updated app.
+Existing clients retain the one-argument request. The new client uploads
+the visible library independently while analysis uses the first accepted
+set of ready photos for each Personality import.
+
+Before enabling full-library uploads on a completed legacy import, verify
+the original job, active receipt, saved `anchor.json`, ordered manifest and
+object versions. Bind those exact items to that import in one transaction.
+Set `old_revision` to the verified job revision and `cutoff_revision` to
+the computed revision with those items pinned. Verify the same completion,
+answers and question scope before committing. This is an upgrade step for
+verified legacy results only. Leave both fields null for new snapshots.
+The migration cannot reconstruct an earlier snapshot from a newer library.
+
+Run the [cutoff contract](tests/0544_personality_photo_cutoff_contract.sql)
+in a disposable database. Verify zero, partial and multi-page snapshots,
+then add more files and retry the same import. Its evidence and job should
+stay unchanged. See the [pilot runbook](../semantic/docs/INTERNAL_RECALL_TESTFLIGHT.md).
