@@ -1,11 +1,11 @@
 # Written — current state
 
-Updated 2026-12-25 · Branch `codex/pet-portrait-import` · Written 1.0.2 build 87 based on `9274f35`, photo and disconnect release.
+Updated 2026-12-25 · Branch `codex/pet-portrait-import` · Written 1.0.2 build 87 (`f1c5ce8`), photo and disconnect release.
 
 ## Build and release
 
 The [Xcode project](Written.xcodeproj/project.pbxproj) is at **1.0.2 (87)**.
-The Favourite release follows build 85 (`912f996`). The
+The photo and disconnect release follows build 86 (`0ee76d6`). The
 [internal pilot](semantic/docs/INTERNAL_RECALL_TESTFLIGHT.md) uses
 `WRITTEN_INTERNAL_RECALL`. Keep that flag off for public builds.
 
@@ -13,17 +13,17 @@ Build 85 includes [migrations](supabase/migrations) through **0535**.
 The latest four add Memory term identity, Favourite responses, sticker checkout
 and story progress. [Migration 0536](supabase/migrations/0536_favourite_claim_feedback.sql)
 is deployed to the pilot. The worker loaded the Favourite update with an empty queue.
-Apple accepted [build 86 for internal TestFlight](https://appstoreconnect.apple.com/apps/6795311162/testflight/ios) from commit `0ee76d6` and started processing it. The signed app includes the Favourite label in Memories.
+Build 86 introduced the Favourite label in Memories.
 
 [Migration 0540](supabase/migrations/0540_disconnect_feedback_cleanup.sql) is live on the pilot. Build 86’s **Disconnect all** can remove connections with prior swipe feedback. The database trigger maintains the feedback record with its own permissions. The pilot skips unrelated migrations 0537–0539.
 
 [0541](supabase/migrations/0541_atomic_disconnect.sql), [0542](supabase/migrations/0542_retire_import_storage.sql) and [0543](supabase/migrations/0543_import_cleanup_runner.sql) are live on the pilot. Disconnect all clears imported records and feedback, switches to a new folder and queues the previous folder for [server cleanup](supabase/DEPLOY.md#server-side-import-cleanup-05420543) in one transaction. The cleanup function, scheduler and account deletion function are deployed. The [updated iOS client](Written/Services/ImportStorage.swift) is in build 87. Build 86 still performs the old disconnect sequence.
 
-The pilot runs [0544](supabase/DEPLOY.md#personality-photo-snapshots-0544) with the isolated `worker-0544-9274f35` deployment. The launch agent restarted with `b7d1297d960f` and an empty queue. Signed internal development build **87** was installed directly on one iPhone from an isolated build 86 checkout with the disconnect and photo updates, the dashboard location fix and photo timing enabled. Build 87 is prepared for internal TestFlight. Unrelated local policy changes and migrations 0545–0547 remain unreleased.
+The pilot runs [0544](supabase/DEPLOY.md#personality-photo-snapshots-0544) with the isolated `worker-0544-9274f35` deployment. The launch agent restarted with `b7d1297d960f` and an empty queue. Signed internal development build **87** was installed directly on one iPhone from an isolated build 86 checkout with the disconnect and photo updates, the dashboard location fix and photo timing enabled. Apple accepted [internal TestFlight build 87](https://appstoreconnect.apple.com/apps/6795311162/testflight/ios) from `f1c5ce8` and started processing it. The Release archive excludes the device timing code and test sample. Unrelated local policy changes and migrations 0545–0547 remain unreleased.
 
 ## How the pilot builds a profile
 
-The [photo cutoff](supabase/migrations/0544_personality_photo_cutoff.sql) is live. TestFlight build 86 still samples up to 500 photos and waits for them. The updated [phone](Written/Services/InternalImport.swift) freezes confirmed uploads when Personality, connection summaries and non-photo imports are ready. It rechecks access, visibility and asset revision. The server pins matching files to the import, including an empty set. Only a new Personality import can use later arrivals.
+The [photo cutoff](supabase/migrations/0544_personality_photo_cutoff.sql) is live. Build 86 samples up to 500 photos and waits for them. The updated [phone](Written/Services/InternalImport.swift) freezes confirmed uploads when Personality, connection summaries and non-photo imports are ready. It rechecks access, visibility and asset revision. The server pins matching files to the import, including an empty set. Only a new Personality import can use later arrivals.
 
 The [photo uploader](Written/Services/LibraryPhotoUploader.swift) sends visible stills newest first, preserving confirmed files and giving edits separate storage keys. [Background transfers](Written/Services/BackgroundWork.swift) refill in windows of 64 with up to 128 pending. A pass that began offscreen requests continued runtime when the app becomes active. Reopening resumes unfinished work after a force-quit. [Photo manifests](Written/Services/PhotoManifest.swift) use pages of 500 for large inventories and snapshots. Only the completed snapshot requests analysis.
 
@@ -36,6 +36,8 @@ owner's current confirmations separately from numbered source observations.
 Blind replays omit this context.
 
 ## Verification
+
+On the build 87 release tree, 149 worker tests, five server cleanup tests and Swift checks for the upload queue, snapshots and pending Health records passed. The signed app and notification extension both report 1.0.2 (87).
 
 The [Favourite contract](tools/test_favourite_claim_flow.py) exercised the deployed
 swipe and Memories endpoints with a rolled-back fictional account. It checked
