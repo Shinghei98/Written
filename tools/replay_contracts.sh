@@ -175,7 +175,7 @@ run_contract() {
 }
 
 start_postgres
-echo "==> installing service stand-ins (storage tables, auth.users.phone)"
+echo "==> installing service stand-ins (storage tables and auth.users fields)"
 psql_root < "$ROOT/tools/ci/service_shims.sql"
 
 echo

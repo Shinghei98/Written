@@ -14,6 +14,12 @@ Local merge checks passed for the semantic contract and suite (952 passed,
 cover simulated profile replies. The merge does not deploy workers or
 release a new iPhone build.
 
+GitHub passed the application and worker tests on `30aaeb9`. Database
+replay stopped at migration 0495 because the CI image lacked account
+status fields. The [test setup](tools/ci/service_shims.sql) now supplies
+them. Two local setup passes, the full 0495 migration and six eligibility
+cases passed in isolated PostgreSQL. No hosted schema changes.
+
 Written uses interests and experiences from connected apps to help people discover
 what they have in common. The iOS app includes Explore, chat and profiles. The
 current WashU pilot starts with a private experience people can try on their own.

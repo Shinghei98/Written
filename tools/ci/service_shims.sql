@@ -1,16 +1,16 @@
 -- What a hosted Supabase project's *services* create, which the database image
 -- does not.
 --
--- Neither of these is a migration defect and neither belongs in
--- `supabase/migrations/`. They exist because the replay runs against
--- `supabase/postgres` alone, with no storage-api and no GoTrue, and two
--- migrations need objects those services own:
+-- Replay runs against `supabase/postgres` alone. Stand in for the
+-- storage-api and GoTrue objects referenced by application migrations.
 --
 --   * `storage.buckets` / `storage.objects` — created by storage-api at
 --     runtime. `0010`, `0012` and `0015` insert into the first and put policies
 --     on the second.
 --   * `auth.users.phone` — the image ships a GoTrue schema that predates it.
 --     `0033`'s trigger references `new.phone`.
+--   * `0495` checks whether an account is deleted, anonymous or banned
+--     before allowing enrollment in private profile evaluation.
 --
 -- Shapes match Supabase's own definitions for the columns those migrations
 -- touch. Anything they do not touch is deliberately absent rather than guessed
@@ -60,6 +60,9 @@ grant all on storage.objects to authenticated;
 
 alter table auth.users add column if not exists phone text;
 alter table auth.users add column if not exists phone_confirmed_at timestamptz;
+alter table auth.users add column if not exists deleted_at timestamptz;
+alter table auth.users add column if not exists is_anonymous boolean default false;
+alter table auth.users add column if not exists banned_until timestamptz;
 do $$
 begin
   begin
