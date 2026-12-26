@@ -64,7 +64,7 @@ is implemented.
 
 The [internal uploader](../../tools/internal_testflight.sh) builds two separate
 variants. The default build 89 retains the existing pilot route. For designated
-cloud testers, `--campus` sets build 90 on the app and its extensions and adds
+cloud testers, `--campus` sets build 90 on the app and its notification extension and adds
 `WRITTEN_CAMPUS_PROFILE` alongside `WRITTEN_INTERNAL_RECALL`. Keep both flags
 out of public releases. The dedicated Written Staging app remains a synthetic
 fixture.
@@ -74,7 +74,8 @@ From a clean checkout on a signed-in Mac, verify the selection with
 `tools/internal_testflight.sh --campus --archive` to build and verify locally.
 To build, verify and upload directly to internal TestFlight, run
 `tools/internal_testflight.sh --campus --upload`. Each archive must contain
-only its own profile route, Grow support and correctly signed extensions.
+only its own profile route, Grow support and the signed notification extension.
+The share composer has been excluded since build 25.
 The campus variant requires the consent, status and withdrawal calls.
 
 **Keep existing pilot testers on their previous builds.** Check TestFlight

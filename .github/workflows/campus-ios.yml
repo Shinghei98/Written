@@ -49,7 +49,8 @@ jobs:
           python3 - "$out" <<'PY'
           import pathlib, plistlib, sys
           app = pathlib.Path(sys.argv[1]) / 'Products/Applications/Written.app'
-          for path in [app, app / 'PlugIns/NotificationService.appex', app / 'PlugIns/ShareToWritten.appex']:
+          assert {p.name for p in (app / 'PlugIns').glob('*.appex')} == {'NotificationService.appex'}
+          for path in [app, app / 'PlugIns/NotificationService.appex']:
               info = plistlib.loads((path / 'Info.plist').read_bytes())
               assert str(info['CFBundleVersion']) == '90', path.name
               assert not info.get('WrittenReviewerPhone') and not info.get('WrittenReviewerCode')

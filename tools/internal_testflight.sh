@@ -55,7 +55,10 @@ import plistlib, subprocess, sys
 root, version, team, route = Path(sys.argv[1]), *sys.argv[2:]
 app = root / "Written.xcarchive/Products/Applications/Written.app"
 bundle = "com.written.datingapp"
-for suffix in ("", "ShareToWritten", "NotificationService"):
+# The share composer has been intentionally excluded since build 25.
+if {p.name for p in (app / "PlugIns").glob("*.appex")} != {"NotificationService.appex"}:
+    sys.exit("Unexpected embedded extensions. Expected only NotificationService.")
+for suffix in ("", "NotificationService"):
     target = app / "PlugIns" / (suffix + ".appex") if suffix else app
     info = plistlib.loads((target / "Info.plist").read_bytes())
     expected = bundle + "." + suffix if suffix else bundle
@@ -78,7 +81,7 @@ options = dict(method="app-store-connect", destination="upload", teamID=team,
                signingStyle="automatic", uploadSymbols=True)
 (root / "ExportOptions.plist").write_bytes(plistlib.dumps(options))
 PY
-echo "Verified the internal archive and both extensions."
+echo "Verified the internal archive and its notification extension."
 [[ "$mode" == --upload ]] || exit 0
 xcodebuild -exportArchive -archivePath "$archive" -exportPath "$out/export" \
   -exportOptionsPlist "$out/ExportOptions.plist" -allowProvisioningUpdates \

@@ -36,9 +36,10 @@ while [ "$1" != -archivePath ]; do shift; done
         target.write_text("#!/bin/bash\nset -eu\n" + script + "\n")
         target.chmod(0o700)
 
-    def archive(self, *args, version="90", extension=None, markers=None, error=None):
+    def archive(self, *args, version="90", extension=None, markers=None, error=None,
+                embedded=("NotificationService",)):
         app = self.root / "archive/Products/Applications/Written.app"
-        for name in ("", "NotificationService", "ShareToWritten"):
+        for name in ("", *embedded):
             target = app / "PlugIns" / (name + ".appex") if name else app
             target.mkdir(parents=True, exist_ok=True)
             info = dict(CFBundleIdentifier="com.written.datingapp" + ("." + name if name else ""),
@@ -62,7 +63,7 @@ while [ "$1" != -archivePath ]; do shift; done
         if version == "90":
             flags += " WRITTEN_CAMPUS_PROFILE"
         self.assertIn("SWIFT_ACTIVE_COMPILATION_CONDITIONS=" + flags, command)
-        self.assertEqual(len((self.root / "signatures").read_text().splitlines()), 3)
+        self.assertEqual(len((self.root / "signatures").read_text().splitlines()), 2)
         options = plistlib.loads(next(self.root.glob("written-internal-*/ExportOptions.plist")).read_bytes())
         self.assertIs(options["testFlightInternalTestingOnly"], True)
         self.assertIs(options["manageAppVersionAndBuildNumber"], False)
@@ -72,6 +73,13 @@ while [ "$1" != -archivePath ]; do shift; done
 
     def test_campus_route(self):
         self.archive("--campus")
+
+    def test_reject_missing_notification_extension(self):
+        self.archive("--campus", embedded=(), error="Unexpected embedded extensions")
+
+    def test_reject_retired_share_extension(self):
+        self.archive("--campus", embedded=("NotificationService", "ShareToWritten"),
+                     error="Unexpected embedded extensions")
 
     def test_reject_stale_extension(self):
         self.archive("--campus", extension="89", error="Unexpected bundle or version")
