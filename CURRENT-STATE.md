@@ -1,6 +1,6 @@
 # Written — current state
 
-Updated 2026-12-26 · Branch `main` · Internal build 90 at `c88cdcd`, archive check at `ad9a002` and closed AWS pilot in this revision.
+Updated 2026-12-26 · Branch `main` · Internal build 90 at `c88cdcd` and closed AWS pilot at `74b26c5`. Archive CI pins Xcode 26.3 in this revision.
 
 **Cloud processing is deployed and disabled.** The existing pilot still uses the 0547 Mac supervisor. Supabase received the [one-time pilot installation](aws/campus/profile/closed_install.py) after 0550. All nine [database checks](aws/campus/profile/closed_readiness.sql) passed. Both EventBridge schedules are disabled. No dispatcher can launch tasks. No owner, budget, running task or service is configured. [Deployment evidence](aws/campus/pilot-closed.json) covers the release images and remaining checks.
 
@@ -8,7 +8,9 @@ The [hosted handoff](aws/campus/joint/routed-verified.json) passed in written-re
 
 [Build 90](semantic/docs/INTERNAL_RECALL_TESTFLIGHT.md) requires explicit consent and enrollment. The denial path cannot start the Mac worker. Before routing any account, drain the 0547 supervisor and replace it with its route-aware version. Do not stop the current pilot in advance. See the [release checklist](aws/campus/profile/PROFILE-DEPLOY.md). Bedrock access, signed iPhone testing, credential pairing, image review and concurrent load verification remain open. Both pilot artist key slots were intentionally left empty.
 
-The database replay and semantic suite passed on `29f598a`. Local checks cover all three iOS configurations, eight Swift-to-SQL probes and release selection. The earlier 1,000-owner accounting exercise used serial waves. It does not establish simultaneous pilot capacity.
+The [database replay and semantic suite](https://github.com/Shinghei98/Written/actions/runs/51957126104) passed on `74b26c5`. Local checks cover all three iOS configurations, eight Swift-to-SQL probes and release selection. The earlier 1,000-owner accounting exercise used serial waves. It does not establish simultaneous pilot capacity.
+
+The refreshed worker images still have three critical ECR findings for profiles and two for artwork. Review these before enabling execution. The [credential helper](aws/campus/profile/pair_workers.py) passed offline tests. This session could not connect to the admin database from the Mac. The worker roles remain passwordless with NOLOGIN. No external notifications were configured for the private AWS alarm inbox.
 
 Written uses interests and experiences from connected apps to help people discover
 what they have in common. The iOS app includes Explore, chat and profiles. The
