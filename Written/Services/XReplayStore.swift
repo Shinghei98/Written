@@ -67,21 +67,42 @@ actor XReplayStore {
         return result.drained ? .saved : .pending
     }
 
+    func beginErasure(owner: String) -> Bool {
+        guard AccountScope.current == owner, erasing.insert(owner).inserted else { return false }
+        active.removeValue(forKey: owner)?.task.cancel()
+        return true
+    }
+
+    func finishErasure(owner: String) {
+        erasing.remove(owner)
+    }
+
     func erase(owner: String) async throws {
-        guard AccountScope.current == owner, erasing.insert(owner).inserted else {
-            throw XReplaySnapshot.Failure.accountChanged
-        }
-        defer { erasing.remove(owner) }
-        _ = await active[owner]?.task.value
+        guard beginErasure(owner: owner) else { throw XReplaySnapshot.Failure.accountChanged }
+        defer { finishErasure(owner: owner) }
         Self.clear(owner: owner)
         try await request("rpc/delete_x_replay_archive", owner: owner, body: Data("{}".utf8))
     }
 
     /// Clearing local files is safe before auth switches accounts.
     nonisolated static func clear(owner: String) {
-        guard let directory = try? directory(owner: owner) else { return }
-        try? FileManager.default.removeItem(at: directory)
-        try? FileManager.default.removeItem(at: directory.deletingLastPathComponent().appendingPathComponent("\(owner).json"))
+        try? purgeLocal(owner: owner)
+    }
+
+    nonisolated static func purgeLocal(owner: String) throws {
+        let directory = try directory(owner: owner)
+        let legacyFile = directory.deletingLastPathComponent().appendingPathComponent("\(owner).json")
+        var failure: Error?
+        for file in [directory, legacyFile] {
+            do {
+                try FileManager.default.removeItem(at: file)
+            } catch CocoaError.fileNoSuchFile {
+                continue
+            } catch {
+                failure = failure ?? error
+            }
+        }
+        if let failure { throw failure }
     }
 
     private func uploadPending(owner: String) async -> UploadResult {
@@ -91,7 +112,7 @@ actor XReplayStore {
             // Each run's report sorts after all its pages. Keep failed uploads queued
             // and finish the report only after every page has been acknowledged.
             for file in files {
-                guard !erasing.contains(owner), AccountScope.current == owner else { return result }
+                guard !Task.isCancelled, !erasing.contains(owner), AccountScope.current == owner else { return result }
                 guard FileManager.default.fileExists(atPath: file.path) else { continue }
                 let payload = try Data(contentsOf: file)
                 let entry = try XReplaySnapshot.Entry.decode(payload)
@@ -104,11 +125,12 @@ actor XReplayStore {
                     result.discarded.insert(capture.runID)
                     continue
                 }
+                try Task.checkCancellation()
                 if FileManager.default.fileExists(atPath: file.path) {
                     try FileManager.default.removeItem(at: file)
                 }
             }
-            result.drained = !erasing.contains(owner) && AccountScope.current == owner
+            result.drained = !Task.isCancelled && !erasing.contains(owner) && AccountScope.current == owner
         } catch {
             return result
         }

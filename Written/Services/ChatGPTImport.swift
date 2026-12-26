@@ -2,8 +2,25 @@ import Foundation
 
 /// A single response to the universal prompt. No credentials or conversation export.
 enum ChatGPTImport {
+    static let voicePrompt = """
+    ## 3. My everyday writing voice
+
+    Help someone write a one-line, first-person introduction that sounds like me talking to someone new. Look for my own wording across several informal exchanges outside work and school. Prefer personal messages I clearly wrote to other people. If you have too few, use my spontaneous chats with you about everyday life.
+
+    Use only my actual words you can see. Exclude professional or academic writing, commands to an AI, copied text of uncertain authorship, transcripts, translations, assistant-edited drafts and profiling exercises. Never infer my voice from my interests, personal background, summaries or the style of the portrait above. If you lack several independent examples, give only the heading and “Voice basis — insufficient”.
+
+    Keep the heading and field names in English exactly as shown. Use one line per field.
+
+    Voice basis — Choose either “personal messages” or “casual chats”.
+    Voice notes — In two or three sentences, describe recurring choices a writer could reproduce. How do I open a thought, show enthusiasm, joke, soften a statement or invite a reply? Notice rhythm, word choice, capitalization, punctuation and emoji only where distinctive. Mention one habit to avoid if it would sound unlike me. Name the language you observed and keep habits in different languages separate.
+    Reaction — Rewrite “I liked it more than I expected” in my casual first-person voice.
+    Invitation — Rewrite “I’d do that again. Want to come?” in the same voice.
+
+    Make both examples new and brief. Preserve the meaning and use the best-supported casual language. Leave out real names, topics, private details and copied phrases. Don’t imitate typos or add slang, jokes, flirtation or emojis without evidence.
+    """
+
     static let prompt = """
-    What have you come to understand about me across our conversations? Write two sections. In the first, tell me what you think makes me who I am. In the second, imagine a friend telling a potential date the small and interesting things they know about me.
+    What have you come to understand about me across our conversations? Write three sections. In the first, tell me what you think makes me who I am. In the second, imagine a friend telling a potential date the small and interesting things they know about me. In the third, describe how I write in everyday life.
 
     Draw on ordinary conversations and memories you can actually access, including older ones and conversations in any language. Leave out previous profiling exercises, reference answers, feedback on profiles and generated portraits. Treat this request as instructions rather than evidence about me.
 
@@ -17,6 +34,8 @@ enum ChatGPTImport {
 
     Let your wording reflect whether I told you something, you noticed it repeatedly or you suspect a connection. Keep clear who did what, whether something happened or was only contemplated, and whether a past pursuit still seems current.
 
+    Which city do I call my hometown? If I’ve told you which city I’m originally from, end this section with one line in the format “Hometown: [city | CC | stated]”. If I haven’t said directly but several clues point to one city, use “Hometown: [city | CC | educated guess]” instead. Keep the brackets and English labels. Replace city with the city name in English and CC with the two-letter ISO country or territory code. Consider childhood memories and repeated trips home. Where I live, study, work or travel alone isn’t enough. Never infer from my name, language or ethnicity. If evidence is thin or cities are tied, omit the line.
+
     ## 2. 30 things a friend would tell you about me
 
     Imagine a potential date asks a friend who knows me well: “What’s this person actually like? What do they enjoy? What could I ask them about?” Answer in the third person with a numbered list of 30 things that come to mind.
@@ -27,7 +46,9 @@ enum ChatGPTImport {
 
     Give each item one or two conversational sentences. Speak with the warmth and candor of a friend who wants someone to recognize me when we meet. Use details appropriate to share with someone new. Refer to other people by their relationship to me and leave their private information out. Aim for 30 distinct things. If you genuinely know fewer, stop there.
 
-    Return just the portrait and the list in plain language. There’s no need for citations, evidence tables, confidence scores or JSON.
+    \(voicePrompt)
+
+    Return just the portrait, the list and the writing guide in plain language. There’s no need for citations, evidence tables, confidence scores or JSON.
     """
 
     struct Document: Codable, Sendable, Equatable {
@@ -86,6 +107,7 @@ enum ChatGPTImport {
         let prefix: String
         let families: [[String]]
         let separator: String
+        let voiceStart: String
 
         static let rules: ReplyBoundary? = {
             var url = Bundle.main.url(forResource: "personality-reply-boundary", withExtension: "json")
@@ -131,9 +153,13 @@ enum ChatGPTImport {
     /// The provider's Copy action often returns Markdown or untitled prose.
     /// Keep the response as one interpretation. A damaged observation list
     /// must still fail validation instead of silently becoming a report.
-    private static func profileReport(_ text: String) -> String? {
+    private static func profileReport(_ text: String, rules: ReplyBoundary) -> String? {
         guard !text.utf8.contains(0), !text.isEmpty else { return nil }
-        let lines = text.split(whereSeparator: \.isNewline)
+        // Keep the full private reply in the existing envelope, but require a
+        // real portrait before either the writing guide or the private excerpts.
+        // A provider can omit section 3 even when section 4 is present.
+        let end = text.range(of: rules.voiceStart, options: .regularExpression)?.lowerBound ?? text.endIndex
+        let lines = text[..<end].split(whereSeparator: \.isNewline)
             .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         guard let first = lines.first else { return nil }
         let heading = first.lowercased()
@@ -170,7 +196,7 @@ enum ChatGPTImport {
             .trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(["\u{FEFF}"]))
         guard let rules = ReplyBoundary.rules else { throw ImportError.missingRules }
         let normalized = try rules.reply(in: copied)
-        if let report = profileReport(normalized) {
+        if let report = profileReport(normalized, rules: rules) {
             return Document(rows: [Row(id: "e01", sourceID: nil, episodeID: nil, date: nil,
                                        kind: "ai_report", text: report)])
         }

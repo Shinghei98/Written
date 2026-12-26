@@ -48,18 +48,21 @@ enum DebugLaunch {
     static var personalityFixture: String? {
         guard forcedStage != nil, AccountScope.current == "local",
               let test = UserDefaults.standard.string(forKey: "analysis-fixture"),
-              ["waiting", "complete", "stale"].contains(test) else { return nil }
+              ["waiting", "complete", "stale", "first-review", "story-stages"].contains(test) else { return nil }
         return test
     }
 
-    static func analysisReceipt(for id: UUID, provider: PersonalityProvider, fixture: String) -> PersonalityAnalysis? {
+    static func analysisReceipt(for id: UUID, provider: PersonalityProvider, fixture: String, poll: Int) -> PersonalityAnalysis? {
         let key = id.uuidString.lowercased()
         let other = UUID().uuidString.lowercased()
         let now = Date()
         var rows = [DistilledRecord(source: "chatgpt", dataType: "personality_v4", itemID: "current",
                                     name: provider.name, creator: "", detail: "", extra: "import_id=\(key);provider=\(provider.rawValue)", collectedAt: now)]
-        if fixture != "waiting" {
-            let result = fixture == "complete" ? key : other
+        // In the first-review fixture the worker finishes on the next poll,
+        // while the first round of questions still belongs to the user.
+        if fixture != "waiting" && !(fixture == "first-review" && poll == 1)
+            && !(fixture == "story-stages" && poll <= 4) {
+            let result = fixture == "stale" ? other : key
             rows.append(DistilledRecord(source: "chatgpt", dataType: "personality_result", itemID: "current",
                 name: "", creator: "", detail: "",
                 extra: "import_id=\(result);provider=\(provider.rawValue);prediction_sha256=" + String(repeating: "a", count: 64), collectedAt: now))
@@ -72,6 +75,10 @@ enum DebugLaunch {
     /// the reference art costs one launch and one screenshot instead of five.
     static var showsAllStages: Bool {
         UserDefaults.standard.string(forKey: "stages") == "all"
+    }
+
+    static var showsMusicPrompts: Bool {
+        UserDefaults.standard.string(forKey: "music-prompts") == "1"
     }
 
     /// `-tab explore` / `-tab wish` / `-tab chat` / `-tab dashboard` → open the

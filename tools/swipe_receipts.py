@@ -72,7 +72,7 @@ def _implementation():
     semantic = [Path(mod.__file__) for mod in (sq, sol_contract, sol_recall)]
     semantic += [package/name for name in (
         "question_concepts.py", "public_names.py", "sol_pipeline.py", "sol_evidence.py", "sol_screen.py",
-        "observation_rows.py", "sol_standalone.py", "sol_local.py", "sol_personal.py", "sol_calendar_context.py", "sol_ical.py",
+        "term_policy.py", "term_policy.json", "observation_rows.py", "sol_standalone.py", "sol_local.py", "sol_personal.py", "sol_calendar_context.py", "sol_ical.py",
         "calendar_semantics.py", "export_adapter.py", "normalize.py", "source_policy.py",
         "model_v0/intake.py", "model_v0/scoring.py",
         "model_v0/release.py")]
@@ -80,7 +80,7 @@ def _implementation():
     # Offline studies and evaluation reports cannot change a live card.
     semantic.extend(package/"v1"/(name+".py") for name in (
         "__init__", "cards", "catalogue", "claim_merging", "claims", "composition",
-        "diagnosticity", "extraction", "links", "pseudoalignment", "scoring", "store", "subjects"))
+        "diagnosticity", "extraction", "links", "memory_terms", "pseudoalignment", "scoring", "store", "subjects"))
     # Both the graph and the underlying action weights use a scoring.py.
     # Preserve package-relative names so neither can mask changes in the other.
     files = {"tools/"+p.name: p for p in tools}

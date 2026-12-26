@@ -1,0 +1,67 @@
+{
+  "date": "2026-12-25",
+  "region": "us-east-1",
+  "target": "written-replay / written_campus",
+  "parentDigest": "sha256:0a8863e37c6e4d1aa647fc54be3e518353deb45d1cb478d5c3c5fa46f8d79689",
+  "overlaySHA256": "d50e574a255b4d62a8a26d2cb2ecef37a267cef6a6c163269ab9c69bb2f377d3",
+  "tag": "stage-d50e574a255b4d62",
+  "digest": "sha256:8070cacfa8eb73e7e1eee3b0616c107a271cf51102f515750a281de16a04f2a4",
+  "codeBuild": "SUCCEEDED",
+  "earlierAttempts": {
+    "count": 2,
+    "reason": "The system CA bundle could not validate the Supabase pooler. No jobs claimed.",
+    "fix": "Pinned Supabase Root 2021 and kept sslmode=verify-full."
+  },
+  "fargate": {
+    "status": "STOPPED",
+    "exitCode": 0,
+    "report": {
+      "status": "ok",
+      "step": "replay",
+      "replayRejected": true,
+      "jobs": 1,
+      "claims": 1,
+      "questions": 1,
+      "reviewItems": 1,
+      "homeCity": 1,
+      "pet": 1
+    }
+  },
+  "supabaseReadback": {
+    "attempt": 1,
+    "published": true,
+    "lease_released": true,
+    "claims": 1,
+    "questions": 1,
+    "review_items": 1,
+    "provenance_matches": true,
+    "same_claim": true,
+    "review_private": true,
+    "city_bytes": 302266,
+    "pet_bytes": 2386,
+    "city_384x576": true,
+    "pet_512x512": true,
+    "users": 0,
+    "storage_objects": 0
+  },
+  "reclaimedAfterCompletion": 0,
+  "cleanup": {
+    "rolcanlogin": false,
+    "sessions": 0,
+    "completed": 1,
+    "active_leases": 0,
+    "stacks": {
+      "link-build": "DELETE_COMPLETE",
+      "cert-build": "DELETE_COMPLETE",
+      "replay-job": "DELETE_COMPLETE"
+    },
+    "temporarySecretPendingDeletion": true,
+    "tasks": 0,
+    "services": 0
+  },
+  "limits": [
+    "Fixed synthetic records and simulated model and image responses",
+    "Remote claim and atomic delivery only. App functions, storage and two-owner checks ran on task-local PostgreSQL.",
+    "No real phone login, archive transfer, separately scheduled workers or pilot traffic."
+  ]
+}

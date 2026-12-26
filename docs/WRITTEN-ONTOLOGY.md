@@ -15,6 +15,12 @@ A **Concept** is a subject someone could seek out for its own sake. A **non-conc
 
 **Weak evidence and a non-concept are different problems.** Railway architecture is a real subject. A station photo on a trip says little about that interest. A deliberate comparison of station designs across cities says much more.
 
+## Which terms can describe someone?
+
+A subject can be real and still say too little about a person. The [reviewed exclusions](../semantic/src/written_ontology/term_policy.json) identify exact subjects by type. The owner decides which terms are too broad, too specific or incidental after reviewing feedback. “I don’t care” leaves a claim unresolved. It never changes this list by itself.
+
+Keep the original observation, the person's own words and their answers. An excluded subject cannot become a standalone suggestion, shared interest, question or automatically selected label. Keep its weight in the profile total. A narrower style needs its own evidence. A genre exclusion leaves specific subgenres and a work or artist with the same name eligible.
+
 ## Where one term ends
 
 Merge aliases, translations and alternate spellings of the same subject. Keep distinct meanings separate even when they share a name.

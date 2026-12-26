@@ -17,7 +17,7 @@ import topic_metadata as metadata
 import topic_taxonomy as taxonomy
 from written_ontology import sol_questions as sq
 from written_ontology.question_concepts import concept_key, question_id
-from written_ontology import public_names, observation_rows
+from written_ontology import public_names, observation_rows, term_policy
 from written_ontology.v1 import catalogue, claim_merging, composition, diagnosticity, extraction, subjects
 from written_ontology.v1.claims import alias_key
 from written_ontology.sol_contract import validate_claims
@@ -140,7 +140,13 @@ def _direct_selection(data, rows, records, meta, owner, directory, excluded):
     for row in rows:
         entry = reviews[keys[row["id"]]]
         d, = deepcopy(entry["decisions"])
+        # Keep the sealed finding and its witnesses intact. Exclude it before
+        # pooling, so it cannot contribute a question, a vote or a parent.
+        if term_policy.excluded_finding(row["ontology"], d, row["sources"]):
+            off_deck[row["id"]] = "exclude"
+            continue
         d.pop("list_class", None)  # Display metadata stays on the sealed Memory.
+        d.pop("memory_term", None)
         form = d["form"]
         if d.get("memory_only") is True:
             if form != "record" or row["confidence"] != "supported":

@@ -56,7 +56,7 @@ import Foundation
         ]))
         precondition(feedback.next(ifAnswer: .yes)?.musicRank?.id == "interest-2")
         let batch = try PersonalityQuestion.decode(source)
-        for (answer, expected) in [(PersonalityAnswer.yes, 3), (.no, 3), (.neutral, 4)] {
+        for (answer, expected) in [(PersonalityAnswer.yes, 3), (.favourite, 3), (.no, 3), (.neutral, 4)] {
             var deck = PersonalityDeck()
             deck.receive(batch)
             let current = deck.rows.first!
@@ -134,16 +134,16 @@ import Foundation
                     [wire(1, [wire(2, [wire(3)])])]] {
             precondition((try? PersonalityQuestion.decode(bad)) == nil)
         }
-        for answer in [PersonalityAnswer.yes, .no, .neutral] {
+        for answer in [PersonalityAnswer.yes, .favourite, .no, .neutral] {
             var deck = PersonalityDeck()
             deck.receive(batch)
             precondition(deck.rows.map(\.id) == [1, 3].map(token))
             let current = deck.rows.first!
             let preview = deck.next(ifAnswer: answer)
-            precondition(preview?.id == token(answer == .yes ? 2 : 3))
+            precondition(preview?.id == token(answer.confirmation == true ? 2 : 3))
             precondition(deck.take(current, answer: answer))
             precondition(deck.rows.first == preview)
-            let expected = (answer == .yes ? [2, 3, 4] : [3]).map(token)
+            let expected = (answer.confirmation == true ? [2, 3, 4] : [3]).map(token)
             precondition(deck.rows.map(\.id) == expected)
             var resumed = PersonalityDeck()
             resumed.restorePending([current.id: answer])
@@ -164,6 +164,7 @@ import Foundation
         precondition(PersonalityAnswer.neutral.confirmation == nil)
         precondition(PersonalityAnswer.no.confirmation == false)
         precondition(PersonalityAnswer.yes.confirmation == true)
+        precondition(PersonalityAnswer.favourite.confirmation == true)
         print("Sealed follow-ups, preview order, resume and one-level token checks passed")
     }
 

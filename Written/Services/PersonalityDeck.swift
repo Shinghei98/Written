@@ -2,12 +2,12 @@
 import Foundation
 
 enum PersonalityAnswer: String, Codable, Sendable {
-    case yes, no, neutral
+    case yes, no, neutral, favourite
 
     /// A neutral swipe advances the deck without a truth judgment.
     var confirmation: Bool? {
         switch self {
-        case .yes: return true
+        case .yes, .favourite: return true
         case .no: return false
         case .neutral: return nil
         }
@@ -55,7 +55,7 @@ private struct MusicOrder {
     private struct Counts {
         var yes = 0, valid = 0, total = 0
         mutating func add(_ answer: PersonalityAnswer) {
-            if answer == .yes { yes += 1 }
+            if answer.confirmation == true { yes += 1 }
             if answer != .neutral { valid += 1 }
             total += 1
         }
@@ -73,7 +73,7 @@ private struct MusicOrder {
         counts[.action(card.action), default: Counts()].add(answer)
         counts[.multiple(card.releases.count > 1), default: Counts()].add(answer)
         for tag in card.genres { counts[.genre(tag), default: Counts()].add(answer) }
-        if answer == .yes { confirmed.append(card) }
+        if answer.confirmation == true { confirmed.append(card) }
     }
 
     func priority(_ card: MusicRank) -> Double {
@@ -225,6 +225,7 @@ struct PersonalityDeck {
     private(set) var failed = Set<String>()
     private(set) var hasSwiped = false
     private var submitted = [String: PersonalityAnswer]()
+    var answeredCount: Int { submitted.count }
     private var music = MusicOrder()
     private(set) var musicSession: String?
 
@@ -266,7 +267,7 @@ struct PersonalityDeck {
             if let pending = submitted[row.id] { music.add(rank, pending) }
         }
         let playable = incoming.flatMap { row in
-            submitted[row.id] == .yes ? row.followUps : [row]
+            submitted[row.id]?.confirmation == true ? row.followUps : [row]
         }
         rows = ordered(playable)
     }
@@ -287,7 +288,7 @@ struct PersonalityDeck {
         if let rank = current.musicRank {
             music.add(rank, answer)
         }
-        if answer == .yes, !current.followUps.isEmpty {
+        if answer.confirmation == true, !current.followUps.isEmpty {
             rows = ordered(Array(rows) + current.followUps)
         } else if current.musicRank != nil {
             rows = ranked(rows)

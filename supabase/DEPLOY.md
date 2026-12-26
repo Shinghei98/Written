@@ -369,8 +369,9 @@ the Storage API. Use this migration only with a local Supabase stack.
 ## Internal X replay pilot (0490, 0493, 0497)
 
 Use an X **Native App** registration with the exact callback
-`com.written.datingapp.x://oauth/callback`. Pass its public OAuth 2.0 Client
-ID as `WRITTEN_X_NATIVE_CLIENT_ID` to a Debug or internal TestFlight build. The previous loopback
+`com.written.datingapp.x://oauth/callback`. The Written target supplies its public OAuth 2.0 client ID through
+`WRITTEN_X_NATIVE_CLIENT_ID` for Debug and Release. X is enabled in Debug and
+internal TestFlight builds. The previous loopback
 test's confidential registration and tokens stay separate from the native app.
 Confirm that the X-approved use case covers storing the consented snapshots
 for private, non-sensitive, user-specific analysis before running the pilot
@@ -532,7 +533,7 @@ PetSmart CSV also has a `gotcha_day` column for the adoption date when it is
 saved on the pet's profile. The manifest records provenance as
 `written_csv_from_petsmart_account_pages`.
 
-Storage keys use `<owner>/<source>__<run-id>__<object>.json.gz`, with a source of
+Storage keys use `<active-root>/<source>__<run-id>__<object>.json.gz`, with a source of
 `netflix_export`, `playstation_export`, `xbox_export`, `amazon_orders`,
 `chewy_orders`, or `petsmart_orders`. Written uploads the manifest after
 Storage acknowledges all parts. To replay a run, download its
@@ -542,3 +543,172 @@ script checks the part offsets and hashes, then verifies the original file's
 length and SHA-256 before creating the CSV. It preserves all supplied bytes,
 including repeated rows, encoding, and newline style. Disconnect All and
 Written account deletion also remove these archives.
+
+## Server-side import cleanup (0542–0543)
+
+Apply migrations 0540 through 0543 and deploy the two functions to the same
+project before releasing the updated client. The root starts as `<owner>`.
+After a reset, it becomes `<owner>/<generation>`. Each accepted reset queues
+the previous folder in the same transaction. The worker only removes direct
+files in that folder from `library-photos` and `raw-source-archives`.
+
+```sh
+supabase functions deploy import-cleanup --use-api --no-verify-jwt
+supabase functions deploy delete-account --use-api
+```
+
+Set the endpoint with the linked project's reference. The scheduler and
+worker exchange one-use tickets. The service credential stays in the Edge
+runtime. An empty configuration leaves jobs queued.
+
+```sql
+insert into private.import_cleanup_config(worker_url)
+values ('https://<project-ref>.supabase.co/functions/v1/import-cleanup')
+on conflict (id) do update set worker_url = excluded.worker_url;
+
+select active, schedule from cron.job where jobname = 'written-import-cleanup';
+select count(*) as queued, min(created_at) as oldest, max(attempts) as attempts
+from private.import_cleanup_jobs;
+```
+
+Cron dispatches up to four due jobs per minute. Each invocation processes
+up to 20 batches of 100 files and yields after 45 seconds. Unacknowledged
+requests retry after 2 to 32 minutes. A second empty sweep at least one minute
+later retires the job. Check the function logs and cron job history if the
+oldest job persists through repeated attempts.
+
+Run `node --test tools/test_import_cleanup.mjs` and exercise
+`supabase/tests/0543_import_cleanup_runner_contract.sql` in a disposable
+database. For a hosted smoke test, disconnect a synthetic account, reconnect
+immediately with the same filenames, and verify the old objects disappear
+while the current objects survive.
+
+## Personality photo snapshots (0544)
+
+Apply [0544](migrations/0544_personality_photo_cutoff.sql) after 0542–0543,
+restart the updated private worker and then distribute the updated app.
+Existing clients retain the one-argument request. The new client uploads
+the visible library independently while analysis uses the first accepted
+set of ready photos for each Personality import.
+
+Before enabling full-library uploads on a completed legacy import, verify
+the original job, active receipt, saved `anchor.json`, ordered manifest and
+object versions. Bind those exact items to that import in one transaction.
+Set `old_revision` to the verified job revision and `cutoff_revision` to
+the computed revision with those items pinned. Verify the same completion,
+answers and question scope before committing. This is an upgrade step for
+verified legacy results only. Leave both fields null for new snapshots.
+The migration cannot reconstruct an earlier snapshot from a newer library.
+
+Run the [cutoff contract](tests/0544_personality_photo_cutoff_contract.sql)
+in a disposable database. Verify zero, partial and multi-page snapshots,
+then add more files and retry the same import. Its evidence and job should
+stay unchanged. See the [pilot runbook](../semantic/docs/INTERNAL_RECALL_TESTFLIGHT.md).
+
+## Origin stamp (0545)
+
+Apply [0545](migrations/0545_origin_stamp.sql) followed by 0546 before updating
+the private worker. The current writer saves city and country together.
+Include `tools/origin_evidence.py`, `tools/origin_match.py`, the updated
+observation reader and the artwork files below.
+The worker uses the system ISO country codes in `/usr/share/zoneinfo/iso3166.tab`.
+If the file is unavailable, it skips the optional inference. Existing apps
+ignore the optional city on the owner’s review.
+
+Run the [rollback contract](tests/0545_origin_stamp_contract.sql) in an
+isolated test database. Use a fresh Personality reply with the updated app to
+test agreement, disagreement and a missing city. Reopen the notebook after
+a correction and verify that it no longer shows a withdrawn suggestion.
+
+## Landmark artwork (0546)
+
+Apply [0546](migrations/0546_origin_art.sql) after 0545. Run the
+[rollback contract](tests/0546_origin_art_contract.sql) in a disposable
+database and run `tools/test_finish_origin_art.sh` from the repo root on
+the Mac. The 0546 Mac watcher uses Swift and the existing private database connection.
+The updated standalone workers require 0548 and can also use the portable finisher.
+Only the privileged worker can lease, finish or fail an artwork job. The
+app can read the edition for its owner's current review.
+
+Keep the directory layout when copying the worker. Include
+`tools/origin_art.py`, `tools/origin_art_worker.py`, `tools/origin_print.txt`,
+`tools/finish_origin_art.swift`, `Written/Resources/origin-art.json` and the
+referenced `Written/Assets.xcassets/GardenStamp*.imageset` directories.
+The manifest identifies the approved style reference and optional offline
+editions. Unlisted cities need no app update.
+
+For the campus rollout, leave the Mac artwork consumers off. Supply
+`WRITTEN_ORIGIN_API_KEY` only to the dedicated AWS city worker as described
+in the [staging instructions](../aws/stickers/README.md#prepare-staging).
+The reader needs web search, vision and structured output. The default
+models are `gpt-5.4` and `gpt-image-2.5-sunburst`. Override them with
+`WRITTEN_ORIGIN_READER` and `WRITTEN_ORIGIN_ARTIST` in the worker environment.
+
+Test a fresh agreement for an unbundled city. Verify the skyline gives way
+to a correctly lettered local landmark and a second agreement reuses it.
+The private cache groups NFC-normalized, lowercased city names by country
+and style. Each edition gets up to three 15-minute leases with delays of
+5 and 30 minutes after failure or expiry. Rejected renders can still incur
+charges. Investigate the cause before resetting an exhausted edition.
+For a new style, change `STYLE` in the worker and `private.origin_art_style()`
+together and refresh the bundled artwork.
+
+## Memories hometown (0547)
+
+Apply [0547](migrations/0547_memory_hometown.sql) after 0546 and before
+shipping the new Memories screen. It seeds only valid, current agreements
+and fills a missing row when the worker publishes an agreed place. Old
+replies without a hometown still need a new analysis for suggestions.
+An owner can set a city and country without a new analysis. A new artwork
+job requires a current report and can incur generation costs.
+
+The authenticated app reads `api.memory_hometown()` when Memories opens.
+The response includes the supported ISO codes for the country picker.
+`api.save_memory_hometown(p_city,p_country)` returns the saved choice.
+Sending two explicit nulls records a clear that survives future analysis.
+Neither RPC takes an owner ID. A disconnect deletes only inferred values.
+Deleting the account removes the field.
+
+Run the [rollback contract](tests/0547_memory_hometown_contract.sql) in a
+disposable database. The [offline checks](../tools/test_memory_hometown.swift)
+include failed writes and an account switch during token renewal. Before
+release, confirm a suggested city on one device and reopen Memories and
+the Origin sticker on another. Edit the city and then clear it. Check that
+the dating location does not move and another analysis respects the clear.
+
+## Pet watercolors and portable city stamps (0548)
+
+Apply [0548](migrations/0548_sticker_art.sql) after 0547 before switching the
+art workers. Keep 0537–0539 separate from this change. The [runbook](../aws/stickers/README.md)
+covers role grants, the [pet-archive function](functions/pet-archive/index.ts),
+environment, ECS startup, tests and rollback. The [database test](tests/0548_sticker_art_contract.sql)
+requires a disposable database. Check both the mobile `api` schema and the
+service-only RPC in `public` on the staging project. Never expose `private`.
+
+The internal client calls `api.pet_sticker` to check availability, approve
+the current inputs or remove the result. It needs a fresh build after 88.
+Keep the pet consumer off until the broker is deployed and the permission
+flow is verified. The city consumer checks continuing demand before each
+external call. The two workers can be enabled separately.
+
+**Written pilot, 25 December 2026.** Applied only 0548 over 0547 in one
+guarded transaction. The ledger returned 0548 with the owner and broker
+RPCs present and zero pet jobs. Privileges, row-level security and both
+cleanup triggers passed checks before commit. Deployed `pet-archive` with
+its own ticket authorization. A well-formed synthetic ticket with no lease
+returned HTTP 403. A valid live download still needs a consented test.
+No background art service was started.
+
+## Scheduled sticker dispatch (0549)
+
+On 26 December 2026 the Written pilot received only
+[0549](migrations/0549_sticker_dispatch.sql) over 0548. The recorded SQL
+matched the local SHA-256. Its migration version was aligned to `0549`.
+The configuration table has RLS and zero grants to app roles. Only `anon`
+among the three API roles can call the dispatch function. A well-formed
+unrecognized token was denied. The heartbeat trigger is installed.
+
+The pilot configuration is empty. The [AWS scheduler](../aws/campus/dispatch/README.md)
+has no pilot dispatch window. Provision and check the pilot workers and
+review queued work before enabling one. A written-replay test uses its own
+credentials, jobs and schedules.

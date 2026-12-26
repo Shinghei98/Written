@@ -31,19 +31,71 @@ struct AppShell: View {
     @ObservedObject private var gardenAuth = SupabaseAuth.shared
 
     private var activeDraw: GardenDraw? {
-        guard let draw, tab == .distill, draw.owner == gardenAuth.userID,
+        guard let draw, tab == .distill, draw.owner == (gardenAuth.userID ?? SupabaseAuth.storedUserID),
               draw.owner == AccountScope.current, !viewModel.isDisconnectingAll,
-              let profile = viewModel.personality, profile.importID == draw.importID,
-              profile.canReview(owner: draw.owner, tree: viewModel.treeState) else { return nil }
+              let profile = viewModel.personality, profile.importID == draw.importID else { return nil }
+        if draw.entry == .reveal, PersonalityAnalysis.bloomedImportID != draw.importID { return nil }
         return draw
+    }
+
+    private func notebookReading(for request: GardenDraw) async throws -> GardenReading {
+        let drawn = request.restore()
+        let (prepared, pet) = GardenStickerPreparation.load(owner: request.owner, importID: request.importID)
+        var saved: GardenReading?
+        if case .page(var existing) = drawn {
+            existing.petWatercolor = pet
+            // Hometown edits can sync without a new analysis. If the review
+            // is offline, keep the other stickers without reviving an old city.
+            existing.clearOrigin()
+            saved = existing
+        }
+
+        // Only the hometown needs checking on every open. The other selectors
+        // reuse current slots and share this request when they need an upgrade.
+        let page: ClaimReviewPage
+        do {
+            page = try await InternalImport.shared.claimReview(owner: request.owner, importID: request.importID)
+        } catch {
+            guard !Task.isCancelled, activeDraw == request else { throw CancellationError() }
+            if let saved { return saved }
+            throw error
+        }
+        guard activeDraw == request else { throw CancellationError() }
+        var reading = saved ?? GardenReading.resolve(page, keeping: drawn?.identity)
+        if saved == nil {
+            reading.nomadNote = prepared?.nomadNote
+            reading.petWatercolor = pet
+        }
+        reading.refreshOrigin(from: page, declared: prepared?.origin)
+        try await reading.refreshHobby(from: page, declared: prepared?.hobby)
+        guard !Task.isCancelled, activeDraw == request else { throw CancellationError() }
+        reading.refreshMusic(from: page, version: GardenMusicSticker.version) {
+            let records = viewModel.records
+            let tracks = MusicHighlights.stickerTracks(in: records)
+            let word = GardenMusicSticker.word(tracks: tracks, claims: page.items, declaredGenre: prepared?.genre)
+            let sources: Set<String> = ["apple_music", "music_library", "spotify"]
+            let awaitingRecords = viewModel.isHydrating || records.isEmpty ||
+                (tracks.isEmpty && !viewModel.knownConnections.isDisjoint(with: sources)
+                    && !records.contains { sources.contains($0.source) })
+            return (word, awaitingRecords)
+        }
+        return reading
     }
     #endif
 
-    private func offerCard(owner: String, importID: UUID) {
+    private var growIsVisible: Bool {
+        #if WRITTEN_INTERNAL_RECALL
+        tab == .distill && activeDraw == nil
+        #else
+        tab == .distill
+        #endif
+    }
+
+    private func openToon(_ request: GardenDraw) {
         #if WRITTEN_INTERNAL_RECALL
         guard tab == .distill, scenePhase == .active else { return }
         withAnimation(.easeInOut(duration: 0.4)) {
-            draw = GardenDraw(owner: owner, importID: importID)
+            draw = request
         }
         #endif
     }
@@ -136,12 +188,12 @@ struct AppShell: View {
                 GrowProfileView(
                     viewModel: viewModel,
                     isOnboarding: isOnboarding,
-                    isVisible: tab == .distill,
+                    isVisible: growIsVisible,
                     onReviewFinished: {
                         guard tab == .distill, scenePhase == .active else { return }
                         withAnimation(.easeInOut(duration: 0.32)) { tab = .dashboard }
                     },
-                    onRevealCard: offerCard,
+                    onOpenToon: openToon,
                     // Only ever used during onboarding — `canReveal` is false
                     // afterwards, so these are never called in regular use.
                     onRevealDrag: {
@@ -202,14 +254,14 @@ struct AppShell: View {
         // bar and outside both the garden's scroll view and its pull-up gesture.
         .overlayPreferenceValue(PersonalityReview.self) { review in
             if let review, tab == .distill, scenePhase == .active, activeDraw == nil {
-                PersonalitySwipeView(review: review)
-                    .id(review.question.id)
+                AmbiguityReviewScreen(review: review)
+                    .id(gardenAuth.userID)
             }
         }
         .overlay {
             if let request = activeDraw {
-                GardenCardReveal {
-                    try await InternalImport.shared.claimReview(owner: request.owner, importID: request.importID)
+                GardenCardReveal(draw: request) {
+                    try await notebookReading(for: request)
                 } onContinue: {
                     guard request == activeDraw else { return }
                     withAnimation(.easeInOut(duration: 0.32)) {
@@ -222,7 +274,6 @@ struct AppShell: View {
             }
         }
         .onChange(of: activeDraw) { if $0 == nil { draw = nil } }
-        .onChange(of: scenePhase) { if $0 == .background { draw = nil } }
         #endif
         // Measured, not guessed, and in a `background` so it costs no layout
         // height — the one rule the bottom of this screen cannot bend, since
@@ -304,6 +355,8 @@ struct AppShell: View {
         }
         .onChange(of: reachability.isOnline) { online in
             if online {
+                viewModel.resumeDisconnectIfNeeded()
+                guard !viewModel.isDisconnectingAll else { return }
                 Task(priority: .utility) {
                     #if WRITTEN_INTERNAL_RECALL
                     await resumeInternalImport()
@@ -439,6 +492,7 @@ struct AppShell: View {
             // weekly, silently, when the app comes back — see
             // `StreamingConnector`.
             if phase == .active {
+                viewModel.resumeDisconnectIfNeeded()
                 viewModel.refreshStreamingIfDue()
                 viewModel.importSafariIfDelivered()
                 Task(priority: .utility) {

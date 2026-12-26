@@ -1,0 +1,17 @@
+{
+  "revision": 1,
+  "exclusions": [
+    {
+      "scope": "musicGenre",
+      "label": "Pop",
+      "aliases": ["Pop music", "流行樂", "流行乐", "流行音樂", "流行音乐"],
+      "reason": "too_broad"
+    },
+    {
+      "scope": "musicGenre",
+      "label": "Soundtrack",
+      "aliases": ["Soundtracks", "Original soundtrack", "Soundtrack music", "OST", "原聲配樂", "原声配乐", "原聲音樂", "原声音乐"],
+      "reason": "too_broad"
+    }
+  ]
+}

@@ -111,14 +111,16 @@ enum Rose {
                 c.addPath(mask)
                 c.clip()
             }
+            // The Blush washes already contain the painted creases. Fade
+            // the graphite construction lines as the pigment takes over.
             let graphite = 1 - ease(material,0,0.68)
-            // Before analysis completes the entire drawing stays in graphite.
-            let color: (CGFloat, CGFloat, CGFloat) = red ? (0.42,0.095,0.17) : (0.16,0.26,0.12)
+            let color: (CGFloat, CGFloat, CGFloat) = red ? (0.76,0.215,0.315) : (0.39,0.36,0.15)
             func channel(_ target: CGFloat) -> CGFloat { target + (0.14 - target)*graphite }
-            let alpha: CGFloat = red ? (fill ? 0.55 : 0.30) : 0.71
+            let contour: CGFloat = red ? 0.78 : 0.83
+            let alpha = fill ? contour + (0.90-contour)*graphite : 0.9*(1-material)
             c.setStrokeColor(CGColor(srgbRed: channel(color.0), green: channel(color.1),
-                                     blue: channel(color.2), alpha: alpha + (0.90-alpha)*graphite))
-            let weight: CGFloat = red ? 0.24 : 0.34
+                                     blue: channel(color.2), alpha: alpha))
+            let weight: CGFloat = red ? 0.22 : 0.29
             c.setLineWidth(width * (weight + (0.74-weight)*graphite))
             c.setLineJoin(.round)
             c.addPath(edge)
@@ -141,7 +143,8 @@ enum Rose {
     }
 
     typealias Blossom = (CGContext, CGFloat) -> Void
-    static func draw(on c: CGContext, bud: CGFloat, bloom: CGFloat, flower: Blossom? = nil) {
+    static func draw(on c: CGContext, bud: CGFloat, bloom: CGFloat,
+                     onSapling: Bool = true, flower: Blossom? = nil) {
         guard bud > 0 else { return }
         let b = ease(bud, 0, 1)
         let t = min(1, max(0, bloom)) * b
@@ -149,6 +152,20 @@ enum Rose {
         defer { c.restoreGState() }
         let foliage = Wash.foliage(bloom: t)
         growLeaves(c, b, foliage)
+        // The garden supplies these petioles in the sapling artwork. On the
+        // question and reveal screens the flower is drawn on its own.
+        if !onSapling {
+            let tint = foliage.amount
+            c.setStrokeColor(CGColor(srgbRed: 0.20 + 0.26*tint, green: 0.20 + 0.23*tint,
+                                     blue: 0.20 + 0.01*tint, alpha: 1))
+            c.setLineWidth(1.9)
+            c.setLineCap(.round)
+            c.move(to: CGPoint(x:619, y:121))
+            c.addQuadCurve(to: CGPoint(x:638.5, y:137), control: CGPoint(x:631, y:129))
+            c.move(to: CGPoint(x:655, y:117))
+            c.addQuadCurve(to: CGPoint(x:639, y:135), control: CGPoint(x:645, y:125))
+            c.strokePath()
+        }
         c.translateBy(x:junction.x, y:junction.y)
         // Replace the terminal at x=631...645, y=67...97 and continue the stem.
         c.setFillColor(paper)
@@ -176,8 +193,7 @@ enum Rose {
         else { rose(c, t) }
     }
 
-    /// Traced in the sapling's coordinates. The two petioles stay in the
-    /// original drawing. Each blade grows from its own joint, veins included.
+    /// Each blade grows from its own joint, veins included.
     private static func growLeaves(_ c: CGContext, _ growth: CGFloat, _ wash: Wash) {
         // Cover only the old blades, so a second outline can't show through
         // as the leaves lift. The large leaves begin outside these bounds.
@@ -201,7 +217,7 @@ enum Rose {
                           control1: CGPoint(x:v[4]-0.38*nx, y:v[5]-0.38*ny),
                           control2: CGPoint(x:v[2]-nx, y:v[3]-ny))
             c.addPath(path)
-            c.setFillColor(gray: midrib ? 0.22 : 0.39, alpha: midrib ? 0.73 : 0.56)
+            c.setFillColor(gray: midrib ? 0.22 : 0.39, alpha: (midrib ? 0.73 : 0.56) * (1 - wash.amount))
             c.fillPath()
         }
 
@@ -281,17 +297,16 @@ enum Rose {
         // Keep the whorl down inside the bud while its outer petals are clasped.
         // Only their overlapping edges are visible until the sepals let go.
         let closed = 1 - ease(t,0.075,0.45)
-        // Keep the receptacle behind the lifting petals throughout their roll.
-        let base = 1 - 0.53*ease(t,0.08,0.38)
-        do {
-            c.saveGState()
-            c.scaleBy(x:base, y:base)
-            let neck = Pen(c:c,p:0,wash:green,plate:20)
-            neck.fixed([-2,2,-5,-4,-14,-5,-12,-23, -6,-29,9,-30,12,-23,
-                        14,-9,5,-5,2,2, 1,3,-1,3,-2,2],2.5)
-            neck.fixed([-2,1,-6,-6,-7,-8,-8,-17],1.2,fill:false)
-            c.restoreGState()
-        }
+        // As the guards lift, the floral cup remains visible between the
+        // sepal whorl and the stalk. Keep its narrow foot over the stalk.
+        let cup = Pen(c:c,p:ease(t,0.05,0.54),wash:green,plate:20)
+        cup.petal(
+            [-2,2,-5,-4,-14,-5,-12,-23, -6,-29,9,-30,12,-23,
+             14,-9,5,-5,2,2, 1,3,-1,3,-2,2],
+            [-2.02,19.46,-1.93,14.24,-15.98,17.09,-9.9,-5.34, -8.53,-7.51,8.13,-7.31,14.76,-5.03,
+             16.69,17.22,3.08,13.76,2.31,19.78, 1.4,20.1,-1.1,20,-2.02,19.46],2.5)
+        cup.line([-2,1,-6,-6,-7,-8,-8,-17],
+                 [9.93,3.96,10.82,9.99,4.76,13.23,3.71,15.96],1.2)
         c.saveGState()
         c.translateBy(x: -3*closed, y: -13*closed)
         c.scaleBy(x: 1-0.38*closed, y: 1-0.27*closed)
@@ -492,46 +507,49 @@ enum Rose {
             [47,-35,24,-43,0,-30,-9,-24],1.03)
     }
 
+    // Three of the five sepals are visible from this angle. They peel away
+    // from different points on the rim, then curl back as the petals spread.
     private static func calyx(_ c: CGContext, _ t: CGFloat, _ green: Wash) {
-        // Both sepals grow from the same joint. As the cup gets wider, their
-        // tips travel out along the lower petals and keep curling upward.
-        let spread = ease(t, 0.28, 0.68)
-        let base = 1 + 6*spread
-        let leftTip = CGPoint(x: -43 - 13*spread, y: -31 + 11*spread)
-        let rightTip = CGPoint(x: 42 + 15*spread, y: -27 + 15*spread)
-
-        let left = Fold(c,t,0.012,0.34,wash:green,plate:17)
+        let left = Fold(c,t,0.012,0.56,wash:green,plate:17)
         left.petal(
-            [-1,-13,-58,-30,-36,-110,-36,-120, -19,-94,-39,-46,-1,-13],
-            [-1,-7,-38,-17,-41,-47,-52,-66, -26,-55,-33,-29,-1,-7],
-            [0,base, -18,base-2, -37,-7, leftTip.x,leftTip.y,
-             -39,-17, -15,-18, 0,base], 2.4)
+            [-1,-13, -29.5,-21.5,-38.25,-45.75,-39.875,-69.125,
+             -41.5,-92.5,-36,-115,-36,-120, -27.5,-107,-28.25,-88.5,-26.375,-69.125,
+             -24.5,-49.75,-20,-29.5,-1,-13],
+            [-4,-7, -24,-12,-30,-24,-37,-34,
+             -42,-41,-47,-55,-56,-62, -42,-56,-35,-49,-29,-39,
+             -21,-26,-10,-24,-4,-7],
+            [-5.65,-0.89, -13.37,1.76,-31.29,-2.58,-39.55,-6.52,
+             -49.13,-11.31,-55.48,-10.84,-61.82,-10.09, -56.1,-13.04,-49.05,-15.97,-39.75,-13.94,
+             -27.8,-11.32,-14.11,-12.25,-5.65,-0.89],2.4)
         left.crease(
             [-1,-13,-42,-44,-31,-91,-36,-119],
-            [-1,-7,-36,-25,-34,-48,-52,-66],
-            [0,base,-17,-7,-30,-9,leftTip.x,leftTip.y],1.25)
+            [-4,-7,-28,-24,-34,-44,-54,-60],
+            [-12.61,-2.9,-25,-7.17,-43.49,-7.98,-55.1,-11.9],1.25)
 
-        let right = Fold(c,t,0,0.32,wash:green,plate:18)
+        let right = Fold(c,t,0,0.52,wash:green,plate:18)
         right.petal(
-            [0,-14,55,-26,31,-73,56,-91, 23,-79,36,-47,0,-14],
-            [0,-8,28,-9,42,-38,55,-52, 36,-47,29,-23,0,-8],
-            [0,base, 22,base+1, 41,base-4, rightTip.x,rightTip.y,
-             40,-9, 16,-14, 0,base],2.35)
+            [0,-14,27.5,-20,35.25,-34.75,39.25,-50.25, 43.25,-65.75,43.5,-82,56,-91,
+             39.5,-85,34.5,-74,29.125,-60.375, 23.75,-46.75,18,-30.5,0,-14],
+            [4,-7,25,-9,33,-20,38,-30, 43,-41,47,-49,56,-52,
+             43,-52,36,-43,29,-35, 22,-27,8,-21,4,-7],
+            [2.38,-2.44,13.58,5.11,26.63,1.98,35.36,-1.21, 43.08,-4.13,49.8,-7.07,55.7,-1.51,
+             52.81,-7.58,46.85,-9.57,39.16,-8.57, 26.8,-7.08,17.91,-13.5,2.38,-2.44],2.35)
         right.crease(
             [1,-14,41,-39,30,-71,55,-90],
-            [0,-8,31,-19,40,-39,55,-52],
-            [0,base,15,-3,40,-2,rightTip.x,rightTip.y],1.25)
+            [4,-7,31,-19,40,-39,55,-52],
+            [11,-2.06,19.78,-6.34,31.06,-2.91,42.12,-6.61],1.25)
 
-        // The forward sepal turns under the opening rose, out of view.
-        let face = 1 - ease(t,0.10,0.32)
-        if face > 0.001 {
-            c.saveGState()
-            c.scaleBy(x:face,y:face)
-            let front = Pen(c:c,p:ease(t,0.02,0.26),wash:green,plate:19)
-            front.petal([-2,-11,-11,-19,-19,-37,13,-75, 3,-45,16,-30,-2,-11],
-                        [0,0,-8,-3,-13,-8,-15,-16, -8,-13,1,-13,0,0],2.25)
-            front.line([-2,-11,2,-37,-6,-38,13,-75],[0,0,-7,-6,-11,-9,-15,-16],1.2)
-            c.restoreGState()
-        }
+        let front = Fold(c,t,0.02,0.48,wash:green,plate:19)
+        front.petal(
+            [-2,-11,-6.5,-15,-10.75,-21.5,-9.875,-31.75, -9,-42,-3,-56,13,-75,
+             8,-60,8.75,-48.75,8.5,-38.875, 8.25,-29,7,-20.5,-2,-11],
+            [3,-5,-6,0,-22,-5,-25,-14, -28,-22,-26,-31,-32,-42,
+             -23,-33,-18,-27,-12,-25, -3,-22,6,-18,3,-5],
+            [8.37,-1.82,5.92,4.46,0.87,7.14,-6.16,8.98, -14.88,11.34,-16,18.46,-30.67,18.28,
+             -19.3,16.22,-18.15,8.28,-15.05,2.83, -9.9,-5.61,-0.24,-4.94,8.37,-1.82],2.3)
+        front.crease(
+            [-2,-11,2,-37,-6,-38,13,-75],
+            [3,-5,-17,-13,-20,-18,-32,-42],
+            [2.36,-1.34,-10.68,0.69,-12.58,13.84,-21.97,16.47],1.25)
     }
 }

@@ -84,6 +84,22 @@ class Verification(TestCase):
         with self.assertRaisesRegex(ex.Refused,"records changed"):
             self.bind(sample=True)
 
+    def test_cutoff_reuses_only_requested_input_and_does_not_wait_for_photo_summaries(self):
+        self.names.append("photos")
+        self.links.append(dict(user_id=str(self.owner),source="photos",record_count=500,
+                               connected_at="2025-01-01T00:00:00Z"))
+        manifest = dict(visibility="visible-only-v1", selection=worker.PILOT_PHOTO_POLICY,
+                        photos_still_to_upload=0, count=0, photos=[])
+        self.files = worker.CutoffFiles(self.files, manifest, {})
+        ex._save(self.objects/"manifest.json", self.files.manifest)
+        guard = self.bind()
+        self.assertNotIn("photos", guard.params["names"])
+        self.links[-1].update(record_count=27, last_distilled_at="2025-03-01T00:00:00Z")
+        self.assertEqual(self.bind().expected, guard.expected)
+        self.version = ("superseded",*self.version[1:])
+        with self.assertRaises(sv.Changed):
+            guard(publication=self.db)
+
     def test_shared_window_reuses_one_socket_and_final_check_is_forced(self):
         with patch.object(sv,"monotonic",return_value=20):
             guard = self.bind()

@@ -4,6 +4,8 @@ import Foundation
 /// A source can finish reading on the phone while its summary is still uploading.
 /// Track each upload independently, even when two belong to the same source.
 struct PersonalityImportWindow {
+    enum UploadState { case ready, transferring, blocked }
+
     struct Request: Equatable {
         let owner: String
         let importID: UUID
@@ -13,6 +15,8 @@ struct PersonalityImportWindow {
     private var uploads: Set<UUID> = []
     private var latestUpload: [String: UUID] = [:]
     private(set) var revision = UUID()
+
+    var hasUploads: Bool { !uploads.isEmpty }
 
     // Only for devices unable to save a checkpoint. Keep source names,
     // never records, so a restart cannot silently skip the failed upload.
@@ -45,7 +49,7 @@ struct PersonalityImportWindow {
     }
 
     func request(owner: String, report: PersonalityAnalysis?, busy: Bool) -> Request? {
-        guard !busy, uploads.isEmpty, let report, !report.completed else { return nil }
+        guard !busy, !hasUploads, let report, !report.completed else { return nil }
         return Request(owner: owner, importID: report.importID, revision: revision)
     }
 }
@@ -69,7 +73,58 @@ extension PersonalityProvider {
     }
 }
 
-/// Only the provider, correlation ID and completion state belong in garden state.
+enum StoryPhase: Int, Codable {
+    case gathering = 1, reading, understanding, consolidating
+
+    var title: String {
+        switch self {
+        case .gathering: "Gathering Stories..."
+        case .reading: "Reading Stories..."
+        case .understanding: "Understanding Stories..."
+        case .consolidating: "Consolidating..."
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .gathering: "Percolating"
+        case .reading: "Osmosing"
+        case .understanding: "Photosynthesizing"
+        case .consolidating: "Writing your next chapter"
+        }
+    }
+}
+
+/// Keep the last confirmed stop across foreground changes and app launches.
+/// A different evidence revision is a new run, even for the same report.
+struct StoryCheckpoint: Codable, Equatable {
+    let owner: String
+    let importID: UUID
+    let revision: String
+    let phase: StoryPhase
+
+    func advances(_ previous: Self?) -> Bool {
+        guard let previous, owner == previous.owner, importID == previous.importID,
+              revision == previous.revision else { return true }
+        return phase.rawValue > previous.phase.rawValue
+    }
+
+    static func cached() -> Self? {
+        guard let data = UserDefaults.standard.data(forKey: AccountScope.key("written.storyCheckpoint")) else { return nil }
+        return try? JSONDecoder().decode(Self.self, from: data)
+    }
+
+    static func cache(_ value: Self?) {
+        let key = AccountScope.key("written.storyCheckpoint")
+        if let value, value.owner == AccountScope.current {
+            UserDefaults.standard.set(try? JSONEncoder().encode(value), forKey: key)
+        } else {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+    }
+}
+
+/// Only the provider, correlation ID and completion state belong in the receipt.
 /// The private response stays out of the public profile, rankings and highlights.
 struct PersonalityAnalysis: Codable, Equatable, Sendable {
     let importID: UUID
@@ -114,6 +169,7 @@ struct PersonalityAnalysis: Codable, Equatable, Sendable {
         // Includes sign-out, disconnect, account deletion and report replacement.
         if let old = cached(), old.importID != value?.importID {
             PendingPersonalityAnswers(owner: AccountScope.current, importID: old.importID).clear()
+            UserDefaults.standard.removeObject(forKey: notebookKey(owner: AccountScope.current, importID: old.importID))
             bloomedImportID = nil
             openedImportID = nil
         }
@@ -126,6 +182,10 @@ struct PersonalityAnalysis: Codable, Equatable, Sendable {
     }
 
     #if WRITTEN_INTERNAL_RECALL
+    static func notebookKey(owner: String, importID: UUID) -> String {
+        "written.drawnNotebook.\(owner).\(importID.uuidString)"
+    }
+
     // A short final report can bloom without ever presenting a deck, so the
     // bloom alone cannot authorize a short round after the next launch.
     static var openedImportID: UUID? {
@@ -153,6 +213,19 @@ struct PersonalityAnalysis: Codable, Equatable, Sendable {
     // is no list to read, even if the source investigations are complete.
     func canReview(owner: String, tree: TreeState) -> Bool {
         completed && UUID(uuidString: owner) != nil && tree.canOpen(.personality)
+    }
+
+    /// A flower that opened on this phone belongs to its report, even while the deck is revalidating.
+    func hasOpenedFlower(owner: String, review: PersonalityReviewSession) -> Bool {
+        if UUID(uuidString: owner) != nil {
+            return review.hasBloomed(owner: owner, importID: importID)
+        }
+        #if DEBUG && targetEnvironment(simulator)
+        if DebugLaunch.personalityFixture == "first-review" {
+            return review.hasBloomed(owner: owner, importID: importID)
+        }
+        #endif
+        return completed
     }
     #endif
 

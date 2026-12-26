@@ -131,9 +131,8 @@ def _attach(q, trace):
     return dict(q, _trace=trace)
 
 
-def remember_public_names(db, owner, delivery):
-    """Within the accepted publication, reconcile old answer spellings in bulk.
-    The original text, tap tokens, response history and signed receipts stay intact."""
+def public_name_changes(delivery):
+    """Compute the unambiguous aliases for both publication transactions."""
     targets = {}
     for card in delivery:
         name = card["provenance"].get("public_name")
@@ -141,7 +140,13 @@ def remember_public_names(db, owner, delivery):
             continue
         for old in translated_keys(card["question"],name):
             targets.setdefault(old,set()).add(card["concept_key"])
-    changes = {old:next(iter(keys)) for old,keys in targets.items() if len(keys)==1 and old not in keys}
+    return {old:next(iter(keys)) for old,keys in targets.items() if len(keys)==1 and old not in keys}
+
+
+def remember_public_names(db, owner, delivery):
+    """Within the accepted publication, reconcile old answer spellings in bulk.
+    The original text, tap tokens, response history and signed receipts stay intact."""
+    changes = public_name_changes(delivery)
     if changes:
         db.execute("""
             update private.personality_concept_aliases a set concept_key=t.value

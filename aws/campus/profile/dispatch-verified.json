@@ -1,0 +1,119 @@
+{
+  "date": "2026-12-26",
+  "scope": "Written AWS staging in us-east-1 with isolated written-replay schemas",
+  "baseCommit": "8021917",
+  "source": "uncommitted workspace",
+  "pilotChanged": false,
+  "studentInputs": 0,
+  "externalModelInvocations": 0,
+  "deployment": {
+    "worker": "Linux x86_64, 1 vCPU, 4 GiB, one job per ECS Fargate task",
+    "dispatcher": "EventBridge rate(1 minute) to Lambda, single worker slot",
+    "workerSourceZipSha256": "f2909d82a2c76f9ec0f363d138054812a22dcd5cc9c07c6797f8f84292ac93a0",
+    "workerImage": "sha256:ee58bc39e6c9a9219db079414f9508b5e9b498b3ad8cebb473fb5c8d2c32f5df",
+    "build": {
+      "codeBuild": "SUCCEEDED",
+      "files": 112,
+      "linuxOcr": true,
+      "nonroot": true,
+      "networkDisabledQuotaStub": true
+    },
+    "hasModelInvokeGrant": false,
+    "quotaRead": "Live AWS Service Quotas preflight passed for both US profiles"
+  },
+  "fixture": {
+    "client": "Fargate task using real Supabase Auth, Storage and isolated application RPCs",
+    "signedInSyntheticIdentities": 2,
+    "privateObjects": [
+      "internal import marker",
+      "256x256 synthetic checkerboard JPEG"
+    ],
+    "seededEvidence": "One pre-authorized synthetic import with chess activity",
+    "admission": "Test wrapper pins the owner and import and queues the revision on the first valid request",
+    "macWorker": false,
+    "physicalIPhone": false,
+    "issuer": "Supabase Auth"
+  },
+  "execution": {
+    "firstAttempt": {
+      "requestedUtc": "2026-12-26 04:21:05.058264+00",
+      "heldBeforeSubmissions": true,
+      "diagnosis": "The synchronous botocore quota client did not implement the context manager protocol.",
+      "resolution": "Reproduced on Fargate, verified closing(client), rebuilt the image, updated the two stacks and manually requeued the unsubmitted synthetic job.",
+      "signalUtc": "2026-12-26 04:21:43.948758+00"
+    },
+    "retry": {
+      "requeuedUtc": "2026-12-26 04:32:33.175322+00",
+      "signalUtc": "2026-12-26 04:32:57.756685+00",
+      "taskStartedUtc": "2026-12-26 04:33:20.449000+00:00",
+      "completedUtc": "2026-12-26 04:33:25.190054+00",
+      "secondsSignalToPublication": 27.4,
+      "secondsRequeueToPublication": 52,
+      "originalRequestToPublicationIncludingRepairSeconds": 740.1,
+      "automaticLaunch": true,
+      "workerExitCode": 0,
+      "status": "complete",
+      "claims": 1,
+      "questions": 1,
+      "usage": {
+        "vision": {
+          "attempts": 1
+        },
+        "fusion": {
+          "attempts": 1
+        }
+      },
+      "transport": "simulated",
+      "pipeline": "campus-us-sol61",
+      "latencyScope": "One simulated replay. Excludes real model latency and iPhone transport."
+    }
+  },
+  "readback": {
+    "ownerClaim": "playing chess",
+    "ownerReadStable": true,
+    "secondUserStorageDenied": true,
+    "secondUserReviewEmpty": true,
+    "secondUserRequestFalse": true,
+    "duplicateAccepted": true,
+    "completedJobs": 1,
+    "receipts": 1,
+    "consumedLease": true,
+    "additionalDispatchSignalsAfterDuplicate": 0,
+    "observedAfterRepeatUtc": "2026-12-26 04:35:48.024818+00"
+  },
+  "tests": {
+    "profile": 91,
+    "isolatedReplay": 5,
+    "inference": 10,
+    "relatedRegression": 316,
+    "archiveBroker": "passed",
+    "totalPython": 422
+  },
+  "open": [
+    "Bedrock access and live responses for Luna and Sol 6.1",
+    "App-equivalent admission, source consent, exclusive routing, and a signed iPhone test",
+    "Worker lifetime limit, ambiguous submission recovery, multi-worker failure and cohort load tests",
+    "Combined profile and sticker rehearsal on the same staging schema"
+  ],
+  "cleanup": {
+    "activeTasks": 0,
+    "clusterServices": 0,
+    "schedule": "DISABLED",
+    "temporaryFiles": 0,
+    "syntheticAccounts": 0,
+    "authSessions": 0,
+    "temporaryStoragePolicies": 0,
+    "workerLoginEnabled": false,
+    "authenticatedRequest": false,
+    "authenticatedReview": false,
+    "temporaryClientSecretPendingDeletion": true,
+    "clientStack": "DELETE_COMPLETE",
+    "temporaryBuildStacks": [
+      "DELETE_COMPLETE",
+      "DELETE_COMPLETE"
+    ],
+    "workerStack": "UPDATE_COMPLETE",
+    "dispatcherStack": "UPDATE_COMPLETE",
+    "retained": "Worker and dispatcher definitions, private ECR images, logs and three staging secrets, isolated replay schemas with synthetic receipt and JWT-checked archive endpoint. Re-arm with a fresh fixture and short-lived login."
+  }
+}

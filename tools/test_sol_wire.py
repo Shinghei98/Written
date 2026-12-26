@@ -31,7 +31,7 @@ class Wire(TestCase):
         Draft202012Validator.check_schema(schema)
         Draft202012Validator(schema).validate(data)
         self.assertEqual(wire.decode(job, data), raw)
-        self.assertIn(wire.VERSION, prompt)
+        self.assertIn(wire.version(job.schema), prompt)
         self.assertEqual(json.loads(prompt.partition(wire.MARKER)[2])["evidence"], job.payload["evidence"])
         self.assertLess(len(sol._json(data)), len(sol._json(raw)))
         return data
@@ -62,10 +62,10 @@ class Wire(TestCase):
             job, raw = self.direct(task)
             packed = self.check(job, raw)
             if task == "fusion":
-                self.assertEqual(set(packed), {"f"})
-                self.assertEqual(packed["f"][2]["s"], ["Cliff Path"])
-                self.assertEqual(packed["f"][1]["s"], ["Aube", "Deliberate saves", "暁", "Photography"])
-                self.assertEqual(packed["f"][0]["r"], [
+                self.assertEqual(set(packed), {"terms"})
+                self.assertEqual(packed["terms"][2]["n"], ["Cliff Path"])
+                self.assertEqual(packed["terms"][1]["c"][0]["s"], ["Deliberate saves", "Photography"])
+                self.assertEqual(packed["terms"][0]["c"][0]["r"], [
                     ["targeted", 2, 1], ["against", 3], ["enjoyment_indirect", 1]])
             else:
                 self.assertEqual(packed, {"o": [[i, "Atelier 手工"] for i in (3, 1, 2)]})
@@ -76,13 +76,65 @@ class Wire(TestCase):
                 self.assertEqual(send.call_args.args[:2], wire.request(job))
                 self.assertEqual(send.call_args.kwargs["model"], job.model)
             key = sol._request_key(job)[0]
-            signed = [sol.DIRECT, task, job.model, sol._effort(job.model), wire.VERSION, *wire.request(job), [sol.recall.sha(p) for p in job.images]]
+            signed = [sol.DIRECT, task, job.model, sol._effort(job.model), wire.version(job.schema), *wire.request(job), [sol.recall.sha(p) for p in job.images]]
             self.assertEqual(sha256(sol._json(signed).encode()).hexdigest(), key)
             self.assertEqual(sol.recall.load(self.cache/(key+".json"))["response"], raw)
 
+    def test_blank_original_matches_omission_for_every_claim(self):
+        job, raw = self.direct()
+        title = raw["findings"][-1]
+        raw["findings"].append(dict(title, name="Mountain Trail", original="山道",
+                                    franchise=dict(english=title["name"], original="")))
+        packed = self.check(job, raw)
+        self.assertEqual(len(packed["terms"][-1]["c"]), 2)
+        expected = sol._validate(job, raw)
+        self.assertEqual(expected["rejected"], {})
+        for blank in ("", " \t "):
+            with self.subTest(blank=blank):
+                packet = deepcopy(packed)
+                for term in packet["terms"]:
+                    if len(term["n"]) == 1:
+                        term["n"].append(blank)
+                expanded = wire.decode(job, packet)
+                self.assertEqual(expanded, raw)
+                self.assertEqual(sol._validate(job, expanded), expected)
+                self.assertEqual(wire.encode(job, expanded), packed)
+
+    def test_blank_original_does_not_relax_name_or_citation_checks(self):
+        job, raw = self.direct()
+        first, second, third = wire.encode(job, raw)["terms"]
+        invalid = [[], [""], ["  ", "暁"], ["", ""], [None, ""], ["Aube", None],
+                   ["Aube", 1], ["Aube", "", ""], "Aube"]
+        child, = first["c"]
+        bad_id = dict(child, r=[["targeted", 99]])
+        malformed = dict(child, r=[["targeted"]])
+        packet = dict(terms=[dict(second, n=n) for n in invalid] + [
+            dict(first, n=[first["n"][0], ""], c=[bad_id, child, malformed]), second, third])
+        result = sol._validate(job, wire.decode(job, packet))
+        self.assertEqual(result["claims"], sol._validate(job, raw)["claims"])
+        self.assertEqual(result["rejected"], {"finding-shape": len(invalid) + 1, "unknown-id": 1})
+
+    def test_pre_fix_rejection_cannot_shadow_a_new_response(self):
+        job, raw = self.direct()
+        packet = wire.encode(job, raw)
+        first = packet["terms"][0]
+        first["n"].append("")
+        legacy = dict(findings=[{"_wire_term": first}, *raw["findings"][1:]])
+        with patch.object(wire, "TERM_VERSION", "written-sol-terms-1"), \
+                patch.object(sol, "_codex", return_value=legacy):
+            self.assertEqual(sol._read(job, self.cache)["rejected"], {"finding-shape": 1})
+            previous = self.cache / (sol._request_key(job)[0] + ".json")
+            saved = previous.read_bytes()
+        with patch.object(sol, "_run_codex", return_value=packet) as send:
+            expected = sol._validate(job, raw)
+            self.assertEqual(sol._read(job, self.cache), expected)
+            self.assertEqual(sol._read(job, self.cache), expected)
+            send.assert_called_once()
+        self.assertEqual(previous.read_bytes(), saved)
+
     def test_no_fallback_to_older_or_malformed_envelope(self):
         job, raw = self.direct()
-        for wrong in (raw, None, {"c": []}, {"f": {}, "o": []}, {"f": [], "o": []}, {"f": None},
+        for wrong in (raw, None, {"f": []}, {"terms": {}}, {"c": []}, {"f": {}, "o": []}, {"f": [], "o": []}, {"f": None},
                       {"f": [], "keep": []}):
             with self.assertRaisesRegex(ValueError, "invalid-wire-envelope"):
                 wire.decode(job, wrong)
@@ -94,14 +146,15 @@ class Wire(TestCase):
 
     def test_only_rejected_slots_are_lost(self):
         job, raw = self.direct()
-        first, *rest = self.check(job, raw)["f"]
-        invalid = [dict(first, extra=[]), dict(first, s=[]), dict(first, s=["foo"]*6),
+        term, *rest = self.check(job, raw)["terms"]
+        first, = term["c"]
+        invalid = [dict(first, extra=[]), dict(first, s=None), dict(first, s=["foo"]*6),
                    dict(first, t="unknown"), dict(first, s=[3]), None, {},
                    *(dict(first, r=r) for r in [
                        [], [[]], [["targeted"]], [["targeted", 3, 3]], [["targeted", 0]],
                        [["targeted", 4]], [["targeted", True]], [["fictional", 1]],
                        [["diagnostic", 1], ["enjoyment_indirect", 2]]])]
-        packed = dict(f=[first, *invalid, *rest])
+        packed = dict(terms=[dict(term, c=[first, *invalid]), *rest])
         expanded = wire.decode(job, packed)
         self.assertEqual(wire.encode(job, expanded), packed)
         with patch.object(sol, "_run_codex", return_value=packed) as send:

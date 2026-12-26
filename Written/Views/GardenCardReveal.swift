@@ -1,27 +1,67 @@
 #if WRITTEN_INTERNAL_RECALL
+import CoreText
 import SwiftUI
 import UIKit
 
-struct GardenDraw: Hashable {
-    let owner: String
-    let importID: UUID
-}
-
+#if !WRITTEN_STAGING
 struct GardenCardReveal: View {
-    let load: () async throws -> ClaimReviewPage
+    let draw: GardenDraw
+    let load: () async throws -> GardenReading
     let onContinue: () -> Void
+    @AppStorage private var lidLayoutData: Data
+    @AppStorage private var paperLayoutData: Data
 
+    init(draw: GardenDraw, load: @escaping () async throws -> GardenReading, onContinue: @escaping () -> Void) {
+        self.draw = draw
+        self.load = load
+        self.onContinue = onContinue
+        _phase = State(initialValue: draw.entry == .notebook ? .finished : .introduction)
+        _stickerPayment = StateObject(wrappedValue: StickerPayment(draw: draw))
+        _paperLayoutData = AppStorage(wrappedValue: Data(), draw.paperLayoutKey)
+        _lidLayoutData = AppStorage(wrappedValue: Data(), draw.lidLayoutKey)
+    }
+
+    private var lidPositions: [String: CGPoint] {
+        (try? JSONDecoder().decode([String: CGPoint].self, from: lidLayoutData)) ?? [:]
+    }
+
+    private var paperPositions: [String: CGPoint] {
+        (try? JSONDecoder().decode([String: CGPoint].self, from: paperLayoutData)) ?? [:]
+    }
+
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @State private var reading: GardenReading?
-    @State private var phase = GardenFilmPhase.introduction
+    @State private var pet: GardenPetSticker?
+
+    private var stickerReading: GardenReading? {
+        guard var page = reading else { return nil }
+        if !showingStickers || scenePhase != .active {
+            page.petWatercolor = nil
+        } else if let png = pet?.png {
+            page.petWatercolor = png
+        }
+        return page
+    }
+    @State private var phase: GardenFilmPhase
     @State private var filmFailed = false
     @State private var loadFailed = false
     @State private var attempt = 0
+    @State private var stickerPanel: GardenStickerPanel?
+    @State private var shareFailed = false
     @State private var showingStickers = false
+    @State private var openingStory = false
+    @StateObject private var stickerPayment: StickerPayment
     @AccessibilityFocusState private var titleFocused: Bool
 
     private var useFilm: Bool { !reduceMotion && !filmFailed && phase != .finished }
+
+    private var pendingArtwork: GardenOriginArtwork? {
+        guard showingStickers, scenePhase == .active,
+              let art = reading?.originArtwork, art.awaitingPrint else { return nil }
+        return art
+    }
 
     var body: some View {
         ZStack {
@@ -34,18 +74,33 @@ struct GardenCardReveal: View {
             controls
         }
         .accessibilityAddTraits(.isModal)
-        .privacySensitive()
         .task(id: attempt) {
+            loadFailed = false
             do {
-                let page = try await load()
+                let resolved = try await load()
                 try Task.checkCancellation()
-                reading = GardenReading.resolve(page)
+                reading = resolved
             } catch {
                 if !Task.isCancelled { loadFailed = true }
             }
         }
         .task(id: !useFilm && scenePhase == .active && reading != nil) {
             if !useFilm && scenePhase == .active && reading != nil { finish() }
+        }
+        .task(id: pendingArtwork) {
+            guard let pending = pendingArtwork else { return }
+            let update = try? await pending.follow(fetch: {
+                guard pendingArtwork == pending else { throw CancellationError() }
+                return try await InternalImport.shared.originArt(owner: draw.owner, importID: draw.importID)
+            })
+            guard let update, !Task.isCancelled, pendingArtwork == pending else { return }
+            switch update {
+            case .cleared: reading?.clearOrigin()
+            case .replaced:
+                reading?.clearOrigin()
+                attempt += 1
+            case let .printed(art): reading?.originArtwork = art
+            }
         }
         .onChange(of: phase) { next in
             if next == .finished { titleFocused = true }
@@ -81,7 +136,7 @@ struct GardenCardReveal: View {
                 }
             }
             .foregroundStyle(.white).padding(16)
-        } else if phase != .finished {
+        } else if phase != .finished || reading == nil {
             if loadFailed {
                 VStack(spacing: 12) {
                     Text("Your answers couldn’t load.")
@@ -97,42 +152,166 @@ struct GardenCardReveal: View {
         }
     }
 
-    private var still: some View {
-        GeometryReader { proxy in
-            if phase == .finished, let reading {
-                let width = min(132, max(90, proxy.size.height * 0.17))
-                ScrollView {
-                    VStack(spacing: -16) {
-                        front(reading)
-                            .frame(width: width, height: width / GardenFront.ratio)
-                            .rotationEffect(.degrees(-5))
-                            .shadow(color: GardenPalette.ink.opacity(0.14), radius: 5, y: 3)
-                            .zIndex(1)
-                            .accessibilityHidden(true)
-                        ToonNotebook(reading: reading, showingStickers: $showingStickers, reduceMotion: reduceMotion)
-                            .accessibilityFocused($titleFocused)
+    private func stickerAction(_ title: String, icon: String) -> some View {
+        Label(title, systemImage: icon)
+            .font(.system(size: 14, weight: .semibold))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(GardenPalette.card, in: Capsule())
+            .overlay { Capsule().strokeBorder(GardenPalette.ink.opacity(0.18)) }
+    }
+
+    @MainActor private func share(_ content: some View) {
+        let renderer = ImageRenderer(content: content.environment(\.displayScale, 4))
+        renderer.scale = 4
+        if let image = renderer.uiImage { stickerPanel = .sharing(image) } else { shareFailed = true }
+    }
+
+    @MainActor private func openStory(_ reading: GardenReading, stickers: [GardenSticker], bookSize: CGSize,
+                                      stickerPage: Bool, fromCheckout: Bool = false) async -> Bool {
+        guard !openingStory else { return false }
+        openingStory = true
+        defer { openingStory = false }
+        guard let image = GardenStickerExport.image(reading: reading, stickers: stickers,
+                                                     positions: paperPositions, stickerPage: stickerPage,
+                                                     bookSize: bookSize, typeSize: typeSize) else {
+            if !fromCheckout { shareFailed = true }
+            return false
+        }
+        guard await GardenStickerExport.openInstagram(image) else {
+            if !fromCheckout { stickerPanel = .story(image) }
+            return false
+        }
+        if stickerPage { stickerPayment.storyOpened() }
+        return true
+    }
+
+    private func notebookActions(height: CGFloat, headerGap: CGFloat, sharePage: @escaping () -> Void) -> some View {
+        VStack(spacing: 5) {
+            if !stickerPayment.hasShareDiscount {
+                StickerShareOffer(openingStory: openingStory, isPresented: showingStickers,
+                                  accessibilityID: "stickers.notebookOffer", action: sharePage)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .shadow(color: GardenPalette.ink.opacity(0.12), radius: 3, y: 2)
+                    .padding(.horizontal, 8)
+                    .padding(.top, -(headerGap + 24))
+                    .allowsHitTesting(showingStickers && !openingStory)
+                    .accessibilityHidden(!showingStickers || stickerPanel != nil)
+            }
+            HStack(spacing: 10) {
+                Button(action: sharePage) { stickerAction("Instagram Story", icon: "camera") }
+                    .buttonStyle(.plain)
+                    .disabled(openingStory)
+                if showingStickers {
+                    Button { stickerPanel = .purchase } label: {
+                        stickerAction("Get sticker pack", icon: "bag")
                     }
-                    .frame(maxWidth: 340)
-                    .padding(.horizontal, 22)
-                    .padding(.vertical, 18)
-                    .frame(maxWidth: .infinity, minHeight: max(0, proxy.size.height - 78))
-                }
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    Button("Continue to Memories", action: onContinue)
-                        .buttonStyle(PressShrinkButtonStyle(fill: GardenPalette.ink, foreground: GardenPalette.card))
-                        .frame(maxWidth: 340)
-                        .padding(.horizontal, 22)
-                        .padding(.top, 12)
-                        .padding(.bottom, 12)
-                        .frame(maxWidth: .infinity)
-                        .background(GardenPalette.parchment)
-                        .accessibilityIdentifier("garden.card.continue")
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("stickers.purchase")
+                } else {
+                    Button { showingStickers = true } label: {
+                        stickerAction("View stickers", icon: "rectangle.on.rectangle")
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("stickers.open")
                 }
             }
+            .frame(height: height)
         }
+    }
+
+    private var still: some View {
+        VStack(spacing: 12) {
+            if phase == .finished, let reading = stickerReading {
+                let stickers = GardenSticker.collection(reading)
+                GeometryReader { proxy in
+                    let width = max(1, proxy.size.width)
+                    let headerGap: CGFloat = 10
+                    let actionHeight: CGFloat = 46
+                    let artHeight = max(1, proxy.size.height - actionHeight - 2 * headerGap)
+                    let fullHeroHeight = min(360, artHeight * (typeSize.isAccessibilitySize ? 0.24 : 0.38))
+                    let bookSize = CGSize(width: width, height: max(1, artHeight - fullHeroHeight))
+                    VStack(spacing: headerGap) {
+                        GeometryReader { hero in
+                            let heroHeight = hero.size.height
+                            let cardHeight = max(1, min(heroHeight - 8, width * 1.25))
+                            ZStack {
+                                if showingStickers {
+                                    GardenStickerCover(stickers: stickers, positions: lidPositions) { updated in
+                                        if let data = try? JSONEncoder().encode(updated) { lidLayoutData = data }
+                                    }
+                                    .id(stickers.map(\.displayID))
+                                    .frame(width: min(width, heroHeight * 1.5), height: heroHeight)
+                                } else {
+                                    front(reading)
+                                        .frame(width: cardHeight * GardenFront.ratio, height: cardHeight)
+                                        .rotationEffect(.degrees(-5))
+                                        .shadow(color: GardenPalette.ink.opacity(0.14), radius: 5, y: 3)
+                                        .accessibilityHidden(true)
+                                }
+                            }
+                            .frame(width: width, height: heroHeight, alignment: showingStickers ? .center : .bottom)
+                        }
+                        // Move the illustration without moving the notebook during a page turn.
+                        .offset(y: showingStickers ? 0 : headerGap + 18)
+                        .zIndex(showingStickers ? 0 : 1)
+                        .allowsHitTesting(showingStickers)
+                        ToonNotebook(reading: reading, showingStickers: $showingStickers, reduceMotion: reduceMotion,
+                                     bookSize: bookSize, stickers: stickers, positions: paperPositions,
+                                     onStickerMove: { id, center in
+                            var updated = paperPositions
+                            updated[id] = center
+                            if let data = try? JSONEncoder().encode(updated) { paperLayoutData = data }
+                        }, onStickerTap: { sticker in
+                            share(sticker.printedArtwork.frame(width: 280, height: 280).padding(10))
+                        })
+                        .accessibilityFocused($titleFocused)
+                        notebookActions(height: actionHeight, headerGap: headerGap) {
+                            let stickerPage = showingStickers
+                            Task {
+                                _ = await openStory(reading, stickers: stickers, bookSize: bookSize, stickerPage: stickerPage)
+                            }
+                        }
+                        .zIndex(2)
+                    }
+                    .task(id: showingStickers && scenePhase == .active) {
+                        if showingStickers && scenePhase == .active { await stickerPayment.restoreShareCart() }
+                    }
+                    .onAppear {
+                        // A tap or an interrupted film does not award a notebook.
+                        draw.remember(.page(reading))
+                        if draw.entry == .notebook { titleFocused = true }
+                    }
+                    .sheet(item: $stickerPanel) { panel in
+                        switch panel {
+                        case .sharing(let image): GardenStickerShare(image: image)
+                        case .story(let image): GardenInstagramStorySheet(image: image)
+                        case .purchase:
+                            GardenStickerCheckout(draw: draw, checkout: stickerPayment) {
+                                await openStory(reading, stickers: stickers, bookSize: bookSize, stickerPage: true, fromCheckout: true)
+                            }
+                        }
+                    }
+                    .alert("Couldn’t prepare the image", isPresented: $shareFailed) {
+                        Button("OK", role: .cancel) {}
+                    }
+                }
+                if showingStickers && self.reading?.petWatercolor == nil {
+                    GardenPetControl(draw: draw, sticker: $pet)
+                }
+                Button("Continue to Memories", action: onContinue)
+                    .buttonStyle(PressShrinkButtonStyle(fill: GardenPalette.ink, foreground: GardenPalette.card))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("garden.card.continue")
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8).padding(.bottom, 12)
+        .frame(maxWidth: 632)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(GardenPalette.parchment.ignoresSafeArea())
     }
 }
+#endif
 
 private struct NotebookTurnCorner: View {
     let animated: Bool
@@ -193,84 +372,86 @@ private struct NotebookTurnCorner: View {
     }
 }
 
+/// Print a white paper margin and a fine cut line from the finished artwork.
+struct StickerCutLine: ViewModifier {
+    func body(content: Content) -> some View {
+        content.background {
+            GeometryReader { bounds in
+                Canvas { context, size in
+                    guard let art = context.resolveSymbol(id: 0) else { return }
+                    let center = CGPoint(x: size.width / 2, y: size.height / 2)
+                    func printSilhouette(radius: CGFloat, ink: Color) {
+                        var layer = context
+                        layer.addFilter(.alphaThreshold(min: 0.09, color: ink))
+                        layer.addFilter(.blur(radius: radius))
+                        layer.draw(art, at: center)
+                    }
+                    printSilhouette(radius: 3.5, ink: Color(white: 0.55))
+                    printSilhouette(radius: 2.55, ink: .white)
+                } symbols: {
+                    content.frame(width: bounds.size.width, height: bounds.size.height)
+                    .tag(0)
+                }
+                .padding(-8)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+}
+
 struct ToonNotebook: View {
     let reading: GardenReading
     @Binding var showingStickers: Bool
     let reduceMotion: Bool
-    @State private var turningPage = false
+    let bookSize: CGSize
+    let stickers: [GardenSticker]
+    var positions: [String: CGPoint] = [:]
+    var printing = false
+    var onStickerMove: ((String, CGPoint) -> Void)?
+    var onStickerTap: ((GardenSticker) -> Void)?
     @Environment(\.scenePhase) private var scenePhase
-    @ScaledMetric(relativeTo: .body) private var ruleSpacing: CGFloat = 25
 
-    private var meaning: String {
-        switch reading.identity {
-        case .gunner: return "Gunner is the friend who puts in the hours and comes back tomorrow to try again."
-        case .nomad: return "Nomad is the friend who takes the long way home to see what’s around the next corner."
-        }
+    private var paperSize: CGSize {
+        let margins = NotebookBinding.paperInsets(width: bookSize.width)
+        return CGSize(width: max(1, bookSize.width - margins.leading - margins.trailing),
+                      height: max(1, bookSize.height - margins.top - margins.bottom))
     }
 
     private var note: some View {
-        VStack(alignment: .leading, spacing: ruleSpacing * 0.65) {
-            Text(reading.identity.title)
-                .font(.custom("Noteworthy-Light", size: 28, relativeTo: .title))
-            Text(meaning)
-            if !reading.highlights.isEmpty {
-                let themes = reading.highlights.map {
-                    $0.prefix(2).allSatisfy(\.isUppercase) ? $0 : $0.lowercased()
-                }.formatted(.list(type: .and))
-                Text("Your answers about \(themes) brought \(reading.identity.title) to mind.")
-            }
-            Text("With love,\nWritten")
-        }
-        .font(.custom("Noteworthy-Light", size: 17, relativeTo: .body))
-        .foregroundStyle(GardenPalette.ink)
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.leading, 38)
-        .padding(.trailing, 18)
-        .padding(.vertical, 26)
-        .background {
-            Canvas { context, size in
-                var rules = Path()
-                for y in stride(from: 26 + ruleSpacing, to: size.height - 12, by: ruleSpacing) {
-                    rules.move(to: CGPoint(x: 15, y: y))
-                    rules.addLine(to: CGPoint(x: size.width - 10, y: y))
-                }
-                context.stroke(rules, with: .color(.gray.opacity(0.25)), lineWidth: 0.6)
-            }
-            .background(Color(red: 1, green: 0.996, blue: 0.98), in: RoundedRectangle(cornerRadius: 4))
-        }
+        GardenRuledNote(title: reading.identity.title, paragraphs: reading.notebookParagraphs, paperSize: paperSize)
     }
 
-    private var stickers: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text("Your stickers")
-                .font(.custom("Noteworthy-Light", size: 28, relativeTo: .title))
-            VStack(spacing: 16) {
-                HStack(spacing: 18) {
-                    blankSticker(Circle(), angle: 0)
-                    blankSticker(RoundedRectangle(cornerRadius: 8), angle: 7)
+    private var stickerSheet: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Your stickers").font(.custom("Noteworthy-Light", size: 28, relativeTo: .title))
+                .lineLimit(1).minimumScaleFactor(0.35)
+                .frame(maxHeight: paperSize.height * 0.18, alignment: .topLeading)
+                .fixedSize(horizontal: false, vertical: true)
+            GeometryReader { paper in
+                let slots = GardenStickerLayout.paper(in: paper.size, bookWidth: bookSize.width, items: stickers.map(\.layout))
+                ZStack {
+                    ForEach(Array(zip(stickers, slots)), id: \.0.id) { sticker, slot in
+                        NotebookSticker(sticker: sticker, slot: slot, field: paper.size,
+                                        saved: sticker.savedPosition(in: positions, stickers: stickers),
+                                        onMove: onStickerMove, onTap: onStickerTap)
+                    }
                 }
-                HStack(spacing: 18) {
-                    blankSticker(Capsule(), angle: -10)
-                    blankSticker(Ellipse(), angle: -6)
-                }
+                .frame(width: paper.size.width, height: paper.size.height, alignment: .topLeading)
             }
-            .aspectRatio(1.45, contentMode: .fit)
-            .accessibilityHidden(true)
         }
         .foregroundStyle(GardenPalette.ink)
-        .padding(.leading, 38)
-        .padding(.trailing, 22)
-        .padding(.vertical, 30)
+        .padding(.leading, 38).padding(.trailing, 22).padding(.vertical, 28)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .accessibilityLabel("Your sticker collection. Four empty sticker spaces.")
-    }
-
-    private func blankSticker(_ shape: some InsettableShape, angle: Double) -> some View {
-        shape.fill(GardenPalette.parchment)
-            .overlay(shape.strokeBorder(Color.white, lineWidth: 3))
-            .shadow(color: GardenPalette.ink.opacity(0.12), radius: 1, y: 1)
-            .rotationEffect(.degrees(angle))
+        .background {
+            // A swipe on blank paper turns back. A swipe starting on ink moves only that sticker.
+            Color.clear.contentShape(Rectangle())
+                .simultaneousGesture(DragGesture(minimumDistance: 18).onEnded { drag in
+                    if drag.translation.width >= 40, drag.translation.width > abs(drag.translation.height) {
+                        returnToNote()
+                    }
+                })
+        }
     }
 
     private func returnToNote() {
@@ -280,16 +461,16 @@ struct ToonNotebook: View {
     private func sheet(stickerPage: Bool) -> some View {
         ZStack(alignment: .bottomTrailing) {
             Group {
-                if stickerPage { stickers } else { note }
+                if stickerPage { stickerSheet } else { note }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(Color(red: 1, green: 0.996, blue: 0.98))
-            .accessibilityElement(children: .combine)
+            .background(NotebookBinding.paper)
+            .accessibilityElement(children: stickerPage ? .contain : .combine)
             .accessibilityAction(named: Text(stickerPage ? "Return to your note" : "Turn to your sticker collection")) {
                 if stickerPage { returnToNote() } else { showingStickers = true }
             }
 
-            if !stickerPage {
+            if !stickerPage && !printing {
                 let corner = NotebookTurnCorner(animated: !reduceMotion && scenePhase == .active)
                 if reduceMotion {
                     Button { showingStickers = true } label: {
@@ -305,60 +486,136 @@ struct ToonNotebook: View {
     }
 
     var body: some View {
-        // Size both sheets to the longer one so the binding stays still during a turn.
-        ZStack { note; stickers }
-            .fixedSize(horizontal: false, vertical: true)
-            .hidden()
-            .accessibilityHidden(true)
+        ZStack {
+            if printing {
+                sheet(stickerPage: showingStickers)
+            } else if showingStickers {
+                sheet(stickerPage: true)
+                    .transition(.asymmetric(insertion: .identity, removal: .move(edge: .trailing)))
+                    .zIndex(1)
+            } else if reduceMotion {
+                sheet(stickerPage: false)
+            } else {
+                NotebookPageCurl(first: sheet(stickerPage: false), second: sheet(stickerPage: true)) {
+                    showingStickers = true
+                }
+                .transition(.identity)
+            }
+        }
+        .frame(width: paperSize.width, height: paperSize.height)
+        .accessibilityIdentifier("garden.notebook.paper")
+        .modifier(NotebookBinding(width: bookSize.width))
+    }
+}
+
+private struct NotebookSticker: View {
+    let sticker: GardenSticker
+    let slot: GardenStickerLayout.Slot
+    let field: CGSize
+    let saved: CGPoint?
+    let onMove: ((String, CGPoint) -> Void)?
+    let onTap: ((GardenSticker) -> Void)?
+    @GestureState private var translation = CGSize.zero
+
+    var body: some View {
+        let center = slot.paperPosition(in: field, saved: saved, offset: translation)
+        sticker.decal(in: slot)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 5, coordinateSpace: .global)
+                    .updating($translation) { drag, offset, _ in offset = drag.translation }
+                    .onEnded { drag in
+                        guard field.width > 0, field.height > 0 else { return }
+                        let end = slot.paperPosition(in: field, saved: saved, offset: drag.translation)
+                        onMove?(sticker.id, CGPoint(x: end.x / field.width, y: end.y / field.height))
+                    }
+                    .exclusively(before: TapGesture().onEnded { onTap?(sticker) })
+            )
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(sticker.spokenLabel)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { onTap?(sticker) }
+            .position(center)
+    }
+}
+
+struct HeadphoneSticker: View {
+    let word: String
+
+    // The approved RGB master has a near-white matte. Key it out once so the
+    // notebook can outline the headphones and the genre as a single sticker.
+    private static let cutout: Image = {
+        guard let original = UIImage(named: "GardenMusicSticker")?.cgImage,
+              let context = CGContext(data:nil,width:original.width,height:original.height,
+                                      bitsPerComponent:8,bytesPerRow:original.width*4,
+                                      space:CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue),
+              let data = context.data else { return Image("GardenMusicSticker") }
+        context.draw(original,in:CGRect(x:0,y:0,width:original.width,height:original.height))
+        let pixels = data.assumingMemoryBound(to:UInt8.self)
+        for i in stride(from:0,to:original.width*original.height*4,by:4)
+        where min(pixels[i],pixels[i+1],pixels[i+2]) >= 244 {
+            pixels[i]=0; pixels[i+1]=0; pixels[i+2]=0; pixels[i+3]=0
+        }
+        guard let image = context.makeImage() else { return Image("GardenMusicSticker") }
+        return Image(decorative: image, scale: 1)
+    }()
+
+    var body: some View {
+        Self.cutout
+            .resizable()
+            .aspectRatio(1, contentMode: .fit)
+            .background {
+                // Join the lettering to the cups on one paper backing.
+                GeometryReader { bounds in
+                    Capsule()
+                        .fill(.white)
+                        .frame(width: bounds.size.width * 0.77, height: bounds.size.height * 0.31)
+                        .position(x: bounds.size.width * 0.5, y: bounds.size.height * 0.765)
+                }
+            }
             .overlay {
-                ZStack {
-                    if showingStickers {
-                        sheet(stickerPage: true)
-                            .contentShape(Rectangle())
-                            .simultaneousGesture(DragGesture(minimumDistance: 18).onEnded { drag in
-                                let dx = drag.translation.width
-                                if dx >= 40, dx > abs(drag.translation.height) { returnToNote() }
-                            })
-                            .transition(.asymmetric(insertion: .identity, removal: .move(edge: .trailing)))
-                            .zIndex(1)
-                    } else if reduceMotion {
-                        sheet(stickerPage: false)
-                    } else {
-                        NotebookPageCurl(turning: $turningPage, first: sheet(stickerPage: false), second: sheet(stickerPage: true)) {
-                            showingStickers = true
+                Canvas { context, size in
+                    let artScale = min(size.width, size.height) / 512
+                    // On the 512 px master the pad faces sit at x=117 and x=393.
+                    let opening = CGRect(x: 123, y: 304, width: 265, height: 168)
+                    let font = UIFont(name: "DINCondensed-Bold", size: 100) ?? .boldSystemFont(ofSize: 100)
+                    let rows = GardenMusicSticker.lines(for: word).map { text in
+                        let line = CTLineCreateWithAttributedString(NSAttributedString(
+                            string: text, attributes: [.font: font, .foregroundColor: UIColor(white: 0.12, alpha: 1)]
+                        ))
+                        return (line: line, ink: CTLineGetBoundsWithOptions(line, .useGlyphPathBounds))
+                    }
+                    let widest = rows.map { $0.ink.width }.max() ?? 0
+                    let inkHeight = rows.reduce(CGFloat.zero) { $0 + $1.ink.height }
+                    guard widest > 0, inkHeight > 0 else { return }
+                    // Both rows share the same type size and side margins. Center the ink as one block.
+                    let stacked = rows.count == 2
+                    let gap: CGFloat = stacked ? 12 : 0
+                    let height = stacked ? 196 : opening.height
+                    // Long genres use more of the cushion gap. Keep the lettering tall
+                    // at notebook size, allowing up to 35% extra height.
+                    let fit = opening.width / widest
+                    let preferredScale = max(fit, min(1, fit * 1.35))
+                    let heightScale = min(preferredScale, (height - gap) / inkHeight)
+                    let sideMargin = 15 * min(1, fit)
+                    let widthScale = min(heightScale, (opening.width - 2 * sideMargin) / widest)
+                    var top = opening.midY - (inkHeight * heightScale + gap) / 2
+                    for row in rows {
+                        let rowHeight = row.ink.height * heightScale
+                        context.withCGContext { canvas in
+                            canvas.translateBy(x: size.width / 2 + (opening.midX - 256) * artScale,
+                                               y: size.height / 2 + (top + rowHeight / 2 - 256) * artScale)
+                            canvas.scaleBy(x: widthScale * artScale, y: -heightScale * artScale)
+                            canvas.textMatrix = .identity
+                            canvas.textPosition = CGPoint(x: -row.ink.midX, y: -row.ink.midY)
+                            CTLineDraw(row.line, canvas)
                         }
-                        .overlay {
-                            // Lift the curl's gray midtones while preserving paper white and ink black.
-                            Color.white.blendMode(.overlay)
-                                .opacity(turningPage ? 0.72 : 0)
-                                .animation(.easeOut(duration: 0.12), value: turningPage)
-                                .allowsHitTesting(false)
-                                .accessibilityHidden(true)
-                        }
-                        .onDisappear { turningPage = false }
-                        .transition(.identity)
+                        top += rowHeight + gap
                     }
                 }
             }
-        .clipShape(RoundedRectangle(cornerRadius: 4))
-        .padding(6)
-        .background(Color.pink.opacity(0.16), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(alignment: .leading) {
-            Canvas { context, size in
-                let rail = CGRect(x: 0, y: 0, width: 6, height: size.height)
-                context.fill(Path(roundedRect: rail, cornerRadius: 3), with: .color(.white.opacity(0.75)))
-                for y in stride(from: CGFloat(10), to: size.height - 5, by: 20) {
-                    let hole = Path(ellipseIn: CGRect(x: 17, y: y, width: 6, height: 6))
-                    context.fill(hole, with: .color(.gray.opacity(0.42)))
-                    let ring = Path(ellipseIn: CGRect(x: 2, y: y, width: 18, height: 5))
-                    context.stroke(ring, with: .color(.gray.opacity(0.5)), lineWidth: 2.5)
-                    context.stroke(ring, with: .color(.white.opacity(0.9)), lineWidth: 1.4)
-                }
-            }
-            .frame(width: 24)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-        }
     }
 }
 #endif

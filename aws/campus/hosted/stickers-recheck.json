@@ -1,0 +1,398 @@
+{
+  "date": "2026-12-26",
+  "timezone": "Asia/Taipei",
+  "region": "us-east-1",
+  "image": "sha256:8070cacfa8eb73e7e1eee3b0616c107a271cf51102f515750a281de16a04f2a4",
+  "scope": "Synthetic jobs on AWS Fargate with live OpenAI calls, hosted written-replay queue, preview and final bytea columns. Application RPCs used disposable PostgreSQL 17 inside each task. No pilot data, hosted Auth, object storage, phone dispatch or Bedrock inference.",
+  "liveModuleDelivery": "Reviewed source in the command, checked by SHA-256 before import. Image digest predates these artist changes.",
+  "jobs": [
+    {
+      "test": "city-controls-and-live",
+      "commandSHA256": "817c82997e3495c759197381548f358f94419c6dc903aa9ed79aff74a19f6ddb",
+      "started": "2026-12-26T01:44:37.006000+00:00",
+      "stopped": "2026-12-26T01:45:33.966000+00:00",
+      "exitCode": 0,
+      "report": {
+        "status": "ok",
+        "step": "verify",
+        "lane": "origin",
+        "mode": "live",
+        "artistSHA256": "34f03c18cc20e589b31a7ebe91f032555ce667f9d07ad687e0879832a7697c81",
+        "controls": {
+          "sourceSHA256": "569d11c49ed97d19613fa0018046eb3a21e583f958f94b98c722e66aca646536",
+          "calls": [
+            {
+              "stage": "review",
+              "ms": 2642,
+              "input_tokens": 2583,
+              "output_tokens": 49
+            },
+            {
+              "stage": "review",
+              "ms": 1544,
+              "input_tokens": 2591,
+              "output_tokens": 45
+            }
+          ],
+          "negativeReasons": [
+            "landmark-mismatch",
+            "wrong-landmark"
+          ],
+          "wrongLandmarkRejected": true,
+          "originalAccepted": true,
+          "finishedSHA256": "0df2499855edeb0aabae1921d71c114c42425aa12d2408af53c34cc8f5d45a34"
+        },
+        "calls": [
+          {
+            "stage": "discovery",
+            "ms": 4999,
+            "input_tokens": 8852,
+            "output_tokens": 183
+          },
+          {
+            "stage": "paint",
+            "ms": 24751,
+            "input_tokens": 1168,
+            "output_tokens": 1372
+          },
+          {
+            "stage": "review",
+            "ms": 1995,
+            "input_tokens": 2651,
+            "output_tokens": 45
+          }
+        ],
+        "previewBytes": 2575621,
+        "previewSHA256": "49e3a9c9e94c6ecb37f8e177ffebbf103eadd84a68a20e70a43fd1f2638864a9",
+        "reviewChecks": {
+          "landmark_matches": true,
+          "same_series": true,
+          "clean_print": true
+        },
+        "reused": true,
+        "cleared": true,
+        "readback": true,
+        "crossAccountDenied": true,
+        "duplicateSuppressed": true,
+        "replayRejected": true,
+        "bytes": 345616,
+        "sha256": "9330269a788e0435da8616d01ae13ad23db1a2c2bc8f16865917a4f6f57d1740",
+        "size": [
+          384,
+          576
+        ],
+        "elapsedMs": 40814
+      },
+      "supabaseBeforeDrain": {
+        "lane": "origin",
+        "mode": "live",
+        "created": "2026-12-26 01:41:13.890495+00",
+        "started": "2026-12-26 01:44:37.993038+00",
+        "finished": "2026-12-26 01:45:18.501883+00",
+        "claimed": true,
+        "published": true,
+        "cleared": true,
+        "bytes": 345616,
+        "digest": "9330269a788e0435da8616d01ae13ad23db1a2c2bc8f16865917a4f6f57d1740",
+        "ihdr": "00000180000002400806",
+        "preview_bytes": 2575621,
+        "preview_digest": "49e3a9c9e94c6ecb37f8e177ffebbf103eadd84a68a20e70a43fd1f2638864a9"
+      },
+      "roleAfterDrain": {
+        "rolcanlogin": false,
+        "closed_at": "2026-12-26 01:47:12.642908+00",
+        "sessions": 0
+      },
+      "temporarySecretRetired": true
+    },
+    {
+      "test": "pet-live-then-held",
+      "commandSHA256": "cd3a1a0274acc6d48fc28a86f337d82926aa4b9701cb6f632782cc5c38a963d6",
+      "started": "2026-12-26T01:47:32.899000+00:00",
+      "stopped": "2026-12-26T01:48:25.791000+00:00",
+      "exitCode": 1,
+      "report": {
+        "status": "failed",
+        "step": "render",
+        "lane": "pet",
+        "mode": "live",
+        "artistSHA256": "ff5f3febf9a5783588718cfe03a9e623034618f875a3021b706d2cd1cef5346e",
+        "calls": [
+          {
+            "stage": "screen",
+            "ms": 1272,
+            "input_tokens": 309,
+            "output_tokens": 33
+          },
+          {
+            "stage": "paint",
+            "ms": 35463,
+            "input_tokens": 348,
+            "output_tokens": 1756
+          },
+          {
+            "stage": "review",
+            "ms": 1075,
+            "input_tokens": 670,
+            "output_tokens": 38
+          }
+        ],
+        "screenChecks": {
+          "visual_facts_only": true,
+          "one_pet": true,
+          "usable_reference": true,
+          "no_people_or_products": true
+        },
+        "previewBytes": 1466777,
+        "previewSHA256": "bdc1a7b1b22bff7022f70ed1d2c4e4d338b3a5c1435c4ddd73fea4a9d1b9d888",
+        "reviewChecks": {
+          "likeness": false,
+          "clean_cutout": true,
+          "watercolor": true,
+          "abstract_style": true,
+          "readable_at_small_size": true
+        },
+        "error": "PetArtError",
+        "sqlstate": null,
+        "reason": "rejected-sticker",
+        "elapsedMs": 40332
+      },
+      "supabaseBeforeDrain": {
+        "lane": "pet",
+        "mode": "live",
+        "created": "2026-12-26 01:41:43.10743+00",
+        "started": "2026-12-26 01:47:33.806624+00",
+        "finished": null,
+        "claimed": true,
+        "published": false,
+        "cleared": false,
+        "bytes": null,
+        "digest": null,
+        "ihdr": null,
+        "preview_bytes": 1466777,
+        "preview_digest": "bdc1a7b1b22bff7022f70ed1d2c4e4d338b3a5c1435c4ddd73fea4a9d1b9d888"
+      },
+      "roleAfterDrain": {
+        "rolcanlogin": false,
+        "closed_at": "2026-12-26 01:49:59.302088+00",
+        "sessions": 0
+      },
+      "temporarySecretRetired": true
+    },
+    {
+      "test": "origin-rotated-login-fixture",
+      "commandSHA256": "54c11aeb95c9e96f100ee4993549c23cd65fe609a78ab6033362186a9c6e237f",
+      "started": "2026-12-26T01:54:05.437000+00:00",
+      "stopped": "2026-12-26T01:54:34.456000+00:00",
+      "exitCode": 0,
+      "report": {
+        "status": "ok",
+        "step": "verify",
+        "lane": "origin",
+        "mode": "fixture",
+        "calls": [],
+        "reused": true,
+        "cleared": true,
+        "readback": true,
+        "crossAccountDenied": true,
+        "duplicateSuppressed": true,
+        "replayRejected": true,
+        "bytes": 302266,
+        "sha256": "f7a5cf2a5be1e9261e2fa3c28532ccc07c9aaef0b1b9b17e1be574fd792e720a",
+        "size": [
+          384,
+          576
+        ],
+        "elapsedMs": 16488
+      },
+      "supabaseBeforeDrain": {
+        "lane": "origin",
+        "mode": "fixture",
+        "created": "2026-12-26 01:51:45.505992+00",
+        "started": "2026-12-26 01:54:06.835166+00",
+        "finished": "2026-12-26 01:54:22.588071+00",
+        "claimed": true,
+        "published": true,
+        "cleared": true,
+        "bytes": 302266,
+        "digest": "f7a5cf2a5be1e9261e2fa3c28532ccc07c9aaef0b1b9b17e1be574fd792e720a",
+        "ihdr": "00000180000002400806",
+        "preview_bytes": null,
+        "preview_digest": null
+      },
+      "roleAfterDrain": {
+        "rolcanlogin": false,
+        "closed_at": "2026-12-26 01:56:33.150559+00",
+        "sessions": 0
+      },
+      "temporarySecretRetired": true
+    },
+    {
+      "test": "pet-rotated-login-recheck",
+      "commandSHA256": "4b7e1148885182be0a60aad25eb04e3f43829b35dd8d9cdbb9264b699e972de7",
+      "started": "2026-12-26T01:54:36.140000+00:00",
+      "stopped": "2026-12-26T01:54:55.492000+00:00",
+      "exitCode": 0,
+      "report": {
+        "status": "ok",
+        "step": "verify",
+        "lane": "pet",
+        "mode": "live",
+        "artistSHA256": "141abff03983b964649087c821387f0dd02bae46464071e766fee5bc64d66928",
+        "reusedPreviewSHA256": "bdc1a7b1b22bff7022f70ed1d2c4e4d338b3a5c1435c4ddd73fea4a9d1b9d888",
+        "calls": [
+          {
+            "stage": "screen",
+            "ms": 989,
+            "input_tokens": 309,
+            "output_tokens": 33
+          },
+          {
+            "stage": "review",
+            "ms": 1334,
+            "input_tokens": 775,
+            "output_tokens": 38
+          }
+        ],
+        "screenChecks": {
+          "visual_facts_only": true,
+          "one_pet": true,
+          "usable_reference": true,
+          "no_people_or_products": true
+        },
+        "previewBytes": 1466777,
+        "previewSHA256": "bdc1a7b1b22bff7022f70ed1d2c4e4d338b3a5c1435c4ddd73fea4a9d1b9d888",
+        "reviewChecks": {
+          "likeness": true,
+          "clean_cutout": true,
+          "watercolor": true,
+          "abstract_style": true,
+          "readable_at_small_size": true
+        },
+        "optIn": true,
+        "removed": true,
+        "readback": true,
+        "crossAccountDenied": true,
+        "duplicateSuppressed": true,
+        "replayRejected": true,
+        "bytes": 260010,
+        "sha256": "032a628257aee4e2a7941b125b7e74d4aae5fd48ef0757d2d5ae8d0a10e90776",
+        "size": [
+          512,
+          512
+        ],
+        "elapsedMs": 5751
+      },
+      "supabaseBeforeDrain": {
+        "lane": "pet",
+        "mode": "live",
+        "created": "2026-12-26 01:51:42.213113+00",
+        "started": "2026-12-26 01:54:37.498415+00",
+        "finished": "2026-12-26 01:54:42.559176+00",
+        "claimed": true,
+        "published": true,
+        "cleared": true,
+        "bytes": 260010,
+        "digest": "032a628257aee4e2a7941b125b7e74d4aae5fd48ef0757d2d5ae8d0a10e90776",
+        "ihdr": "00000200000002000806",
+        "preview_bytes": 1466777,
+        "preview_digest": "bdc1a7b1b22bff7022f70ed1d2c4e4d338b3a5c1435c4ddd73fea4a9d1b9d888"
+      },
+      "roleAfterDrain": {
+        "rolcanlogin": false,
+        "closed_at": "2026-12-26 01:56:57.01642+00",
+        "sessions": 0
+      },
+      "temporarySecretRetired": true
+    }
+  ],
+  "pooler": {
+    "source": "Minutes with available project PostgreSQL and Supavisor logs. Counts are matching messages, not unique connections. Stale counts password authentication failures. Blocked counts open circuit breaker events.",
+    "earlier": {
+      "fromUTC": "2026-12-25T15:57:00",
+      "throughUTC": "2026-12-25T16:09:00",
+      "stale": 4,
+      "timeouts": 11,
+      "refused": 104,
+      "blocked": 1
+    },
+    "first": {
+      "fromUTC": "2026-12-26T01:43:00",
+      "throughUTC": "2026-12-26T01:49:00",
+      "stale": 0,
+      "timeouts": 0,
+      "refused": 0,
+      "blocked": 0
+    },
+    "rotated": {
+      "fromUTC": "2026-12-26T01:49:00",
+      "throughUTC": "2026-12-26T01:56:00",
+      "stale": 0,
+      "timeouts": 0,
+      "refused": 0,
+      "blocked": 0
+    }
+  },
+  "cleanup": {
+    "beforeRotation": {
+      "stacks": [
+        "DELETE_COMPLETE",
+        "DELETE_COMPLETE"
+      ],
+      "tasks": 0,
+      "services": 0
+    },
+    "afterRotation": {
+      "stacks": [
+        "DELETE_COMPLETE",
+        "DELETE_COMPLETE"
+      ],
+      "tasks": 0,
+      "services": 0
+    },
+    "hostedLogins": [
+      {
+        "rolname": "written_sticker_origin",
+        "rolcanlogin": false,
+        "sessions": 0,
+        "users": 0,
+        "objects": 0,
+        "active": 0,
+        "utc": "2026-12-26 01:56:59.637599+00"
+      },
+      {
+        "rolname": "written_sticker_pet",
+        "rolcanlogin": false,
+        "sessions": 0,
+        "users": 0,
+        "objects": 0,
+        "active": 0,
+        "utc": "2026-12-26 01:56:59.63762+00"
+      }
+    ]
+  },
+  "offline": {
+    "count": 154,
+    "tests": [
+      "test_stage",
+      "test_run",
+      "test_meter",
+      "test_bridge",
+      "test_sticker_job",
+      "test_linked",
+      "test_integrated",
+      "test_build",
+      "test_campus_profile",
+      "test_smoke",
+      "test_sticker_tasks",
+      "test_staging_art",
+      "test_origin_art",
+      "test_origin_finish",
+      "test_origin_evidence",
+      "test_origin_match",
+      "test_pet_artist",
+      "test_pet_reference",
+      "test_sticker_worker"
+    ]
+  }
+}

@@ -1,0 +1,420 @@
+{
+  "date": "2026-12-26",
+  "timezone": "Asia/Taipei",
+  "region": "us-east-1",
+  "image": "sha256:8070cacfa8eb73e7e1eee3b0616c107a271cf51102f515750a281de16a04f2a4",
+  "providerMode": "live",
+  "target": "ECS Fargate / isolated synthetic PostgreSQL 17 / private S3",
+  "jobs": [
+    {
+      "started": "2026-12-25T16:18:48.626000+00:00",
+      "stopped": "2026-12-25T16:19:42.051000+00:00",
+      "exitCode": 0,
+      "commandSHA256": "291d8a8a5f1dd60e7122a2ddc10b8b3a39742f423d88d77b5fb5e7b646afef57",
+      "status": "ok",
+      "step": "publish",
+      "lane": "pet",
+      "mode": "live",
+      "delivery": "s3",
+      "calls": [
+        {
+          "stage": "screen",
+          "ms": 1116,
+          "input_tokens": 309,
+          "output_tokens": 33
+        },
+        {
+          "stage": "paint",
+          "ms": 35932,
+          "input_tokens": 348,
+          "output_tokens": 1756
+        },
+        {
+          "stage": "review",
+          "ms": 1379,
+          "input_tokens": 670,
+          "output_tokens": 38
+        }
+      ],
+      "screenChecks": {
+        "visual_facts_only": true,
+        "one_pet": true,
+        "usable_reference": true,
+        "no_people_or_products": true
+      },
+      "previewBytes": 1633301,
+      "previewSHA256": "f0be87da5a8bf7652cc5526bd401f2788c664c02ba724ace41edffc0099eaa83",
+      "reviewChecks": {
+        "likeness": true,
+        "clean_cutout": true,
+        "watercolor": true,
+        "abstract_style": true,
+        "readable_at_small_size": true
+      },
+      "optIn": true,
+      "removed": true,
+      "readback": true,
+      "crossAccountDenied": true,
+      "duplicateSuppressed": true,
+      "bytes": 308200,
+      "sha256": "01675710224951eabd73085fb18235a7ef75b92110333a91ed33ec13046fdb35",
+      "size": [
+        512,
+        512
+      ],
+      "elapsedMs": 41019
+    },
+    {
+      "started": "2026-12-25T16:13:39.009000+00:00",
+      "stopped": "2026-12-25T16:14:27.948000+00:00",
+      "exitCode": 1,
+      "commandSHA256": "63069f971e2211b8363f0b7f2a595bfcbf03e25d7189a3dfc10c8685e370bf2a",
+      "status": "failed",
+      "step": "render",
+      "lane": "origin",
+      "mode": "live",
+      "delivery": "s3",
+      "calls": [
+        {
+          "stage": "discovery",
+          "ms": 6127,
+          "input_tokens": 8734,
+          "output_tokens": 207
+        },
+        {
+          "stage": "paint",
+          "ms": 26467,
+          "input_tokens": 1185,
+          "output_tokens": 1372
+        },
+        {
+          "stage": "review",
+          "ms": 1804,
+          "input_tokens": 2386,
+          "output_tokens": 34
+        }
+      ],
+      "previewBytes": 2700785,
+      "previewSHA256": "569d11c49ed97d19613fa0018046eb3a21e583f958f94b98c722e66aca646536",
+      "reviewChecks": {
+        "landmark_matches": false,
+        "same_series": false,
+        "clean_print": true
+      },
+      "error": "ArtError",
+      "sqlstate": null,
+      "reason": "print-review-failed",
+      "elapsedMs": 36504
+    }
+  ],
+  "privateProof": {
+    "started": "2026-12-25T16:22:51.430000+00:00",
+    "stopped": "2026-12-25T16:23:04.229000+00:00",
+    "exitCode": 0,
+    "commandSHA256": "d3caba905618c04fe67cae929c02c16b7c7e63365ba7ff8851b8b0f6254475a8",
+    "status": "proof",
+    "published": false,
+    "lane": "origin",
+    "calls": [],
+    "bytes": 348057,
+    "sha256": "0df2499855edeb0aabae1921d71c114c42425aa12d2408af53c34cc8f5d45a34",
+    "source": "569d11c49ed97d19613fa0018046eb3a21e583f958f94b98c722e66aca646536"
+  },
+  "s3Readback": {
+    "pet": "Verified the reviewed 512 × 512 RGBA file against the final SHA-256 and byte count.",
+    "origin": "Verified the 1024 × 1536 source against the preview SHA-256 and byte count. After a manual label check, verified the unpublished 384 × 576 RGBA proof and its source reference. No published edition."
+  },
+  "s3ScreenOnly": {
+    "started": "2026-12-25T16:13:53.402000+00:00",
+    "stopped": "2026-12-25T16:14:09.399000+00:00",
+    "exitCode": 1,
+    "commandSHA256": "63069f971e2211b8363f0b7f2a595bfcbf03e25d7189a3dfc10c8685e370bf2a",
+    "status": "failed",
+    "step": "render",
+    "lane": "pet",
+    "mode": "live",
+    "delivery": "s3",
+    "calls": [
+      {
+        "stage": "screen",
+        "ms": 1502,
+        "input_tokens": 238,
+        "output_tokens": 33
+      }
+    ],
+    "screenChecks": {
+      "visual_facts_only": true,
+      "one_pet": true,
+      "usable_reference": false,
+      "no_people_or_products": true
+    },
+    "error": "AssertionError",
+    "sqlstate": null,
+    "reason": "pet-result",
+    "elapsedMs": 3559
+  },
+  "preClaimFailures": [
+    {
+      "started": "2026-12-25T16:03:27.917000+00:00",
+      "stopped": "2026-12-25T16:03:43.430000+00:00",
+      "exitCode": 1,
+      "commandSHA256": "1435f94ecfc929bad508b08e83b108a5ae4804c36631ced01be76fdd9e1936fe",
+      "status": "failed",
+      "step": "claim",
+      "lane": "pet",
+      "mode": "live",
+      "error": "OperationalError",
+      "sqlstate": null,
+      "elapsedMs": 3087
+    },
+    {
+      "started": "2026-12-25T16:05:38.575000+00:00",
+      "stopped": "2026-12-25T16:05:55.707000+00:00",
+      "exitCode": 1,
+      "commandSHA256": "1435f94ecfc929bad508b08e83b108a5ae4804c36631ced01be76fdd9e1936fe",
+      "status": "failed",
+      "step": "claim",
+      "lane": "pet",
+      "mode": "live",
+      "error": "OperationalError",
+      "sqlstate": null,
+      "elapsedMs": 1089
+    },
+    {
+      "started": "2026-12-25T16:08:36.629000+00:00",
+      "stopped": "2026-12-25T16:08:51.248000+00:00",
+      "exitCode": 1,
+      "commandSHA256": "1435f94ecfc929bad508b08e83b108a5ae4804c36631ced01be76fdd9e1936fe",
+      "status": "failed",
+      "step": "claim",
+      "lane": "pet",
+      "mode": "live",
+      "error": "OperationalError",
+      "sqlstate": null,
+      "elapsedMs": 2068
+    },
+    {
+      "started": "2026-12-25T16:04:00.175000+00:00",
+      "stopped": "2026-12-25T16:04:15.548000+00:00",
+      "exitCode": 1,
+      "commandSHA256": "1435f94ecfc929bad508b08e83b108a5ae4804c36631ced01be76fdd9e1936fe",
+      "status": "failed",
+      "step": "claim",
+      "lane": "origin",
+      "mode": "live",
+      "error": "OperationalError",
+      "sqlstate": null,
+      "elapsedMs": 3081
+    },
+    {
+      "started": "2026-12-25T16:05:32.115000+00:00",
+      "stopped": "2026-12-25T16:05:47.540000+00:00",
+      "exitCode": 1,
+      "commandSHA256": "1435f94ecfc929bad508b08e83b108a5ae4804c36631ced01be76fdd9e1936fe",
+      "status": "failed",
+      "step": "claim",
+      "lane": "origin",
+      "mode": "live",
+      "error": "OperationalError",
+      "sqlstate": null,
+      "elapsedMs": 3056
+    }
+  ],
+  "initialHostedAttempts": [
+    {
+      "date": "2026-12-25",
+      "region": "us-east-1",
+      "target": "written-replay / written_campus.sticker_jobs",
+      "image": "sha256:8070cacfa8eb73e7e1eee3b0616c107a271cf51102f515750a281de16a04f2a4",
+      "commandSHA256": "f43dc282867eb6e535f3618f7ea4c98305361e495741db22dfa68fdc60cd1032",
+      "providerMode": "live",
+      "jobs": [
+        {
+          "started": "2026-12-25T15:49:42.910000+00:00",
+          "stopped": "2026-12-25T15:50:01.535000+00:00",
+          "exitCode": 1,
+          "status": "failed",
+          "step": "render",
+          "lane": "pet",
+          "mode": "live",
+          "calls": [
+            {
+              "stage": "screen",
+              "ms": 768
+            }
+          ],
+          "error": "PetArtError",
+          "sqlstate": null,
+          "elapsedMs": 2833
+        },
+        {
+          "started": "2026-12-25T15:49:07.187000+00:00",
+          "stopped": "2026-12-25T15:49:25.596000+00:00",
+          "exitCode": 1,
+          "status": "failed",
+          "step": "render",
+          "lane": "origin",
+          "mode": "live",
+          "calls": [
+            {
+              "stage": "discovery",
+              "ms": 1303
+            }
+          ],
+          "error": "ArtError",
+          "sqlstate": null,
+          "elapsedMs": 3287
+        }
+      ],
+      "hostedReadback": [
+        {
+          "lane": "origin",
+          "mode": "live",
+          "claimed": true,
+          "published": false,
+          "cleared": true,
+          "bytes": null,
+          "digest": null,
+          "ihdr": null
+        },
+        {
+          "lane": "pet",
+          "mode": "live",
+          "claimed": true,
+          "published": false,
+          "cleared": true,
+          "bytes": null,
+          "digest": null,
+          "ihdr": null
+        }
+      ],
+      "cleanup": {
+        "stacks": [
+          "DELETE_COMPLETE",
+          "DELETE_COMPLETE"
+        ],
+        "tasks": 0,
+        "services": 0,
+        "temporarySecretsScheduledForDeletion": 2,
+        "loginRolesEnabled": 0,
+        "remainingWorkerSessions": 0
+      },
+      "observation": "Both workers claimed their isolated jobs and stopped at their initial Responses request. The provider account had no available API credit. The sanitized worker reports omit the provider HTTP status. Neither worker requested an image."
+    },
+    {
+      "date": "2026-12-25",
+      "region": "us-east-1",
+      "target": "written-replay / written_campus.sticker_jobs",
+      "image": "sha256:8070cacfa8eb73e7e1eee3b0616c107a271cf51102f515750a281de16a04f2a4",
+      "commandSHA256": "f43dc282867eb6e535f3618f7ea4c98305361e495741db22dfa68fdc60cd1032",
+      "providerMode": "live",
+      "jobs": [
+        {
+          "started": "2026-12-25T15:56:42.221000+00:00",
+          "stopped": "2026-12-25T15:56:59.182000+00:00",
+          "exitCode": 1,
+          "status": "failed",
+          "step": "render",
+          "lane": "pet",
+          "mode": "live",
+          "calls": [
+            {
+              "stage": "screen",
+              "ms": 1960,
+              "input_tokens": 222,
+              "output_tokens": 33
+            }
+          ],
+          "error": "AssertionError",
+          "sqlstate": null,
+          "elapsedMs": 4006
+        },
+        {
+          "started": "2026-12-25T15:56:54.936000+00:00",
+          "stopped": "2026-12-25T15:57:43.347000+00:00",
+          "exitCode": 1,
+          "status": "failed",
+          "step": "render",
+          "lane": "origin",
+          "mode": "live",
+          "calls": [
+            {
+              "stage": "discovery",
+              "ms": 6098,
+              "input_tokens": 8857,
+              "output_tokens": 187
+            },
+            {
+              "stage": "paint",
+              "ms": 25681,
+              "input_tokens": 1171,
+              "output_tokens": 1372
+            },
+            {
+              "stage": "review",
+              "ms": 1916,
+              "input_tokens": 2369,
+              "output_tokens": 34
+            }
+          ],
+          "error": "ArtError",
+          "sqlstate": null,
+          "elapsedMs": 35804
+        }
+      ],
+      "hostedReadback": [
+        {
+          "lane": "origin",
+          "mode": "live",
+          "claimed": true,
+          "published": false,
+          "cleared": true,
+          "bytes": null,
+          "digest": null,
+          "ihdr": null
+        },
+        {
+          "lane": "pet",
+          "mode": "live",
+          "claimed": true,
+          "published": false,
+          "cleared": true,
+          "bytes": null,
+          "digest": null,
+          "ihdr": null
+        }
+      ],
+      "cleanup": {
+        "stacks": [
+          "DELETE_COMPLETE",
+          "DELETE_COMPLETE"
+        ],
+        "tasks": 0,
+        "services": 0,
+        "temporarySecretsScheduledForDeletion": 2,
+        "loginRolesEnabled": 0,
+        "remainingWorkerSessions": 0
+      },
+      "observation": "After funding the API project the pet stopped after screening. City generation reached review. The earlier task did not retain a preview or detailed review flags."
+    }
+  ],
+  "cleanup": {
+    "stacks": [
+      "DELETE_COMPLETE",
+      "DELETE_COMPLETE",
+      "DELETE_COMPLETE"
+    ],
+    "tasks": 0,
+    "services": 0,
+    "deletedTemporaryBucket": true,
+    "objects": 8,
+    "temporarySecretsScheduledForDeletion": 3,
+    "loginRolesEnabled": 0,
+    "remainingWorkerSessions": 0
+  },
+  "limits": [
+    "No real accounts or student data. Description only for the pet. No inference, phone, automatic dispatch, real photo or pilot routing.",
+    "The hosted workers stopped before claim due to connection pool authentication errors. Only a confirmed unclaimed job was restarted. The alternate S3 route used separate conditional markers for the initial pet screen and the clarified text-only screen. No new painting after an ambiguous image outcome.",
+    "One pet image and two city images requested across all attempts. Neither city request published a final result. The proof task had no artist key and used the retained source. The two restricted staging keys remain configured."
+  ]
+}

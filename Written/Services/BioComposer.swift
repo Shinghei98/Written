@@ -1,5 +1,27 @@
 import Foundation
 
+extension DiscoveryService.BioTerm {
+    // The same typed interpretation drives Explore, match captions and shares.
+    var keywordScope: TermPolicy.Scope? {
+        switch (kind, category) {
+        case ("music_genre", _), (nil, .genre): return .musicGenre
+        case ("work_genre", _): return .workGenre
+        case ("genre", _) where hub == "hub:music" || category == .genre: return .musicGenre
+        case ("genre", _) where ["hub:games_play", "hub:film_video", "hub:arts_live", "hub:ideas_learning"]
+            .contains(hub ?? ""): return .workGenre
+        case ("concept", _), ("subject", _), ("topic", _), (nil, .subject), (nil, .subjectLanguage):
+            return .concept
+        default: return nil
+        }
+    }
+
+    var canDescribeProfile: Bool {
+        guard let scope = keywordScope else { return true }
+        if scope == .concept, hub == "hub:music", !TermPolicy.allows(label, as: .musicGenre) { return false }
+        return TermPolicy.allows(label, as: scope)
+    }
+}
+
 /// The dynamic bio: six mutual terms between the reader and the person on
 /// the card, each rendered through a per-category sentence, spread across
 /// hubs. This replaces `DynamicPrompts`, which addressed hypothetical
@@ -52,8 +74,10 @@ enum BioComposer {
             for assertion in assertions {
                 let score = assertion.strength ?? 1.0
                 let key = BioComposer.normalize(assertion.label)
+                if let block = assertion.blockKey, !TermPolicy.allowsBlock(block),
+                   !TermPolicy.allows(key, as: .musicGenre) { continue }
                 byLabel[key] = max(byLabel[key] ?? 0, score)
-                if let block = assertion.blockKey {
+                if let block = assertion.blockKey, TermPolicy.allowsBlock(block) {
                     byBlock[block] = max(byBlock[block] ?? 0, score)
                 }
             }
@@ -76,7 +100,7 @@ enum BioComposer {
         }
 
         var candidates: [Candidate] = []
-        for term in terms {
+        for term in terms where term.canDescribeProfile {
             // A category with no sentence is not selectable — skipping it
             // is correct, rendering it with a placeholder is not.
             guard let text = BioTemplates.line(term.category, label: term.label)
@@ -192,10 +216,8 @@ enum BioTemplates {
         case .game:
             return "Swipe right to play \(label) together."
         case .genre:
-            // The vocabulary says "Soundtrack"; the owner's line says what
-            // a person would: the playlist is movie OSTs.
-            let genre = label == "Soundtrack" ? "movie OST" : label
-            return "Don't judge me but my playlist is all \(genre)."
+            guard TermPolicy.allows(label, as: .musicGenre) else { return nil }
+            return "Don't judge me but my playlist is all \(label)."
         case .travel:
             // The trip concept's label is "Trip to Tokyo"; the sentence
             // wants the city.

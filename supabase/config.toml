@@ -423,3 +423,15 @@ verify_jwt = false
 # The scheduled database request uses the worker's constant-time secret check.
 [functions.x-replay-compliance]
 verify_jwt = false
+
+# The database issues a new single-use ticket for each cleanup delivery.
+[functions.import-cleanup]
+verify_jwt = false
+
+# The function validates the user's access token with Supabase Auth.
+[functions.sticker-checkout]
+verify_jwt = false
+
+# The worker holds a short-lived database lease for one opted-in pet capture.
+[functions.pet-archive]
+verify_jwt = false

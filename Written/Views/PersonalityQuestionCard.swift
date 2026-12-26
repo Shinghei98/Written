@@ -8,7 +8,7 @@ struct PersonalityQuestionCard: View {
     let importID: UUID
     let show: Bool
     @Binding var session: PersonalityReviewSession
-    let inBloom: Bool
+    let rowSpacing: CGFloat
     let onFinish: (Bool) -> Void
     let onReady: () -> Void
 
@@ -34,7 +34,8 @@ struct PersonalityQuestionCard: View {
         guard canPresent, active || departure != nil,
               let current = departure?.question ?? deck.rows.first else { return nil }
         return PersonalityReview(
-            importID: importID, inBloom: inBloom, question: current,
+            importID: importID, number: max(1, deck.answeredCount + (departure == nil ? 1 : 0)),
+            total: deck.answeredCount + deck.rows.count, question: current,
             nextIfNo: closed ? nil : (departure == nil ? deck.next(ifAnswer: .no) : deck.rows.first),
             nextIfYes: closed ? nil : (departure == nil ? deck.next(ifAnswer: .yes) : deck.rows.first),
             nextIfNeutral: closed ? nil : (departure == nil ? deck.next(ifAnswer: .neutral) : deck.rows.first),
@@ -54,10 +55,12 @@ struct PersonalityQuestionCard: View {
                             .background(GardenPalette.card, in: Capsule())
                     }
                     .buttonStyle(.plain)
+                    .padding(.top, rowSpacing)
                     .onAppear(perform: onReady)
                 } else if readFailed, !active || deck.rows.isEmpty {
                     Button("Couldn’t load questions. Try again") { readAttempt &+= 1 }
                         .frame(minHeight: 44)
+                        .padding(.top, rowSpacing)
                         .onAppear(perform: onReady)
                 }
             }

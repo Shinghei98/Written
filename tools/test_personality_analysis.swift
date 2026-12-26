@@ -72,6 +72,13 @@ enum AppConfig {
         let matching = receipt(key, digest)
         let pending = PersonalityAnalysis(importID: id, completed: false)
         let finished = PersonalityAnalysis(importID: id, completed: true)
+        let last = StoryCheckpoint(owner: AccountScope.current, importID: id, revision: "one", phase: .understanding)
+        precondition(!StoryCheckpoint(owner: last.owner, importID: id, revision: "one", phase: .reading).advances(last))
+        precondition(StoryCheckpoint(owner: last.owner, importID: id, revision: "one", phase: .consolidating).advances(last))
+        precondition(StoryCheckpoint(owner: last.owner, importID: id, revision: "two", phase: .gathering).advances(last))
+        StoryCheckpoint.cache(last)
+        precondition(StoryCheckpoint.cached() == last)
+        StoryCheckpoint.cache(nil)
         #if WRITTEN_INTERNAL_RECALL
         var window = PersonalityImportWindow()
         let owner = AccountScope.owner
@@ -79,8 +86,10 @@ enum AppConfig {
         var eligible = tree
         eligible.branches[.lifestyle] = ModalityMetrics.none
         var uploading = PersonalityImportWindow()
+        precondition(!uploading.hasUploads)
         uploading.connected()
         let photos = uploading.beginUpload(source: "photos")
+        precondition(uploading.hasUploads)
         precondition(uploading.request(owner: owner, report: pending, busy: false) == nil)
         precondition(!pending.canReview(owner: owner, tree: eligible))
         precondition(finished.canReview(owner: owner, tree: eligible))
@@ -88,11 +97,20 @@ enum AppConfig {
         precondition(!finished.canReview(owner: "local", tree: eligible))
         try await checkResume(owner: owner, importID: id)
         precondition(uploading.finishUpload(photos, source: "photos"))
+        precondition(!uploading.hasUploads)
         precondition(uploading.request(owner: owner, report: pending, busy: false) != nil)
         precondition(window.request(owner: owner, report: nil, busy: false) == nil)
         precondition(window.request(owner: owner, report: finished, busy: false) == nil)
         let restored = finished.restored
         precondition(restored == pending && !restored.canReview(owner: owner, tree: eligible))
+        let pastBloom = PersonalityReviewSession(owner: owner, previousBloom: finished.importID)
+        precondition(restored.hasOpenedFlower(owner: owner, review: pastBloom))
+        precondition(finished.hasOpenedFlower(owner: owner, review: pastBloom))
+        precondition(!restored.hasOpenedFlower(owner: UUID().uuidString, review: pastBloom))
+        let nextImport = PersonalityAnalysis(importID: UUID(), completed: false)
+        precondition(!nextImport.hasOpenedFlower(owner: owner, review: pastBloom))
+        let untouched = PersonalityReviewSession(owner: owner, previousBloom: nil)
+        precondition(!finished.hasOpenedFlower(owner: owner, review: untouched))
         precondition(window.request(owner: owner, report: restored, busy: false) != nil)
         PersonalityImportWindow.unstagedSources.insert("steam")
         AccountScope.owner = UUID().uuidString

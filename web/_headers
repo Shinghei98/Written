@@ -57,3 +57,6 @@
   # submission to a browser-vendor list and is slow to undo, and it should be a
   # decision taken on its own rather than a side effect of adding a header file.
   Strict-Transport-Security: max-age=63072000; includeSubDomains
+
+/en-us/stickers/return/
+  Cache-Control: no-store

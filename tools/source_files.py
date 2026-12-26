@@ -21,7 +21,7 @@ from threading import Lock
 from time import monotonic
 
 import export_internal_recall as ex
-from photo_verification import Snapshot, SnapshotReads
+from photo_verification import CutoffFiles, Snapshot, SnapshotReads
 from private_storage import OBJECT_LIMIT, StorageFailure, check_manifest_page, is_manifest_page, manifest_pages
 from prepare_internal_recall import PHOTO_VISIBILITY, _bytes, visible_photos
 from written_ontology.sol_pipeline import _json
@@ -131,6 +131,14 @@ def _store_control(project, version, name, path):
     return target
 
 
+def read_control(project, inventory, path, name):
+    """The analysis request already supplied the frozen manifest, including an empty one."""
+    if name == MANIFEST and isinstance(inventory, CutoffFiles):
+        ex._save(path, inventory.manifest)
+    else:
+        project.download(path, name)
+
+
 def _control(project, inventory, name):
     """An unchanged, versioned marker can be reused across independent uploads."""
     version = inventory.get(name)
@@ -140,7 +148,7 @@ def _control(project, inventory, name):
     folder = project.cache_root / "control" / name
     with TemporaryDirectory(dir=folder) as temp:
         path = Path(temp) / name
-        project.download(path, name)
+        read_control(project, inventory, path, name)
         # Bind the bytes to a version using a fresh transaction after download.
         with project.connection() as db:
             inventory_for = (getattr(project, "control_files", project.files)
@@ -225,7 +233,7 @@ def _load_controls(project, snapshot, timings):
         with TemporaryDirectory(dir=project.cache_root) as temp:
             before = monotonic()
             with ThreadPoolExecutor(max_workers=3) as pool:
-                list(pool.map(lambda n: project.download(Path(temp)/n, n), missing))
+                list(pool.map(lambda n: read_control(project, snapshot.files, Path(temp)/n, n), missing))
             if timings is not None:
                 timings["control_get_s"] = timings.get("control_get_s", 0) + monotonic() - before
             snapshot = project.verifier.read()
@@ -272,7 +280,7 @@ def _view(project, Live, db, *, photos=None):
             if name in {ex.IMPORT, ex.DECISION, MANIFEST}:
                 self.local[name] = (db.controls[name] if isinstance(db, Snapshot)
                                     else _control(project, self.inventory, name))
-            if name == MANIFEST:
+            if name == MANIFEST and not self.photo_cutoff:
                 self.local.update(_manifest_controls(project, self.inventory, _bytes(self.local[name])))
             raw = super().storage(owner, name)
             if name == ex.DECISION:
@@ -389,7 +397,7 @@ def fetch_photos(project, images, *, recheck=None, workers=PHOTO_WORKERS, checks
     from PIL import Image
     checksums = dict(checksums or {})
     for name, version in images.items():
-        _require(ex._photo_name(name) and version and version[0] and 0 < version[1] <= 5 * 1024 * 1024)
+        _require(ex._photo_name(name) and version and version[0] and 0 < version[1] <= OBJECT_LIMIT)
     images = {k: tuple(v) for k, v in images.items()}
     local = dict(reusable_photos(project, images, checksums=checksums))
     cache = project.cache_root / "photos"

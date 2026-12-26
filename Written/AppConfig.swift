@@ -224,39 +224,8 @@ enum AppConfig {
 
     // MARK: The private semantic vault (v0.3.1, Phase 1)
 
-    /// **Which sources dual-write to the vault. Apple Music, and nothing else.**
-    ///
-    /// Phase 1 of the v0.3.1 integration writes each distillation twice: the
-    /// legacy path through `SyncService`, which the product depends on, and the
-    /// typed envelope through `SemanticIngestionService`, which nothing reads
-    /// yet. A source absent from this set does nothing at all — no queue, no
-    /// request, no cost.
-    ///
-    /// **A set rather than a switch, because turning it on everywhere at once
-    /// throws away the only thing shadow running is for.** Apple Music is the
-    /// right first source: it is the largest real library (~2,540 rows, six
-    /// batches), it exercises batching and the retry queue properly, and its
-    /// legacy row count is a number to compare the receipt against. A source
-    /// whose rows disagree between the two paths is exactly what this phase
-    /// exists to find, and finding it in one source is a diagnosis while
-    /// finding it in nine is a shrug.
-    ///
-    /// Note `music_library` is deliberately *not* here even though it emits the
-    /// same `library_song` rows: on a subscriber's phone both sources return
-    /// the same library, and the comparison wants one of them, not the
-    /// doubling that cost `MusicHighlights.deduplicatedSongs` a rewrite.
-    ///
-    /// The endpoint itself is proven — a real device envelope round-tripped on
-    /// 2026-08-11, and a second identical one stored nothing.
-    /// **HealthKit is absent and cannot simply be added.**
-    /// `guard_raw_healthkit_grant` refuses an active HealthKit row unless
-    /// `semantic_private.healthkit_use_grants` holds an active grant for that
-    /// person, and there are none — the schema is fail-closed on purpose. With
-    /// the source enabled today every HealthKit batch would be refused, and
-    /// `SemanticIngestionService` drops a permanent refusal, so the data would
-    /// disappear quietly. A grant is a recorded consent decision with its own
-    /// `consent_version`; writing one without asking anybody would be
-    /// fabricating consent, which is the exact thing that guard prevents.
+    /// Historical connector list. It still gates the Supabase archive flush
+    /// and the Health purpose prompt. It cannot authorize a vault upload.
     static let semanticIngestionSources: Set<String> = [
         "apple_music",
         // **Spotify, for the training build only, and this is the line to
@@ -375,8 +344,10 @@ enum AppConfig {
         // collection prototype; what it may not do is feed the semantic system.
     ]
 
-    /// Whether the vault path does anything at all this build.
-    static var semanticIngestionEnabled: Bool { !semanticIngestionSources.isEmpty }
+    /// Retired in all builds, including internal and Debug. Keep unsent
+    /// batches dormant even if a new destination is configured in the future.
+    static let semanticIngestionEnabled = false
+    static let semanticIngestionURL: URL? = nil
 
     /// Whether this build asks the server for semantic surfaces at all.
     ///
@@ -397,14 +368,6 @@ enum AppConfig {
     /// `authenticated` is not, which is the intended posture and also the
     /// reason `SemanticSurfaceService` cannot read `42501` as "switched off".
     static let semanticSurfacesEnabled = true
-
-    /// `aws/ingestion` — API Gateway in front of the Lambda. Not a secret: it
-    /// authenticates every request against the caller's Supabase access token,
-    /// so knowing the address buys nothing, exactly as the OAuth client ids
-    /// below are committed deliberately.
-    static let semanticIngestionURL = URL(
-        string: "https://c2u0avzqti.execute-api.us-east-1.amazonaws.com/v1/ingest"
-    )
 
     /// Envelopes per request.
     ///

@@ -1,4 +1,4 @@
-// swiftc -D WRITTEN_INTERNAL_RECALL Written/Services/ClaimReview.swift tools/test_claim_review.swift -o /tmp/claim-check
+// swiftc -D WRITTEN_INTERNAL_RECALL Written/Services/{TermPolicy,ReviewedTerms,ClaimReview}.swift tools/test_claim_review.swift -o /tmp/claim-check
 import Foundation
 
 @main enum ClaimReviewChecks {
@@ -35,6 +35,7 @@ import Foundation
         let cases: [([String: Any], String)] = [
             ([:], "Supported"), (["confidence": "tentative"], "Tentative"),
             (["answer": "yes"], "True"), (["answer": "no"], "False"),
+            (["answer": "yes", "hidden": false, "favourite": true], "Favourite"),
             (["answer": "neutral"], "I don’t care"),
             (["correction": "Pottery", "answer": "yes"], "Corrected"),
             (["id": "U" + String(repeating: "4", count: 32), "added": true], "You added")
@@ -44,6 +45,7 @@ import Foundation
             precondition(actual == expected)
         }
         precondition((try? page([raw, raw])) == nil)
+        precondition((try? page([swipe.merging(["favourite": true]) { _, new in new }])) == nil)
         precondition((try? page([], unavailable: true)) == nil)
         func ranked(_ n: Int, _ label: String, _ lists: [String], _ score: Int?) -> [String: Any] {
             var row = supported
@@ -54,6 +56,13 @@ import Foundation
             row["evidence_score"] = score
             return row
         }
+        let legacyGenres = try page([ranked(100, "Pop", ["Concepts"], 100),
+                                     ranked(101, "Soundtrack", ["Concepts"], 80),
+                                     ranked(102, "K-pop", ["Concepts"], 35),
+                                     ranked(103, "Pop", ["Works & franchises"], 75)])
+        precondition(legacyGenres.items.count == 4)
+        precondition(Set(legacyGenres.memoryLists(matching: "").flatMap { $0.rows.map(\.label) }) == ["K-pop", "Pop"])
+        precondition(legacyGenres.memoryLists(matching: "soundtrack").isEmpty)
         let both = ranked(1, "Ash", ["Performers", "Composers"], 72)
         let performer = ranked(2, "Bee", ["Performers", "Performers"], 72)
         let lower = ranked(3, "Cedar", ["Performers"], 33)

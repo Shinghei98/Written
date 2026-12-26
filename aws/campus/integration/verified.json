@@ -1,0 +1,54 @@
+{
+  "date": "2026-12-25",
+  "region": "us-east-1",
+  "sourceSHA256": "571ae454936555d07471027d5cef239a80919c4cdf28a875b9b04d3befb87284",
+  "tag": "stage-571ae454936555d0",
+  "digest": "sha256:0a8863e37c6e4d1aa647fc54be3e518353deb45d1cb478d5c3c5fa46f8d79689",
+  "inputFiles": 135,
+  "codebuild": {
+    "networkDuringCheck": "none",
+    "verified": true,
+    "result": "SUCCEEDED"
+  },
+  "fargate": {
+    "status": "STOPPED",
+    "exitCode": 0,
+    "report": {
+      "profile": {
+        "sources": 4,
+        "observations": 6,
+        "findings": 1,
+        "claims": 1,
+        "questions": 1,
+        "live": false
+      },
+      "artwork": {
+        "claims": 1,
+        "review_items": 1,
+        "pet_description": 1,
+        "pet_portrait": 1,
+        "home_city": 1,
+        "replay": "passed",
+        "cross_account": "passed",
+        "withdrawal": "passed",
+        "stale_art_rejected": 2
+      },
+      "concurrentClaimsRejected": 1,
+      "staleLeaseRejected": true,
+      "signedClaimsReadBack": true,
+      "completedLeaseRetired": true,
+      "status": "ok",
+      "mode": "offline",
+      "elapsedMs": 6567
+    }
+  },
+  "activeTasks": 0,
+  "services": 0,
+  "buildStack": "DELETE_COMPLETE",
+  "limits": [
+    "Task-local PostgreSQL 17 with simulated auth and storage",
+    "Fixed records and generated test photo",
+    "Recorded model outputs and synthetic artwork responses",
+    "No iOS upload, external worker broker or provider call"
+  ]
+}

@@ -44,6 +44,7 @@ class SourceToDeck(TestCase):
         p.rows.append(dict(user_id=OWNER, source="amazon", data_type="purchased_product",
                            item_id="synthetic", name="Brush", extra={}))
         self.events = []
+        self.story_phases = self.enterContext(patch.object(worker, "advance_story_phase"))
         self.stamps = 0
         self.replaced = False
         self.job = dict(import_id=IMPORT, revision="e"*64)
@@ -70,6 +71,8 @@ class SourceToDeck(TestCase):
             cursor.fetchall.return_value = [(r,) for r in self.project.rows if r["source"] == params[1]]
         elif "private.personality_card_selection" in sql:
             cursor.fetchone.return_value = (worker.card_delivery.SELECTION,)
+        elif "private.personality_confirmed_swipes" in sql:
+            cursor.fetchall.return_value = []
         elif "for update of c" in sql:
             cursor.fetchall.return_value = [(r["source"], None) for r in self.project.links]
         elif "select d.extra" in sql:
@@ -146,6 +149,7 @@ class SourceToDeck(TestCase):
             worker.drain(self.project)
             select.assert_called_once()
         self.transport.assert_called_once()
+        self.assertEqual([call.args[2] for call in self.story_phases.call_args_list], [2, 3, 4])
         prompt = self.transport.call_args.args[0]
         self.assertNotIn("private-key", prompt)
         data = json.loads(prompt.split("Untrusted JSON data follows:")[-1])
@@ -228,4 +232,5 @@ class SourceToDeck(TestCase):
         self.assertEqual(self.events, [])
         self.transport.assert_called_once()
         self.assertEqual(self.project.paused_job, self.job)
+        self.assertNotIn(4, [call.args[2] for call in self.story_phases.call_args_list])
         self.assertFalse((self.project.root/"latest.json").exists())

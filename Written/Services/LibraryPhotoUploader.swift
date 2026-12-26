@@ -40,7 +40,10 @@ enum LibraryPhotoUploader {
         }
     }
 
-    private static func uploadedKey(_ owner: String) -> String { "library-photos-uploaded.\(owner)" }
+    private static func uploadedKey(_ owner: String) -> String {
+        let suffix = UserDefaults.standard.string(forKey: "library-spool.\(owner)") ?? ""
+        return "library-photos-uploaded.\(owner)\(suffix)"
+    }
     private static func rootKey(_ owner: String) -> String { "library-manifest-digest.\(owner)" }
     private static func generationKey(_ owner: String) -> String { "library-photo-generation.\(owner)" }
     private static func visionKey(_ owner: String) -> String { "library-vision-owed.\(owner)" }
@@ -48,7 +51,7 @@ enum LibraryPhotoUploader {
     private static func currentScope(owner: String) -> Bool {
         guard let generation = UserDefaults.standard.string(forKey: generationKey(owner)) else { return false }
         #if WRITTEN_INTERNAL_RECALL
-        return generation.hasPrefix(PilotPhotoSample.policy + ":")
+        return generation.hasPrefix(PhotoManifest.policy + ":")
         #else
         return UUID(uuidString: generation) != nil
         #endif
@@ -63,7 +66,11 @@ enum LibraryPhotoUploader {
         let defaults = UserDefaults.standard
         let didImportHere = defaults.string(forKey: generationKey(owner)) != nil
             || defaults.object(forKey: uploadedKey(owner)) != nil
+        #if WRITTEN_INTERNAL_RECALL
+        return didImportHere && !currentScope(owner: owner)
+        #else
         return defaults.bool(forKey: visionKey(owner)) || (didImportHere && !currentScope(owner: owner))
+        #endif
     }
 
     static func finishVision(owner: String) {
@@ -72,72 +79,105 @@ enum LibraryPhotoUploader {
 
     private static func owedKey(_ owner: String) -> String { "library-photos-owed.\(owner)" }
     #if WRITTEN_INTERNAL_RECALL
-    private static func pendingLibraryKey(_ owner: String) -> String { "library-photos-pending.\(owner)" }
-    private static func manifestKey(_ key: String) -> String { "library-final-manifest.\(key)" }
-
-    static func hasPendingPhotos(owner: String) -> Bool {
-        let defaults = UserDefaults.standard
-        return defaults.object(forKey: pendingLibraryKey(owner)) as? Bool
-            ?? defaults.bool(forKey: owedKey(owner))
-    }
-
-    /// PhotosStatus covers local labels only. Wait for the JPEGs and the
-    /// final inventory as well. Optional future place lookups are independent.
-    static func uploadsFinished(owner: String) async -> Bool {
+    /// Freeze receipts before reading any metadata. Uploads can continue
+    /// throughout staging without entering this investigation.
+    static func readyManifest(owner: String, stage: PhotoManifest.Stage) async throws -> [String: Any] {
+        let empty = PhotoManifest.ready([])
+        guard !Task.isCancelled, AccountScope.current == owner, PhotosDistiller.hasAccess,
+              currentScope(owner: owner), let generation = UserDefaults.standard.string(forKey: generationKey(owner))
+        else { return empty }
         let key = uploadedKey(owner)
-        guard AccountScope.current == owner, await !gate.busy(owner: owner) else { return false }
-        let queued = await BackgroundUploads.shared.inFlight()
-        guard !queued.contains(where: {
-            $0.hasPrefix("library-photos|\(key)|") || $0.hasPrefix("library-manifest|\(key)|")
-        }) else { return false }
-        #if DEBUG && WRITTEN_PHOTO_TIMING
-        if PhotoTiming.frozenSample { return !Task.isCancelled && AccountScope.current == owner }
-        #endif
-        let defaults = UserDefaults.standard
-        let pending = hasPendingPhotos(owner: owner)
-        guard pending || defaults.string(forKey: manifestKey(key)) != nil else { return true }
-        guard !Task.isCancelled, AccountScope.current == owner else { return false }
-        // A background transfer may have completed since the last inventory
-        // was written, or failed while the phone was away. Reconcile it.
-        defaults.set(true, forKey: owedKey(owner))
-        resumeIfOwed()
-        return false
+        let confirmed = receipts(key: key)
+        var remaining = confirmed.keys.lazy.filter { $0.hasSuffix(".jpg") }.count
+        guard remaining > 0 else { return empty }
+        func checkScope() throws {
+            guard !Task.isCancelled, AccountScope.current == owner, PhotosDistiller.hasAccess,
+                  generation == UserDefaults.standard.string(forKey: generationKey(owner)),
+                  key == uploadedKey(owner), !SyncService.hasPendingDisconnect(owner: owner)
+            else { throw CancellationError() }
+        }
+        let assets = PhotosDistiller.Inventory.images()
+        let metadata = Metadata(owner: owner)
+        let manifest = try await PhotoManifest.snapshot(assetCount: assets.count, rows: { indices in
+            try checkScope()
+            // A small cutoff on a large library usually covers the most
+            // recent assets. Stop touching PhotoKit once all receipts match.
+            guard remaining > 0 else { return [] }
+            return autoreleasepool {
+                let candidates = indices.compactMap { index -> PHAsset? in
+                    let asset = assets.object(at: index)
+                    let item = object(asset, receipts: confirmed)
+                    guard item.confirmed else { return nil }
+                    remaining -= 1
+                    return asset
+                }
+                return PhotosDistiller.visibleBatch(candidates).compactMap { asset -> PhotoManifest.Row? in
+                    let item = object(asset, receipts: confirmed)
+                    guard item.confirmed else { return nil }
+                    return metadata.row(asset, item: item)
+                }
+            }
+        }, stage: { id, page, rows in
+            try checkScope()
+            try await stage(id, page, rows)
+        })
+        try checkScope()
+        return manifest
     }
     #endif
 
     private actor Gate {
-        private var running: (owner: String, task: Task<Void, Never>)?
+        private var running: (owner: String, generation: String?, queue: PhotoTransferQueue, task: Task<Void, Never>)?
         private var erasing: Set<String> = []
+        private var retryAfterUnlock = false
 
-        func busy(owner: String) -> Bool { running?.owner == owner || erasing.contains(owner) }
-
-        func run(owner: String) async {
+        func run(owner: String, afterUnlock: Bool) async {
             #if DEBUG && WRITTEN_PHOTO_TIMING
             if PhotoTiming.frozenSample { return }
             #endif
             #if DEBUG && WRITTEN_PHOTO_TIMING && WRITTEN_PHOTO_SAMPLE
             guard PhotoTiming.sampleRemaining > 0 else { return }
             #endif
-            guard running == nil, !erasing.contains(owner),
+            guard !erasing.contains(owner), !SyncService.hasPendingDisconnect(owner: owner),
                   UserDefaults.standard.object(forKey: owedKey(owner)) as? Bool != false else { return }
+            if let running {
+                if running.owner == owner {
+                    if running.generation != UserDefaults.standard.string(forKey: generationKey(owner)) {
+                        running.task.cancel()
+                    } else {
+                        // Unlock can race an earlier unreadable PhotoKit
+                        // request. Revisit skipped rows once if still owed.
+                        if afterUnlock { retryAfterUnlock = true }
+                        running.queue.changed()
+                    }
+                    return
+                }
+                guard AccountScope.current == owner else { return }
+                running.task.cancel()
+            }
             // A new import can supersede a pass while iCloud is delivering
             // an asset. Complete the latest inventory before declaring idle.
             repeat {
+                retryAfterUnlock = false
                 let generation = UserDefaults.standard.string(forKey: generationKey(owner))
-                let task = Task { await uploadIfEligible(owner: owner) }
-                running = (owner, task)
+                let queue = PhotoTransferQueue()
+                let task = Task { await uploadIfEligible(owner: owner, queue: queue) }
+                running = (owner, generation, queue, task)
                 await task.value
+                guard running?.queue === queue else { return }
                 running = nil
-                if generation == UserDefaults.standard.string(forKey: generationKey(owner)) { break }
+                if !retryAfterUnlock && generation == UserDefaults.standard.string(forKey: generationKey(owner)) { break }
             } while !erasing.contains(owner) && AccountScope.current == owner
+                && !SyncService.hasPendingDisconnect(owner: owner) && UserDefaults.standard.bool(forKey: owedKey(owner))
+            await BackgroundUploads.shared.finishHandoff()
         }
 
-        func stopForErasure(owner: String) async -> Bool {
+        func stopForErasure(owner: String) -> Bool {
             guard erasing.insert(owner).inserted else { return false }
             UserDefaults.standard.set(false, forKey: owedKey(owner))
             if let running, running.owner == owner {
                 running.task.cancel()
-                await running.task.value
+                self.running = nil
             }
             return true
         }
@@ -146,21 +186,23 @@ enum LibraryPhotoUploader {
     }
     private static let gate = Gate()
 
-    /// Called on every foreground: carries on an unfinished run, nothing else.
-    static func resumeIfOwed() {
-        guard let owner = SupabaseAuth.storedUserID else { return }
+    /// Foreground, unlock and a system transfer wake all join one producer.
+    @discardableResult
+    static func resumeIfOwed(afterUnlock: Bool = false) -> Bool {
+        guard let owner = SupabaseAuth.storedUserID, !SyncService.hasPendingDisconnect(owner: owner) else { return false }
         #if WRITTEN_INTERNAL_RECALL
-        guard currentScope(owner: owner) else { return }
+        guard currentScope(owner: owner) else { return false }
         // A profile picture or a different account's permission is not a library import.
-        guard UserDefaults.standard.bool(forKey: owedKey(owner)) else { return }
+        guard UserDefaults.standard.bool(forKey: owedKey(owner)) else { return false }
         #else
-        guard UserDefaults.standard.object(forKey: owedKey(owner)) as? Bool != false else { return }
+        guard UserDefaults.standard.object(forKey: owedKey(owner)) as? Bool != false else { return false }
         #endif
-        Task.detached(priority: .utility) { await gate.run(owner: owner) }
+        Task.detached(priority: .utility) { await gate.run(owner: owner, afterUnlock: afterUnlock) }
+        return true
     }
 
     static func startAfterImport(owner: String, resuming: Bool) {
-        guard SupabaseAuth.storedUserID == owner else { return }
+        guard SupabaseAuth.storedUserID == owner, !SyncService.hasPendingDisconnect(owner: owner) else { return }
         // Foregrounding resumes both the upload and local Vision. Join the
         // existing upload without invalidating its in-progress inventory.
         // Explicit imports and first-time upgrades still start a fresh pass.
@@ -170,71 +212,77 @@ enum LibraryPhotoUploader {
             return
         }
         #if WRITTEN_INTERNAL_RECALL
-        let generation = PilotPhotoSample.policy + ":" + UUID().uuidString
+        let generation = PhotoManifest.policy + ":" + UUID().uuidString
         #else
         let generation = UUID().uuidString
         #endif
         UserDefaults.standard.set(generation, forKey: generationKey(owner))
+        #if !WRITTEN_INTERNAL_RECALL
         UserDefaults.standard.set(true, forKey: visionKey(owner))
-        #if WRITTEN_INTERNAL_RECALL
-        UserDefaults.standard.set(true, forKey: pendingLibraryKey(owner))
         #endif
         UserDefaults.standard.set(true, forKey: owedKey(owner))
         resumeIfOwed()
     }
 
-    static func erase(owner: String) async -> String? {
-        guard await gate.stopForErasure(owner: owner) else { return "Photo deletion is already running." }
+    static func erase(
+        owner: String,
+        reset: @MainActor () async -> String?
+    ) async -> (resetFailure: String?, photoFailure: String?) {
+        guard AccountScope.current == owner, await gate.stopForErasure(owner: owner) else {
+            return ("Couldn’t pause photo uploads. Try disconnecting again.", nil)
+        }
         #if WRITTEN_INTERNAL_RECALL
         await InternalImport.shared.beginErasure(owner: owner)
         #endif
-        let result = await eraseStoppedUploads(owner: owner)
+        let key = uploadedKey(owner)
+        Task {
+            await BackgroundUploads.shared.cancelUploads(withPrefixes: ["library-photos|\(key)|", "library-manifest|\(key)|"])
+        }
+        let failure = await reset()
+        let localFailure = failure == nil ? eraseStoppedUploads(owner: owner, key: key) : nil
         #if WRITTEN_INTERNAL_RECALL
         await InternalImport.shared.finishErasure(owner: owner)
         #endif
         await gate.finishErasure(owner: owner)
-        return result
+        return (failure, localFailure)
     }
 
-    private static func eraseStoppedUploads(owner: String) async -> String? {
-        let key = uploadedKey(owner)
+    private static func eraseStoppedUploads(owner: String, key: String) -> String? {
         #if WRITTEN_INTERNAL_RECALL
-        UserDefaults.standard.removeObject(forKey: pendingLibraryKey(owner))
-        UserDefaults.standard.removeObject(forKey: manifestKey(key))
+        UserDefaults.standard.removeObject(forKey: "library-photos-pending.\(owner)")
+        UserDefaults.standard.removeObject(forKey: "library-final-manifest.\(key)")
         #endif
         UserDefaults.standard.set(false, forKey: owedKey(owner))
         UserDefaults.standard.removeObject(forKey: rootKey(owner))
         UserDefaults.standard.removeObject(forKey: generationKey(owner))
         UserDefaults.standard.removeObject(forKey: visionKey(owner))
-        let settled = await BackgroundUploads.shared.stopUploads(withPrefixes: ["library-photos|\(key)|", "library-manifest|\(key)|"])
-        uploadedLock.withLock { UserDefaults.standard.removeObject(forKey: key) }
         PhotoPlaces.forget(owner: owner)
 #if DEBUG
         OwnerPhotoLocationExport.forget(owner: owner)
 #endif
-        var localFailure: String?
         do {
             let directory = spool(key)
             if FileManager.default.fileExists(atPath: directory.path) { try FileManager.default.removeItem(at: directory) }
         } catch {
-            localFailure = "Couldn’t remove queued photos. Try disconnecting again."
+            return "Couldn’t remove queued photos. Try disconnecting again."
         }
-        guard settled else { return "Photo uploads are still finishing. Try disconnecting again." }
-        let storageFailure = await RawArchive.eraseStorageObjects(owner: owner, bucket: bucket)
-        return storageFailure ?? localFailure
+        uploadedLock.withLock {
+            UserDefaults.standard.removeObject(forKey: key)
+            UserDefaults.standard.set("." + UUID().uuidString, forKey: "library-spool.\(owner)")
+        }
+        return nil
     }
 
-    private static func uploadIfEligible(owner: String) async {
+    private static func uploadIfEligible(owner: String, queue: PhotoTransferQueue) async {
     #if DEBUG && WRITTEN_PHOTO_TIMING
         let auth = PhotoTiming.start("eligibility")
     #endif
-        // A little time after the app is left, so a run is not cut mid-batch.
-        // **The expiration handler is not optional** (see
-        // `DistillViewModel.beginPhotoBackgroundTask`): time running out with
-        // none takes the app down. It ends the task; `resumeIfOwed` picks the
-        // rest up on the next open.
         listen()
         guard PhotosDistiller.hasAccess else { return }
+        // A wake often has only receipts or place names to reconcile. Do
+        // that quietly, without announcing another connection to the user.
+        let time = await BackgroundTime.begin("photo-inventory")
+        defer { Task { @MainActor in time.end() } }
         #if WRITTEN_INTERNAL_RECALL
         guard await InternalImport.shared.record(owner: owner) else { return }
         #else
@@ -248,12 +296,10 @@ enum LibraryPhotoUploader {
         #endif
         guard await SupabaseAuth.shared.currentUserID() == owner,
               !Task.isCancelled, AccountScope.current == owner else { return }
-        let time = await MainActor.run { BackgroundTime.begin("library-photos") }
         #if DEBUG && WRITTEN_PHOTO_TIMING
         PhotoTiming.end("eligibility", 0, auth)
         #endif
-        await run(userID: owner)
-        await MainActor.run { time.end() }
+        await run(userID: owner, queue: queue)
     }
 
     // MARK: The queue on disk
@@ -301,18 +347,11 @@ enum LibraryPhotoUploader {
             let parts = description.components(separatedBy: "|")
             switch parts.first {
             case "library-photos" where parts.count == 4:
-                guard ok else { return }            // the file stays; next open re-queues
-                confirm(key: parts[1], file: parts[2], revision: parts[3])
+                if ok { confirm(key: parts[1], file: parts[2], revision: parts[3]) }
             case "library-photos" where parts.count == 3:
                 // Pre-upgrade callbacks lack an asset revision.
                 try? FileManager.default.removeItem(at: spool(parts[1]).appendingPathComponent(parts[2] + ".jpg"))
             case "library-manifest" where parts.count == 3:
-                #if WRITTEN_INTERNAL_RECALL
-                let key = manifestKey(parts[1])
-                if ok, UserDefaults.standard.string(forKey: key) == parts[2] {
-                    UserDefaults.standard.removeObject(forKey: key)
-                }
-                #endif
                 try? FileManager.default.removeItem(at: spool(parts[1]).appendingPathComponent(parts[2]))
             default:
                 break
@@ -324,9 +363,16 @@ enum LibraryPhotoUploader {
     /// array on every JPEG made the old receipt store quadratic.
     private static func confirm(key: String, file: String, revision: String) {
         uploadedLock.withLock {
-            let flag = key.replacingOccurrences(of: "library-photos-uploaded.", with: "library-photos-owed.", options: .anchored)
-            guard UserDefaults.standard.object(forKey: flag) as? Bool != false else { return }
-            let receipts = spool(key, create: true).appendingPathComponent("confirmed")
+            let parts = key.split(separator: ".")
+            guard parts.count >= 2 else { return }
+            let owner = String(parts[1])
+            guard uploadedKey(owner) == key, UserDefaults.standard.object(forKey: owedKey(owner)) as? Bool != false else { return }
+            let directory = spool(key, create: true)
+            let staged = directory.appendingPathComponent(revision + "-" + file)
+            // iOS may redeliver a completion across session wakes. Only
+            // the first successful append retires the staged JPEG.
+            guard revision == "page" || FileManager.default.fileExists(atPath: staged.path) else { return }
+            let receipts = directory.appendingPathComponent("confirmed")
             let line = Data("\(file) \(revision)\n".utf8)
             do {
                 if FileManager.default.fileExists(atPath: receipts.path) {
@@ -335,15 +381,11 @@ enum LibraryPhotoUploader {
                     try handle.seekToEnd()
                     try handle.write(contentsOf: line)
                 } else {
-                    try line.write(to: receipts, options: .atomic)
+                    try line.write(to: receipts, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
                 }
             } catch { return } // Missing receipt means retry, never assume success.
-            try? FileManager.default.removeItem(at: spool(key).appendingPathComponent(revision + "-" + file))
+            if revision != "page" { try? FileManager.default.removeItem(at: staged) }
         }
-    }
-
-    private static func isOnScreen() async -> Bool {
-        await MainActor.run { UIApplication.shared.applicationState == .active }
     }
 
     private static func receipts(key: String) -> [String: String] {
@@ -371,18 +413,44 @@ enum LibraryPhotoUploader {
         request.setValue(AppConfig.supabaseAnonKey, forHTTPHeaderField: "apikey")
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue(mime, forHTTPHeaderField: "Content-Type")
-        request.setValue("true", forHTTPHeaderField: "x-upsert")
+        // A retry must not rotate the storage version of a pinned JPEG.
+        if mime == "application/json" { request.setValue("true", forHTTPHeaderField: "x-upsert") }
         return request
     }
 
-    /// A stable row per PhotoKit asset. A changed revision is not a receipt
-    /// for the old image, even when the asset identifier has not changed.
-    private struct Item {
-        let file: String
-        let revision: String
-        init(_ asset: PHAsset) {
-            file = LibraryPhotoUploader.fileName(for: asset.localIdentifier)
-            revision = String((asset.modificationDate?.timeIntervalSince1970 ?? 0).bitPattern, radix: 16)
+    private static func object(_ asset: PHAsset, receipts: [String: String],
+                               pending: Set<String> = []) -> PhotoObject {
+        PhotoObject(identifier: asset.localIdentifier, modified: asset.modificationDate,
+                    receipts: receipts, pending: pending)
+    }
+
+    static func matchesStoredCopy(_ request: URLRequest, description: String) async -> Bool {
+        let parts = description.components(separatedBy: "|")
+        guard parts.count == 4, parts[0] == "library-photos",
+              parts[1] == uploadedKey(AccountScope.current), parts[2] == request.url?.lastPathComponent,
+              !SyncService.hasPendingDisconnect(owner: AccountScope.current) else { return false }
+        let staged = spool(parts[1]).appendingPathComponent(parts[3] + "-" + parts[2])
+        return await PhotoObject.matchesStoredCopy(request, file: staged, session: foreground)
+    }
+
+    private struct Metadata {
+        let places: (CLLocation) -> [String: Any]
+        let iso = ISO8601DateFormatter()
+
+        init(owner: String) {
+            places = PhotoPlaces.ownerLookup(owner: owner)
+        }
+
+        func row(_ asset: PHAsset, item: PhotoObject) -> [String: Any] {
+            var entry: [String: Any] = [
+                "file": item.file,
+                "kind": kind(asset),
+                "favourite": asset.isFavorite,
+                "pixels": "\(asset.pixelWidth)x\(asset.pixelHeight)",
+            ]
+            if let created = asset.creationDate { entry["created"] = iso.string(from: created) }
+            if let location = asset.location { entry.merge(places(location)) { $1 } }
+            return entry
         }
     }
 
@@ -394,12 +462,18 @@ enum LibraryPhotoUploader {
         var count = 0
     }
 
-    private static func sendPages(_ pages: [(String, Data)], owner: String) async -> Bool {
+    private struct UploadScope {
+        let owner: String
+        let root: String
+        let key: String
+    }
+
+    private static func sendPages(_ pages: [(String, Data)], scope: UploadScope) async -> Bool {
         await withTaskGroup(of: Bool.self) { group in
             for (name, data) in pages {
                 group.addTask {
-                    guard await sendJSON(data, name: name, owner: owner) else { return false }
-                    confirm(key: uploadedKey(owner), file: name, revision: "page")
+                    guard await sendJSON(data, name: name, scope: scope) else { return false }
+                    confirm(key: scope.key, file: name, revision: "page")
                     return true
                 }
             }
@@ -408,12 +482,12 @@ enum LibraryPhotoUploader {
         }
     }
 
-    private static func inventory(_ assets: PhotosDistiller.Inventory, owner: String,
-                                  receipts: [String: String], collectPlaces: Bool) async -> Inventory? {
+    private static func inventory(_ assets: PhotosDistiller.Inventory, scope: UploadScope,
+                                  receipts: [String: String], pending: Set<String> = [], collectPlaces: Bool) async -> Inventory? {
+        let owner = scope.owner
         var result = Inventory()
-        let places = PhotoPlaces.ownerLookup(owner: owner)
-        let iso = ISO8601DateFormatter()
-        let pageSize = 500
+        let metadata = Metadata(owner: owner)
+        let pageSize = PhotoManifest.pageSize
         var pendingPages = [(String, Data)]()
         // Anchor page boundaries at the oldest end. Appending new pictures
         // changes the first page instead of every page in the user's history.
@@ -428,20 +502,10 @@ enum LibraryPhotoUploader {
             let rows: [[String: Any]] = autoreleasepool {
                 var rows = [[String: Any]]()
                 for asset in PhotosDistiller.visibleBatch((start..<end).map { assets.object(at: $0) }) {
-                    let item = Item(asset)
-                    var entry: [String: Any] = [
-                        "file": item.file,
-                        "kind": kind(asset),
-                        "favourite": asset.isFavorite,
-                        "pixels": "\(asset.pixelWidth)x\(asset.pixelHeight)",
-                    ]
-                    if let created = asset.creationDate { entry["created"] = iso.string(from: created) }
-                    if let location = asset.location {
-                        if collectPlaces { result.locations.add(location) }
-                        entry.merge(places(location)) { $1 }
-                    }
-                    rows.append(entry)
-                    if receipts[item.file] != item.revision { result.missing += 1 }
+                    let item = object(asset, receipts: receipts, pending: pending)
+                    if collectPlaces, let location = asset.location { result.locations.add(location) }
+                    rows.append(metadata.row(asset, item: item))
+                    if !item.confirmed { result.missing += 1 }
                 }
                 return rows
             }
@@ -460,18 +524,18 @@ enum LibraryPhotoUploader {
                 if receipts[name] == nil {
                     pendingPages.append((name, data))
                     if pendingPages.count == 4 {
-                        guard await sendPages(pendingPages, owner: owner) else { return nil }
+                        guard await sendPages(pendingPages, scope: scope) else { return nil }
                         pendingPages.removeAll(keepingCapacity: true)
                     }
                 }
                 result.pages.append(["file": name, "count": rows.count])
             }
         }
-        guard await sendPages(pendingPages, owner: owner) else { return nil }
+        guard await sendPages(pendingPages, scope: scope) else { return nil }
         return result
     }
 
-    private static func run(userID: String) async {
+    private static func run(userID: String, queue: PhotoTransferQueue) async {
         let defaults = UserDefaults.standard
         #if DEBUG && WRITTEN_PHOTO_TIMING
         let pass = PhotoTiming.nextID()
@@ -479,68 +543,101 @@ enum LibraryPhotoUploader {
         defer { PhotoTiming.end("pass", pass, passStart) }
         #endif
         let generation = defaults.string(forKey: generationKey(userID))
-        func current() -> Bool {
+        @Sendable func current() -> Bool {
             !Task.isCancelled && AccountScope.current == userID && PhotosDistiller.hasAccess
-                && defaults.string(forKey: generationKey(userID)) == generation
+                && !SyncService.hasPendingDisconnect(owner: userID)
+                && UserDefaults.standard.string(forKey: generationKey(userID)) == generation
         }
-        guard current() else { return }
+        guard let uploadRoot = try? await ImportStorage.root(owner: userID), current() else { return }
         let key = uploadedKey(userID)
+        let scope = UploadScope(owner: userID, root: uploadRoot, key: key)
         let prefix = "library-photos|\(key)|"
-        // A staged file can predate a change in visibility. Settle the last
-        // generation before selecting anything for this pass.
+        // Reconcile only on a new pass. Keep iOS uploads for the same
+        // visible asset and revision when recovering a suspended import.
         #if DEBUG && WRITTEN_PHOTO_TIMING
         let settle = PhotoTiming.start("settle", pass)
         #endif
-        guard await BackgroundUploads.shared.stopUploads(withPrefixes: ["library-manifest|\(key)|", prefix]),
-              current() else { return }
+        let assets = PhotosDistiller.Inventory.images()
+        guard current() else { return }
+        if assets.count == 0, await !UIApplication.shared.isProtectedDataAvailable { return }
+        let pending = Set(await BackgroundUploads.shared.inFlight(prefix: prefix).map { String($0.dropFirst(prefix.count)) })
+        var keep = Set<String>()
+        if !pending.isEmpty {
+            let previous = receipts(key: key)
+            for index in 0..<assets.count {
+                let asset = assets.object(at: index)
+                let item = object(asset, receipts: previous, pending: pending)
+                if !item.confirmed, pending.contains(item.transfer), PhotosDistiller.stillVisible(asset) {
+                    keep.insert(prefix + item.transfer)
+                }
+                if keep.count == pending.count { break }
+            }
+        }
+        guard current(), await BackgroundUploads.shared.stopStaleUploads(
+            withPrefixes: ["library-manifest|\(key)|", prefix], keeping: keep), current() else { return }
         #if DEBUG && WRITTEN_PHOTO_TIMING
         PhotoTiming.end("settle", pass, settle)
         let setup = PhotoTiming.start("setup", pass)
         #endif
-        let assets = PhotosDistiller.Inventory.images()
-        guard current() else { return }
+        // Snapshot iOS ownership before receipts. A completion between
+        // these reads belongs to both sets instead of falling between them.
+        let inFlight = Set(await BackgroundUploads.shared.inFlight(tracking: queue, prefix: prefix)
+            .map { String($0.dropFirst(prefix.count)) })
         let known = receipts(key: key)
         #if DEBUG && WRITTEN_PHOTO_TIMING
         PhotoTiming.end("setup", pass, setup)
-        let listing = PhotoTiming.start("inventory", pass)
         #endif
-        guard var inventory = await inventory(assets, owner: userID, receipts: known, collectPlaces: true),
-              current() else { return }
-        #if DEBUG && WRITTEN_PHOTO_TIMING
-        PhotoTiming.end("inventory", pass, listing)
-        PhotoTiming.mark("missing", pass, inventory.missing)
-        PhotoTiming.mark("count", pass, inventory.count)
-        let root = PhotoTiming.start("publish", pass)
-        #endif
-        let locations = inventory.locations
-        inventory.locations = PhotoPlaces.Spots()
-        // Publish removals immediately too, including a now-empty library.
-        guard await publish(inventory, owner: userID, placesOwed: nil), current() else { return }
-        #if DEBUG && WRITTEN_PHOTO_TIMING
-        PhotoTiming.end("publish", pass, root)
-        async let remainingPlaces = PhotoTiming.measureAsync("places", pass) {
-            await PhotoPlaces.resolve(locations, owner: userID, budget: 120)
-        }
-        let queue = PhotoTiming.start("inflight", pass)
-        #else
-        async let remainingPlaces = PhotoPlaces.resolve(locations, owner: userID, budget: 120)
-        #endif
-        let dir = spool(key, create: true)
-        let held = await BackgroundUploads.shared.inFlight()
-        let inFlight = Set(held.filter { $0.hasPrefix(prefix) }.compactMap { description -> String? in
-            let parts = description.components(separatedBy: "|")
-            guard parts.count >= 3 else { return nil }
-            return parts.count == 3 ? parts[2] + ".jpg" : parts[2]
-        })
 
+        // Large libraries can take many pages to describe. Start sending
+        // the first JPEGs while those pages and place names are prepared.
+        @Sendable func prepareInventory() async -> (placesOwed: Int, complete: Bool)? {
+            #if DEBUG && WRITTEN_PHOTO_TIMING
+            let listing = PhotoTiming.start("inventory", pass)
+            #endif
+            guard var inventory = await Self.inventory(assets, scope: scope, receipts: known, pending: inFlight, collectPlaces: true),
+                  current() else { return nil }
+            if inventory.count < assets.count, await !UIApplication.shared.isProtectedDataAvailable { return nil }
+            #if DEBUG && WRITTEN_PHOTO_TIMING
+            PhotoTiming.end("inventory", pass, listing)
+            PhotoTiming.mark("missing", pass, inventory.missing)
+            PhotoTiming.mark("count", pass, inventory.count)
+            #endif
+            let locations = inventory.locations
+            inventory.locations = PhotoPlaces.Spots()
+            if inventory.missing > 0 {
+                guard await publish(inventory, scope: scope, placesOwed: nil), current() else { return nil }
+            }
+            #if DEBUG && WRITTEN_PHOTO_TIMING
+            let places = await PhotoTiming.measureAsync("places", pass) {
+                await PhotoPlaces.resolve(locations, owner: userID, budget: 120)
+            }
+            #else
+            let places = await PhotoPlaces.resolve(locations, owner: userID, budget: 120)
+            #endif
+            let complete = inventory.missing == 0 && !places.changed
+            if complete {
+                guard current(), await publish(inventory, scope: scope, placesOwed: places.remaining) else { return nil }
+            }
+            return (places.remaining, complete)
+        }
+        async let preparation = prepareInventory()
+        let dir = spool(key, create: true)
+        func occupied() -> Int { BackgroundUploads.shared.count(in: queue) }
+
+        // The visible task covers new JPEGs only, through their last
+        // acknowledgement. iOS already owns any previously queued files.
+        var transferWork: ContinuedWork?
+        var requested: [String: String] = [:]
+        defer {
+            if let transferWork { Task { @MainActor in transferWork.end(success: false) } }
+        }
         #if DEBUG && WRITTEN_PHOTO_TIMING
-        PhotoTiming.end("inflight", pass, queue)
         let transfer = PhotoTiming.start("transfer", pass)
         #endif
-        if inventory.missing > 0 {
+        if assets.count > 0 {
             // Only the current window owns PHAsset and JPEG objects. Check
             // credentials regularly, as large iCloud imports can span hours.
-            let window = 64
+            let window = PhotoTransferQueue.window
             let renderSlots = RenderSlots()
             for start in stride(from: 0, to: assets.count, by: window) {
                 guard current() else { return }
@@ -552,36 +649,28 @@ enum LibraryPhotoUploader {
                 let scan = PhotoTiming.start("select", batchID)
                 #endif
                 let page = (start..<min(start + window, assets.count)).map { assets.object(at: $0) }
-                let eligible = PhotosDistiller.visibleBatch(page).compactMap { asset -> (PHAsset, Item)? in
-                    let item = Item(asset)
-                    guard known[item.file] != item.revision, !inFlight.contains(item.file) else { return nil }
+                let eligible = PhotosDistiller.visibleBatch(page).compactMap { asset -> (PHAsset, PhotoObject)? in
+                    let item = object(asset, receipts: known, pending: inFlight)
+                    guard !item.confirmed, !inFlight.contains(item.transfer) else { return nil }
                     return (asset, item)
                 }
                 #if DEBUG && WRITTEN_PHOTO_TIMING
                 PhotoTiming.end("select", batchID, scan)
                 #endif
                 guard !eligible.isEmpty else { continue }
+                if transferWork == nil {
+                    transferWork = await ContinuedWork.begin("photos", title: "Connecting Photos",
+                                                             subtitle: "Uploading photos", reportsProgress: true)
+                }
+                guard let work = transferWork else { return }
                 #if DEBUG && WRITTEN_PHOTO_TIMING
                 let pending = PhotoTiming.start("checkQueue", batchID)
                 #endif
-                let queued = await BackgroundUploads.shared.inFlight().filter { $0.hasPrefix(prefix) }
-                // Back pressure bounds staged files while offline. Any unsent
-                // rows remain pending for the next foreground/reconciliation.
+                guard await queue.waitForRoom(eligible.count, occupied: occupied), current() else { return }
                 #if DEBUG && WRITTEN_PHOTO_TIMING
                 PhotoTiming.end("checkQueue", batchID, pending)
-                PhotoTiming.mark("queueLength", batchID, queued.count)
+                PhotoTiming.mark("queueLength", batchID, occupied())
                 #endif
-                // Bound the background spool even when a whole page finishes
-                // preparing before iOS starts it. Recheck while it drains.
-                if queued.count >= 128 || (queued.count + eligible.count > 128 && !queued.isEmpty) {
-                    let deadline = ContinuousClock.now + .seconds(15)
-                    var count = queued.count
-                    while count + eligible.count > 128, current(), ContinuousClock.now < deadline {
-                        do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
-                        count = await BackgroundUploads.shared.inFlight().filter { $0.hasPrefix(prefix) }.count
-                    }
-                    if count + eligible.count > 128 { break }
-                }
                 #if DEBUG && WRITTEN_PHOTO_TIMING
                 let auth = PhotoTiming.start("token", batchID)
                 #endif
@@ -597,6 +686,7 @@ enum LibraryPhotoUploader {
                 let groupTime = PhotoTiming.start("batch", batchID)
                 defer { PhotoTiming.end("batch", batchID, groupTime) }
                 #endif
+                for (_, item) in batch { requested[item.file] = item.revision }
                 await withTaskGroup(of: Void.self) { group in
                     var next = 0
                     func enqueue() {
@@ -617,148 +707,159 @@ enum LibraryPhotoUploader {
                                 guard let jpeg = encoded else { PhotoTiming.mark("unavailable", id); return }
                                 PhotoTiming.mark("size", id, jpeg.count)
                                 guard PhotoTiming.measure("validate", id, { current() && PhotosDistiller.stillVisible(asset) }),
-                                      (try? PhotoTiming.measure("write", id, { try jpeg.write(to: file, options: .atomic) })) != nil
+                                      (try? PhotoTiming.measure("write", id, { try jpeg.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) })) != nil
                                 else { PhotoTiming.mark("unstaged", id); return }
                                 #else
                                 guard let jpeg = await renderSlots.render(asset),
                                       current(), PhotosDistiller.stillVisible(asset),
-                                      (try? jpeg.write(to: file, options: .atomic)) != nil else { return }
+                                      (try? jpeg.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil else { return }
                                 #endif
                             }
                             #if DEBUG && WRITTEN_PHOTO_TIMING
-                            let onScreen = await PhotoTiming.measureAsync("main", id) { await Self.isOnScreen() }
+                            let direct = await PhotoTiming.measureAsync("main", id) { await work.canTransferDirectly }
                             guard PhotoTiming.measure("validate", id, { current() && PhotosDistiller.stillVisible(asset) }),
-                                  let request = Self.request(path: "\(userID)/\(item.file)", mime: "image/jpeg", token: token)
+                                  let request = Self.request(path: "\(scope.root)/\(item.file)", mime: "image/jpeg", token: token)
                             else { PhotoTiming.mark("skipped", id); return }
-                            if onScreen, !Task.isCancelled,
-                               await PhotoTiming.$item.withValue(id, operation: { await sendOnScreen(request, file: file) }) {
+                            if direct, !Task.isCancelled,
+                               await PhotoTiming.$item.withValue(id, operation: { await sendDirectly(request, file: file) }) {
                                 PhotoTiming.measure("confirm", id) { Self.confirm(key: key, file: item.file, revision: item.revision) }
                                 return
                             }
-                            PhotoTiming.mark("fallback", id, onScreen ? 1 : 0)
+                            PhotoTiming.mark("fallback", id, direct ? 1 : 0)
                             #else
-                            let onScreen = await Self.isOnScreen()
+                            let direct = await work.canTransferDirectly
                             guard current(), PhotosDistiller.stillVisible(asset),
-                                  let request = Self.request(path: "\(userID)/\(item.file)", mime: "image/jpeg", token: token)
+                                  let request = Self.request(path: "\(scope.root)/\(item.file)", mime: "image/jpeg", token: token)
                             else { return }
-                            if onScreen, !Task.isCancelled, await sendOnScreen(request, file: file) {
+                            if direct, !Task.isCancelled, await sendDirectly(request, file: file) {
                                 Self.confirm(key: key, file: item.file, revision: item.revision)
                                 return
                             }
                             #endif
-                            guard current(), !onScreen || PhotosDistiller.stillVisible(asset) else { return }
+                            guard current(), !direct || PhotosDistiller.stillVisible(asset) else { return }
                             BackgroundUploads.shared.enqueue(request, file: file,
-                                description: "\(prefix)\(item.file)|\(item.revision)")
+                                description: prefix + item.transfer, queue: queue)
                         }
                     }
-                    let width = await Self.isOnScreen() ? uploadWidth : 4
+                    let width = await work.canTransferDirectly ? uploadWidth : 4
                     for _ in 0..<width { enqueue() }
                     while await group.next() != nil { enqueue() }
+                }
+                await work.report(Double(min(start + window, assets.count)) / Double(assets.count))
+                // Use the wake to fill both windows before yielding to iOS.
+                let pendingCount = occupied()
+                if pendingCount > PhotoTransferQueue.capacity - window ||
+                    (pendingCount > 0 && start + window >= assets.count) {
+                    await BackgroundUploads.shared.finishHandoff()
                 }
             }
         }
 
+        guard await queue.waitForRoom(PhotoTransferQueue.capacity, occupied: occupied), current() else { return }
+        let confirmed = requested.isEmpty && inFlight.isEmpty ? known : receipts(key: key)
+        if let work = transferWork {
+            let delivered = requested.allSatisfy { confirmed[$0.key] == $0.value }
+            await work.end(success: delivered)
+            transferWork = nil
+        }
         #if DEBUG && WRITTEN_PHOTO_TIMING
         PhotoTiming.end("transfer", pass, transfer)
         let waitPlaces = PhotoTiming.start("placesWait", pass)
         #endif
-        let placesOwed = await remainingPlaces
+        guard let (placesOwed, complete) = await preparation, current() else { return }
         #if DEBUG && WRITTEN_PHOTO_TIMING
         PhotoTiming.end("placesWait", pass, waitPlaces)
+        #endif
+        if complete && requested.isEmpty && inFlight.isEmpty {
+            defaults.set(placesOwed > 0, forKey: owedKey(userID))
+            return
+        }
+        #if DEBUG && WRITTEN_PHOTO_TIMING
         let finish = PhotoTiming.start("finish", pass)
         defer { PhotoTiming.end("finish", pass, finish) }
         #endif
         guard current() else { return }
-        let confirmed = receipts(key: key)
         // A long import can outlive the snapshot that started it.
         let visible = PhotosDistiller.Inventory.images()
-        guard let final = await Self.inventory(visible, owner: userID, receipts: confirmed, collectPlaces: false),
-              current(), await publish(final, owner: userID, placesOwed: placesOwed), current() else { return }
-        #if WRITTEN_INTERNAL_RECALL
-        defaults.removeObject(forKey: manifestKey(key))
-        defaults.set(final.missing > 0, forKey: pendingLibraryKey(userID))
-        #endif
+        guard let final = await Self.inventory(visible, scope: scope, receipts: confirmed, collectPlaces: false),
+              current() else { return }
+        if final.count < max(assets.count, visible.count), await !UIApplication.shared.isProtectedDataAvailable { return }
+        guard await publish(final, scope: scope, placesOwed: placesOwed), current() else { return }
         defaults.set(final.missing > 0 || placesOwed > 0, forKey: owedKey(userID))
     }
 
-    private static func sendOnScreen(_ request: URLRequest, file: URL) async -> Bool {
-        // Let a request already sent settle before erasure lists the bucket.
-        await Task {
+    private static func sendDirectly(_ request: URLRequest, file: URL) async -> Bool {
+        #if DEBUG && WRITTEN_PHOTO_TIMING
+        let id = PhotoTiming.item ?? PhotoTiming.nextID()
+        let start = PhotoTiming.start("http", id)
+        defer { PhotoTiming.end("http", id, start) }
+        let delegate: URLSessionTaskDelegate? = PhotoTiming.Probe(id, "net")
+        #else
+        let delegate: URLSessionTaskDelegate? = nil
+        #endif
+        do {
+            let (_, response) = try await foreground.upload(for: request, fromFile: file, delegate: delegate)
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             #if DEBUG && WRITTEN_PHOTO_TIMING
-            let id = PhotoTiming.item ?? PhotoTiming.nextID()
-            let start = PhotoTiming.start("http", id)
-            defer { PhotoTiming.end("http", id, start) }
-            do {
-                let (_, response) = try await foreground.upload(for: request, fromFile: file, delegate: PhotoTiming.Probe(id, "net"))
-                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-                PhotoTiming.mark("status", id, status)
-                return (200..<300).contains(status)
-            } catch {
-                PhotoTiming.mark("status", id, (error as NSError).code)
-                return false
-            }
-            #else
-            guard let (_, response) = try? await foreground.upload(for: request, fromFile: file),
-                  let http = response as? HTTPURLResponse else { return false }
-            return (200..<300).contains(http.statusCode)
+            PhotoTiming.mark("status", id, status)
             #endif
-        }.value
+            if PhotoObject.isConflict(status) {
+                return await PhotoObject.matchesStoredCopy(request, file: file, session: foreground)
+            }
+            return (200..<300).contains(status)
+        } catch {
+            #if DEBUG && WRITTEN_PHOTO_TIMING
+            PhotoTiming.mark("status", id, (error as NSError).code)
+            #endif
+            return false
+        }
     }
 
     private static func digest(_ bytes: Data) -> String {
         SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
     }
 
-    private static func sendJSON(_ data: Data, name: String, owner: String) async -> Bool {
+    private static func sendJSON(_ data: Data, name: String, scope: UploadScope) async -> Bool {
         guard !Task.isCancelled, data.count <= 5 * 1024 * 1024,
-              let token = await SupabaseAuth.shared.validAccessToken(), AccountScope.current == owner,
-              let request = request(path: "\(owner)/\(name)", mime: "application/json", token: token) else { return false }
-        // Finish an outstanding request before erasure lists the folder.
-        return await Task {
-            #if DEBUG && WRITTEN_PHOTO_TIMING
-            let id = PhotoTiming.nextID()
-            let start = PhotoTiming.start("manifestHTTP", id)
-            defer { PhotoTiming.end("manifestHTTP", id, start) }
-            do {
-                let (_, response) = try await URLSession.shared.upload(for: request, from: data, delegate: PhotoTiming.Probe(id, "meta"))
-                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-                PhotoTiming.mark("manifestStatus", id, status)
-                return (200..<300).contains(status)
-            } catch {
-                PhotoTiming.mark("manifestStatus", id, (error as NSError).code)
-                return false
-            }
-            #else
-            guard let (_, response) = try? await URLSession.shared.upload(for: request, from: data),
-                  let http = response as? HTTPURLResponse else { return false }
-            return (200..<300).contains(http.statusCode)
-            #endif
-        }.value
+              let token = await SupabaseAuth.shared.validAccessToken(), AccountScope.current == scope.owner,
+              !Task.isCancelled, let request = request(path: "\(scope.root)/\(name)", mime: "application/json", token: token) else { return false }
+        #if DEBUG && WRITTEN_PHOTO_TIMING
+        let id = PhotoTiming.nextID()
+        let start = PhotoTiming.start("manifestHTTP", id)
+        defer { PhotoTiming.end("manifestHTTP", id, start) }
+        do {
+            let (_, response) = try await URLSession.shared.upload(for: request, from: data, delegate: PhotoTiming.Probe(id, "meta"))
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            PhotoTiming.mark("manifestStatus", id, status)
+            return (200..<300).contains(status)
+        } catch {
+            PhotoTiming.mark("manifestStatus", id, (error as NSError).code)
+            return false
+        }
+        #else
+        guard let (_, response) = try? await URLSession.shared.upload(for: request, from: data),
+              let http = response as? HTTPURLResponse else { return false }
+        return (200..<300).contains(http.statusCode)
+        #endif
     }
 
-    private static func publish(_ inventory: Inventory, owner: String, placesOwed: Int?) async -> Bool {
-        var body: [String: Any] = ["photos_still_to_upload": inventory.missing,
-                                   "visibility": "visible-only-v1"]
-        #if WRITTEN_INTERNAL_RECALL
-        body["selection"] = PilotPhotoSample.policy
-        body["count"] = inventory.count
+    private static func publish(_ inventory: Inventory, scope: UploadScope, placesOwed: Int?) async -> Bool {
+        #if DEBUG && WRITTEN_PHOTO_TIMING
+        let id = PhotoTiming.nextID()
+        let start = PhotoTiming.start("publish", id)
+        defer { PhotoTiming.end("publish", id, start) }
         #endif
+        let owner = scope.owner
+        var body = PhotoManifest.inventory(owner: owner, photos: inventory.flat, pages: inventory.pages,
+                                           count: inventory.count, missing: inventory.missing)
         if let placesOwed, placesOwed > 0 { body["places_still_to_look_up"] = placesOwed }
-        if inventory.pages.isEmpty {
-            body["photos"] = inventory.flat
-        } else {
-            body["schema"] = "written-photo-manifest-v2"
-            body["owner_id"] = owner
-            body["pages"] = inventory.pages
-            body["count"] = inventory.count
-        }
         let defaults = UserDefaults.standard
         guard let canonical = try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys]) else { return false }
         let fingerprint = digest(canonical)
         if defaults.string(forKey: rootKey(owner)) == fingerprint { return true }
         body["written_at"] = ISO8601DateFormatter().string(from: Date())
         guard let data = try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys]),
-              await sendJSON(data, name: "manifest.json", owner: owner) else { return false }
+              await sendJSON(data, name: "manifest.json", scope: scope), !Task.isCancelled else { return false }
         defaults.set(fingerprint, forKey: rootKey(owner))
         return true
     }
@@ -772,25 +873,11 @@ enum LibraryPhotoUploader {
         return original.hasPrefix("IMG_") ? "captured" : "saved"
     }
 
-    private static let hex = Array("0123456789abcdef".utf8)
-
-    static func fileName(for identifier: String) -> String { hash(identifier) + ".jpg" }
-
-    private static func hash(_ identifier: String) -> String {
-        let digest = SHA256.hash(data: Data(identifier.utf8))
-        var bytes = [UInt8]()
-        bytes.reserveCapacity(32)
-        for byte in digest.prefix(16) {
-            bytes.append(hex[Int(byte >> 4)])
-            bytes.append(hex[Int(byte & 15)])
-        }
-        return String(decoding: bytes, as: UTF8.self)
-    }
-
 #if DEBUG
-    // Same key as the tester manifest. The local export has no upload path.
-    static func ownerPhotoIdentity(_ asset: PHAsset) -> [String: Any] {
-        ["file": "\(hash(asset.localIdentifier)).jpg", "kind": kind(asset)]
+    // Load the receipt index once for the entire private export.
+    static func ownerPhotoIdentity(owner: String) -> (PHAsset) -> [String: Any] {
+        let confirmed = receipts(key: uploadedKey(owner))
+        return { asset in ["file": object(asset, receipts: confirmed).file, "kind": kind(asset)] }
     }
 #endif
 

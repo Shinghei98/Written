@@ -1,0 +1,4 @@
+**
+!aws/campus/inference/requirements.txt
+!aws/campus/inference/smoke.py
+!tools/sol_wire.py

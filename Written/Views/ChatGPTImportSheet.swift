@@ -33,8 +33,8 @@ private struct PersonalityImportSheet: View {
     @State private var isSaving = false
 
     private var instructions: String {
-        if opened { return "Copy the full reply in \(provider.name), then tap Paste here to connect." }
-        return "We’ll fill in the prompt. Tap Send in \(provider.name), copy the full reply, then come back and tap Paste."
+        if opened { return "Copy your reply in \(provider.name), then tap Paste here to connect." }
+        return "We’ll fill in the prompt. Tap Send in \(provider.name), copy the reply, then come back and tap Paste."
     }
 
     var body: some View {
@@ -91,7 +91,7 @@ private struct PersonalityImportSheet: View {
                     pasteButton
                 }
 
-                Label("Written saves the reply you paste to your private profile.", systemImage: "lock.fill")
+                Label("Written saves your reply privately. You can remove the writing guide in section 3 before pasting.", systemImage: "lock.fill")
                     .font(.footnote)
                     .foregroundStyle(GardenPalette.muted)
                     .fixedSize(horizontal: false, vertical: true)

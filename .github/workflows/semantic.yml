@@ -23,6 +23,38 @@ on:
       - 'supabase/tests/**'
       - 'tools/replay_contracts.sh'
       - 'tools/compile_semantic_contract.py'
+      - 'tools/sol_wire.py'
+      - 'tools/direct_claims.py'
+      - 'tools/run_sol_analysis.py'
+      - 'tools/test_sol_wire.py'
+      - 'aws/stickers/**'
+      - 'aws/campus/**'
+      - 'supabase/functions/profile-archive/**'
+      - 'tools/personality_worker.py'
+      - 'tools/incremental_sol.py'
+      - 'tools/private_storage.py'
+      - 'tools/photo_verification.py'
+      - 'tools/prepare_internal_recall.py'
+      - 'tools/export_internal_recall.py'
+      - 'tools/swipe_receipts.py'
+      - 'tools/staging_art.py'
+      - 'tools/test_staging_art.py'
+      - 'supabase/functions/pet-archive/**'
+      - 'tools/finish_origin_art.py'
+      - 'tools/pet_*.py'
+      - 'tools/sticker_worker.py'
+      - 'tools/smoke_sticker_generation.py'
+      - 'tools/bench_sticker_finish.py'
+      - 'tools/test_pet_*'
+      - 'tools/test_sticker_worker.py'
+      - 'tools/origin_*.py'
+      - 'tools/test_origin_*.py'
+      - 'tools/origin_print.txt'
+      - 'Written/Resources/origin-art.json'
+      - 'Written/Assets.xcassets/GardenStamp*.imageset/**'
+      - 'tools/compile_term_policy.py'
+      - 'Written/Services/ReviewedTerms.swift'
+      - 'Written/Services/TermPolicy.swift'
       # The budget program is the artifact the output_budget gate rests on and
       # was outside these paths, so a change to it triggered no CI at all.
       - 'tools/output_budget_report.py'
@@ -42,6 +74,7 @@ on:
       - 'Written/Services/Ontology.swift'
       - 'Written/AppConfig.swift'
       - 'aws/ingestion/lib.mjs'
+      - 'aws/ingestion/supabase-ca.pem'
   pull_request:
     paths:
       - 'semantic/**'
@@ -49,6 +82,38 @@ on:
       - 'supabase/tests/**'
       - 'tools/replay_contracts.sh'
       - 'tools/compile_semantic_contract.py'
+      - 'tools/sol_wire.py'
+      - 'tools/direct_claims.py'
+      - 'tools/run_sol_analysis.py'
+      - 'tools/test_sol_wire.py'
+      - 'aws/stickers/**'
+      - 'aws/campus/**'
+      - 'supabase/functions/profile-archive/**'
+      - 'tools/personality_worker.py'
+      - 'tools/incremental_sol.py'
+      - 'tools/private_storage.py'
+      - 'tools/photo_verification.py'
+      - 'tools/prepare_internal_recall.py'
+      - 'tools/export_internal_recall.py'
+      - 'tools/swipe_receipts.py'
+      - 'tools/staging_art.py'
+      - 'tools/test_staging_art.py'
+      - 'supabase/functions/pet-archive/**'
+      - 'tools/finish_origin_art.py'
+      - 'tools/pet_*.py'
+      - 'tools/sticker_worker.py'
+      - 'tools/smoke_sticker_generation.py'
+      - 'tools/bench_sticker_finish.py'
+      - 'tools/test_pet_*'
+      - 'tools/test_sticker_worker.py'
+      - 'tools/origin_*.py'
+      - 'tools/test_origin_*.py'
+      - 'tools/origin_print.txt'
+      - 'Written/Resources/origin-art.json'
+      - 'Written/Assets.xcassets/GardenStamp*.imageset/**'
+      - 'tools/compile_term_policy.py'
+      - 'Written/Services/ReviewedTerms.swift'
+      - 'Written/Services/TermPolicy.swift'
       # The budget program is the artifact the output_budget gate rests on and
       # was outside these paths, so a change to it triggered no CI at all.
       - 'tools/output_budget_report.py'
@@ -68,6 +133,7 @@ on:
       - 'Written/Services/Ontology.swift'
       - 'Written/AppConfig.swift'
       - 'aws/ingestion/lib.mjs'
+      - 'aws/ingestion/supabase-ca.pem'
   workflow_dispatch:
 
 jobs:
@@ -104,7 +170,87 @@ jobs:
       # declared in `semantic/pyproject.toml`'s `dev` extra; install what the
       # tests actually import, or they do not run.
       - name: Install test dependencies
-        run: python -m pip install --quiet pytest openpyxl jsonschema
+        run: python -m pip install --quiet pytest openpyxl jsonschema -r aws/stickers/requirements.txt
+
+      - name: Check reviewed terms against iOS and PostgreSQL
+        run: python -B tools/compile_term_policy.py --check
+
+      - name: Validate Sol response decoding and citations offline
+        env:
+          PYTHONPATH: tools:semantic/src
+        run: python -B -m unittest test_sol_wire test_origin_evidence test_origin_match test_origin_art
+
+      - name: Check private watercolors and portable Origin finishing
+        env:
+          PYTHONPATH: tools
+        run: python -B -m unittest test_pet_artist test_pet_reference test_sticker_worker test_origin_finish test_staging_art
+
+      - name: Check synthetic inference and AWS staging orchestration offline
+        env:
+          PYTHONPATH: tools
+        run: |
+          python -B -m unittest discover -s aws/campus/inference
+          python -B -m unittest discover -s aws/campus -p 'test_*.py'
+
+      - name: Run the integrated import and artwork checks on Linux
+        env:
+          PYTHONPATH: .:tools:semantic/src:aws/campus:aws/campus/inference:aws/campus/profile:aws/campus/artflow:aws/campus/integration
+        run: |
+          python -B -m unittest discover -s aws/campus/profile
+          python -B -m unittest discover -s aws/campus/hosted
+          work=$(mktemp -d "$RUNNER_TEMP/written.XXXXXXXX")
+          python -B aws/campus/integrated.py --out "$work"
+          unzip -q "$work/source.zip" -d "$work/context"
+          cd "$work/context"
+          docker build --platform linux/amd64 -t written-integration:check -f aws/campus/integration/Dockerfile .
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges written-integration:check offline
+
+      - name: Build the isolated profile worker and verify Linux OCR
+        run: |
+          work=$(mktemp -d "$RUNNER_TEMP/written-worker.XXXXXXXX")
+          python -B aws/campus/profile/pack_worker.py --out "$work/worker.zip"
+          unzip -q "$work/worker.zip" -d "$work/context"
+          cd "$work/context"
+          docker build --platform linux/amd64 -t written-profile:check -f aws/campus/profile/Dockerfile .
+
+      - name: Build and run the synthetic inference task without network access
+        run: |
+          docker build --platform linux/amd64 -f aws/campus/inference/Dockerfile -t written-inference:check .
+          docker run --rm --network none written-inference:check offline
+
+      - name: Build Linux sticker workers and exercise both finishers without network access
+        run: |
+          docker build --platform linux/amd64 -f aws/stickers/Dockerfile -t written-stickers:test .
+          for queue in pet origin; do
+            docker run --rm --network none --entrypoint python written-stickers:test -B tools/staging_art.py "$queue"
+          done
+          docker run --rm --network none --entrypoint python \
+            -v "$PWD/tools/bench_sticker_finish.py:/app/tools/bench_sticker_finish.py:ro" \
+            written-stickers:test -B tools/bench_sticker_finish.py --rounds 1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Rehearse synthetic job leases in isolated PostgreSQL
+        run: |
+          pglite=$(mktemp -d "$RUNNER_TEMP/pglite.XXXXXXXX")
+          curl --fail --silent --show-error --retry 3 -o "$pglite/pglite.tgz" https://registry.npmjs.org/@electric-sql/pglite/-/pglite-0.3.15.tgz
+          echo "7131c18c05a96c5317d33ff1456b7f5ea75cf894074f4f829a6dfcbca1df6012  $pglite/pglite.tgz" | sha256sum --check -
+          tar -xzf "$pglite/pglite.tgz" -C "$pglite" --strip-components=1
+          node aws/campus/queue/rehearse.mjs "$pglite/dist/index.js"
+          node aws/campus/profile/test_archive.mjs "$pglite/dist/index.js"
+          export WRITTEN_PGLITE="$pglite/dist/index.js"
+          export PYTHONPATH=.:tools:semantic/src:aws/campus:aws/campus/inference:aws/campus/profile:aws/campus/artflow:aws/campus/integration
+          python -B -m unittest test_profile_contract test_dispatch_sql
+          AWS_EXECUTION_ENV=AWS_ECS_FARGATE AWS_REGION=us-east-1 WRITTEN_PROFILE_MODE=campus-us-sol61 \
+            python -B -m unittest aws.campus.profile.replay.test_pgcmd
+          export PYTHONPATH="$PYTHONPATH:aws/campus/hosted:aws/campus/dispatch"
+          AWS_EXECUTION_ENV=AWS_ECS_FARGATE AWS_REGION=us-east-1 WRITTEN_PROFILE_MODE=campus-us-sol61 \
+            python -B -m unittest discover -s aws/campus/joint
+
+      - name: Check the scoped pet archive broker
+        run: node --test tools/test_pet_archive.mjs
 
       - name: Run the suite
         working-directory: semantic

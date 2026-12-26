@@ -1,6 +1,16 @@
 #if WRITTEN_INTERNAL_RECALL
 import SwiftUI
 
+#if WRITTEN_STAGING
+// The staging target has no dashboard, account store, or production transport.
+// The caller owns the current page and refreshes it only through the admitted run.
+private enum ClaimLayout {
+    static let cardInset: CGFloat = 18
+    static let stackHeight: CGFloat = 232
+}
+#else
+private typealias ClaimLayout = DashboardView
+
 /// The dashboard keys this view to one owner, import and source revision.
 /// Keep its last successful read in memory across visits and connection loss.
 struct ClaimReviewView: View {
@@ -18,32 +28,64 @@ struct ClaimReviewView: View {
     }
 }
 
+#endif
+
 private struct ClaimSelection: Identifiable {
     let kind: String
     let claim: ReviewClaim?
     var id: String { claim?.id ?? "add-\(kind)" }
 }
 
-private struct ClaimCards: View {
+struct ClaimCards: View {
+    #if WRITTEN_STAGING
+    let page: ClaimReviewPage
+    let evidence: (ReviewClaim) async throws -> [ClaimEvidence]
+    let save: (ClaimReviewEdit) async throws -> Void
+    let refresh: () -> Void
+    #else
     let owner: String
     let importID: UUID
 
     let canReview: Bool
     let isVisible: Bool
     @ObservedObject private var network = Reachability.shared
-    @Environment(\.scenePhase) private var scenePhase
     @State private var page: ClaimReviewPage?
     @State private var failed = false
     @State private var generation = 0
+    @State private var updating = false
+    #endif
+    @Environment(\.scenePhase) private var scenePhase
     // Identifies completed server reads for on-device accessibility checks.
     // No account identifiers or claim data are exposed by the counter.
     @State private var successfulReads = 0
-    @State private var updating = false
     @State private var selection: ClaimSelection?
     @State private var showHidden = false
     @State private var query = ""
     @FocusState private var searching: Bool
 
+    #if WRITTEN_STAGING
+    var body: some View {
+        VStack(spacing: 14) {
+            if page.ready && !page.unavailable { cards(page) }
+        }
+        .font(.system(size: 14))
+        .foregroundStyle(GardenPalette.ink)
+        .tint(GardenPalette.gold)
+        .privacySensitive()
+        .onChange(of: scenePhase) { phase in
+            if phase == .background {
+                showHidden = false
+                if selection?.claim?.hidden == true { selection = nil }
+            }
+        }
+        .sheet(item: $selection) { item in
+            ClaimSheet(evidence: evidence, save: save, item: item) { operation in
+                if operation == "hide" { showHidden = false }
+                refresh()
+            }
+        }
+    }
+    #else
     private var shouldRefresh: Bool { isVisible && scenePhase == .active && canReview && network.isOnline }
 
     var body: some View {
@@ -125,6 +167,8 @@ private struct ClaimCards: View {
         }
     }
 
+    #endif
+
     @ViewBuilder
     private func cards(_ page: ClaimReviewPage) -> some View {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -140,7 +184,11 @@ private struct ClaimCards: View {
                 .foregroundStyle(GardenPalette.muted)
                 .accessibilityIdentifier("claims.summary.read.\(successfulReads)")
         } else if page.ready, hidden.isEmpty {
+            #if WRITTEN_STAGING
+            Text("No claims in this sample.")
+            #else
             Text("No claims yet. Add something Written missed.")
+            #endif
         }
         ForEach(lists) { list in
             VStack(alignment: .leading, spacing: 0) {
@@ -151,6 +199,7 @@ private struct ClaimCards: View {
             }
             .memoryCard()
         }
+        #if !WRITTEN_STAGING
         if term.isEmpty {
             HStack {
                 addButton("interest", title: "Add interest")
@@ -158,6 +207,7 @@ private struct ClaimCards: View {
             }
             .memoryCard()
         }
+        #endif
         if term.isEmpty, !hidden.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
                 Button { showHidden.toggle() } label: {
@@ -196,10 +246,11 @@ private struct ClaimCards: View {
         }
         .font(.system(size: 16))
         .frame(minHeight: 44)
-        .padding(.leading, DashboardView.cardInset)
+        .padding(.leading, ClaimLayout.cardInset)
         .background(GardenPalette.card, in: Capsule())
     }
 
+    #if !WRITTEN_STAGING
     private func addButton(_ kind: String, title: String) -> some View {
         Button {
             searching = false
@@ -212,6 +263,8 @@ private struct ClaimCards: View {
         .buttonStyle(.plain)
         .accessibilityIdentifier("claims.add.\(kind)")
     }
+
+    #endif
 
     private func heading(_ title: String, icon: String? = nil, count: Int) -> some View {
         HStack(spacing: 6) {
@@ -269,8 +322,10 @@ private struct ClaimCards: View {
                 }
             }
         }
-        .frame(maxHeight: DashboardView.stackHeight)
+        .frame(maxHeight: ClaimLayout.stackHeight)
+        #if !WRITTEN_STAGING
         .modifier(NoIdleBounce())
+        #endif
         .scrollDismissesKeyboard(.interactively)
         .id("claims-\(rows.first?.id ?? "")-\(query)")
     }
@@ -303,7 +358,13 @@ private struct ClaimCards: View {
                         .foregroundStyle(GardenPalette.muted)
                 }
                 Spacer(minLength: 0)
-                Text(claim.reviewStatus)
+                HStack(spacing: 4) {
+                    if claim.isFavourite {
+                        Image(systemName: "star.fill").foregroundStyle(GardenPalette.gold)
+                            .accessibilityHidden(true)
+                    }
+                    Text(claim.reviewStatus)
+                }
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(GardenPalette.muted)
                     .layoutPriority(1)
@@ -321,8 +382,16 @@ private struct ClaimCards: View {
 }
 
 private struct ClaimSheet: View {
+    #if WRITTEN_STAGING
+    let evidence: (ReviewClaim) async throws -> [ClaimEvidence]
+    let save: (ClaimReviewEdit) async throws -> Void
+    #else
     let owner: String
     let importID: UUID
+    private func evidence(_ claim: ReviewClaim) async throws -> [ClaimEvidence] {
+        try await InternalImport.shared.claimEvidence(owner: owner, importID: importID, claim: claim)
+    }
+    #endif
     let item: ClaimSelection
     let refresh: (String) -> Void
 
@@ -383,7 +452,9 @@ private struct ClaimSheet: View {
                     } else if let claim = item.claim, !editing {
                         detail(claim)
                     } else {
+                        #if !WRITTEN_STAGING
                         editor
+                        #endif
                     }
                 }
                 .padding(20)
@@ -409,16 +480,25 @@ private struct ClaimSheet: View {
         Text(verbatim: claim.displayLabel)
             .font(BrandFont.title(24).bold())
             .accessibilityAddTraits(.isHeader)
+        if claim.isFavourite {
+            Label("Favourite · You strongly agreed", systemImage: "star.fill")
+                .font(.subheadline)
+        }
         if !claim.added, claim.correction == nil {
             HStack(spacing: 12) {
                 answer("False", operation: "no", selected: claim.answer)
-                answer("True", operation: "yes", selected: claim.answer)
+                answer("True", operation: "yes", selected: claim.isFavourite ? nil : claim.answer)
             }
+            #if WRITTEN_STAGING
+            answer("I don’t care", operation: "neutral", selected: claim.answer)
+            #else
             if claim.isQuestion {
                 answer("I don’t care", operation: "neutral", selected: claim.answer)
             }
+            #endif
         }
         VStack(alignment: .leading, spacing: 0) {
+            #if !WRITTEN_STAGING
             if !claim.isQuestion {
                 action("Edit wording", icon: "pencil") {
                     draft = claim.displayLabel
@@ -426,6 +506,7 @@ private struct ClaimSheet: View {
                     phase = .idle
                 }
             }
+            #endif
             if claim.edited {
                 action(claim.correction == nil ? "Reset answer" : "Undo correction", icon: "arrow.uturn.backward") {
                     submit("reset")
@@ -447,7 +528,7 @@ private struct ClaimSheet: View {
         if claim.added {
             Text("You added this \(claim.kind).").foregroundStyle(GardenPalette.muted)
         } else {
-            ClaimSources(owner: owner, importID: importID, claim: claim) {
+            ClaimSources(claim: claim, load: evidence) {
                 guard !busy else { return }
                 phase = .changed
                 refresh("changed")
@@ -480,6 +561,7 @@ private struct ClaimSheet: View {
         }
     }
 
+    #if !WRITTEN_STAGING
     @ViewBuilder
     private var editor: some View {
         let adding = item.claim == nil
@@ -513,6 +595,8 @@ private struct ClaimSheet: View {
             .opacity(disabled ? 0.45 : 1)
     }
 
+    #endif
+
     private func submit(_ operation: String, value: String = "") {
         guard !busy else { return }
         // A lost acknowledgement may follow a committed addition. Retrying
@@ -526,6 +610,13 @@ private struct ClaimSheet: View {
 
     private func send(_ edit: Edit) async {
         do {
+            #if WRITTEN_STAGING
+            guard let claim = item.claim, edit.value.isEmpty,
+                  ["yes", "no", "neutral", "reset", "hide", "restore"].contains(edit.operation)
+            else { throw ClaimReviewError.changed }
+            try await save(ClaimReviewEdit(id: claim.id, receipt: claim.receipt,
+                                           operation: edit.operation, value: "", editID: edit.id))
+            #else
             if let claim = item.claim {
                 try await InternalImport.shared.editClaim(
                     owner: owner, importID: importID, claim: claim, operation: edit.operation,
@@ -534,6 +625,7 @@ private struct ClaimSheet: View {
                 try await InternalImport.shared.addClaim(
                     owner: owner, importID: importID, kind: item.kind, label: edit.value, editID: edit.id)
             }
+            #endif
         } catch ClaimReviewError.changed {
             phase = .changed
             refresh("changed")
@@ -551,9 +643,8 @@ private struct ClaimSheet: View {
 
 /// Fetch the cited rows only when requested, using this exact claim receipt.
 private struct ClaimSources: View {
-    let owner: String
-    let importID: UUID
     let claim: ReviewClaim
+    let load: (ReviewClaim) async throws -> [ClaimEvidence]
     let changed: () -> Void
     @State private var rows: [ClaimEvidence]?
     @State private var failed = false
@@ -609,8 +700,7 @@ private struct ClaimSources: View {
             guard claim.evidenceCount > 0 else { return }
             failed = false
             do {
-                let result = try await InternalImport.shared.claimEvidence(
-                    owner: owner, importID: importID, claim: claim)
+                let result = try await load(claim)
                 try Task.checkCancellation()
                 rows = result
             } catch ClaimReviewError.changed {
@@ -622,9 +712,9 @@ private struct ClaimSources: View {
     }
 }
 
-private extension View {
+extension View {
     func memoryCard() -> some View {
-        padding(.horizontal, DashboardView.cardInset)
+        padding(.horizontal, ClaimLayout.cardInset)
             .padding(.vertical, 14)
             .background(GardenPalette.card, in: RoundedRectangle(cornerRadius: 24))
             .overlay {

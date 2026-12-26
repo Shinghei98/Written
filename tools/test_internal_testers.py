@@ -31,7 +31,7 @@ class Pilot(TestCase):
             discover.assert_not_called()
 
     def test_public_names_are_shared_but_response_caches_are_owner_scoped(self):
-        tester = fleet.Tester(self.base, self.b, "v1")
+        tester = self.participant(self.b, "v1")
         first, second = self.base.session(), tester.session()
         with patch.object(worker, "published_names") as directory:
             self.assertIs(self.base.name_directory, tester.name_directory)
@@ -40,11 +40,27 @@ class Pilot(TestCase):
         self.assertNotEqual(first.key, second.key)
 
     def discover(self, *rows):
-        self.db.execute.return_value.fetchall.return_value = rows
+        self.db.execute.return_value.fetchall.return_value = [(owner, version, str(owner)) for owner, version in rows]
         return fleet.discover(self.db)
 
     def participant(self, owner, version="marker-v1"):
-        return fleet.Tester(self.base, owner, version)
+        return fleet.Tester(self.base, owner, (version, str(owner)))
+
+    def test_new_storage_generation_retires_the_previous_watcher(self):
+        team = fleet.Fleet(self.base)
+        root = f"{self.b}/{uuid4()}"
+        with patch.object(fleet.threading, "Thread") as thread:
+            team.reconcile(self.discover((self.b, "same")))
+            old = team.running[self.b][0]
+            self.db.execute.return_value.fetchall.return_value = [(self.b, "same", root)]
+            replacement = fleet.discover(self.db)
+            self.db.execute.return_value.fetchone.return_value = replacement[self.b]
+            with self.assertRaises(worker.NotReady):
+                old.confirm(self.db)
+            thread.return_value.is_alive.return_value = False
+            team.reconcile(replacement)
+            self.assertTrue(old.stop.is_set())
+            self.assertEqual(team.running[self.b][0].storage.root, root)
 
     def test_only_an_explicit_current_pending_job_can_start_a_watcher(self):
         team = fleet.Fleet(self.base)
@@ -109,20 +125,20 @@ class Pilot(TestCase):
 
     def test_start_once_and_stop_on_marker_change_or_job_completion(self):
         team = fleet.Fleet(self.base)
-        active = {self.b: "v1"}
+        active = self.discover((self.b, "v1"))
         with patch.object(fleet.threading, "Thread") as thread:
             team.reconcile(active)
             team.reconcile(active)
             thread.return_value.start.assert_called_once()
             project = team.running[self.b][0]
             self.assertFalse(project.stop.is_set())
-            team.reconcile({self.b: "v2"})
+            team.reconcile(self.discover((self.b, "v2")))
             self.assertTrue(project.stop.is_set())
             thread.return_value.start.assert_called_once()
             with self.assertRaises(worker.NotReady):
                 project.check_membership()
             thread.return_value.is_alive.return_value = False
-            team.reconcile({self.b: "v2"})
+            team.reconcile(self.discover((self.b, "v2")))
             replacement, _ = team.running[self.b]
             self.assertEqual(replacement.version, "v2")
             self.assertFalse(replacement.stop.is_set())
@@ -133,7 +149,7 @@ class Pilot(TestCase):
     def test_removed_tester_stops_even_inside_dispatch_lease(self):
         team = fleet.Fleet(self.base)
         with patch.object(fleet.threading, "Thread"):
-            team.reconcile({self.a: "a", self.b: "b"})
+            team.reconcile(self.discover((self.a, "a"), (self.b, "b")))
         a, _ = team.running[self.a]
         b, _ = team.running[self.b]
         job = {"ready": 1}
@@ -141,7 +157,7 @@ class Pilot(TestCase):
                 patch.object(worker.time, "monotonic", return_value=10):
             guard = worker.send_guard(b, job)
             guard()
-            team.reconcile({self.a: "a"})
+            team.reconcile(self.discover((self.a, "a")))
             with self.assertRaises(worker.NotReady):
                 guard()
             pending.assert_called_once()
@@ -186,7 +202,7 @@ class Pilot(TestCase):
 
     def test_withdrawal_during_write_aborts_before_commit(self):
         b = self.participant(self.b)
-        self.db.execute.return_value.fetchone.side_effect = [(b.version,), None]
+        self.db.execute.return_value.fetchone.side_effect = [b.marker, None]
         with patch.object(worker.Project, "connection") as connection:
             transaction = connection.return_value
             transaction.__enter__.return_value = self.db

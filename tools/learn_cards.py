@@ -49,6 +49,8 @@ def receive(folder, events, *, synthetic=False):
             raise ValueError("Invalid explicit card response")
         row = {k:event[k] for k in ("participant","import_id","receipt","question_id",
                                     "answered_at","response","origin")}
+        if learning.swipe_favourite(event):
+            row["favourite"] = True
         key = learning.digest(row)
         if key not in seen:
             history.append(row)

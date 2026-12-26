@@ -47,7 +47,7 @@ class DirectReaders(TestCase):
         with patch.object(sol, "_run_codex", return_value=wire.encode(self.job, raw)) as transport:
             first = session.read(self.job, self.root, None)
             self.assertEqual(len(first["items"]), 8)
-            self.assertEqual(set(transport.call_args.args[1]["properties"]), {"f"})
+            self.assertEqual(set(transport.call_args.args[1]["properties"]), {"terms"})
             self.assertEqual(session.read(self.job, self.root, None), first)
             self.assertEqual(transport.call_count, 1)
             self.assertFalse(hasattr(session, "on_review"))
@@ -137,6 +137,51 @@ class DirectReaders(TestCase):
         facts = [dict(base, source="chatgpt", action="said", context="Mira Rye is my favorite artist.")]
         _, result = bound(facts, finding("memory_person", "Mira Rye", 1, role="diagnostic", parent="Music"))
         self.assertEqual(result["claims"][0]["confidence"], "supported")
+
+    def test_supplementary_reading_can_contribute_additional_citations(self):
+        from test_composition_contract import bound, finding
+        facts = [dict(c, source="chatgpt", action="said", context="I finished North Tower.")
+                 for c in self.cards]
+        _, result = bound(facts, finding("screen", "North Tower", 1, role="diagnostic"),
+                          finding("memory_screen", "North Tower", 2, role="diagnostic"))
+        self.assertEqual(result["rejected"], {})
+        self.assertEqual([c["ids"] for c in result["claims"]], [[facts[0]["id"]], [facts[1]["id"]]])
+
+    def test_nested_term_scopes_actions_and_their_evidence_from_transport_to_memories(self):
+        from claim_review import project
+        from test_composition_contract import reviewed_packet
+        from written_ontology.v1 import memory_terms
+        facts = [dict(c, source="chatgpt", action="said", context=text) for c, text in zip(self.cards, (
+            "I watched Morning Tide in the Glass Roads series.", "I read Glass Roads."))]
+        job = direct_claims.investigation(facts)
+        term = dict(n=["Glass Roads"], c=[
+            dict(t="screen", s=["Watched opening", "", "", "Morning Tide"], r=[["diagnostic", 1]]),
+            dict(t="book", s=["Read the book"], r=[["diagnostic", 2]])])
+        raw = wire.decode(job, {"terms": [term]})
+        self.assertEqual(wire.encode(job, raw), {"terms": [term]})
+        def project_report(job):
+            result = sol._validate(job, raw)
+            self.assertFalse(result["rejected"])
+            direct_claims.bind(job, result, dict(request="1"*64, response_sha256="2"*64))
+            data, _ = reviewed_packet(job, result)
+            grouped = memory_terms.entries(project(data, "3"*64, ())[0])
+            return data, grouped
+        data, (entry,) = project_report(job)
+        sealed, = memory_terms.report_index(data["claims"], data["eligibility"])
+        self.assertEqual(sealed, dict(term_id=entry["term_id"], term_label="Glass Roads", claim_ids=["c1", "c2"]))
+        self.assertEqual([(c["term_action"], c["label"], c["evidence"][0]["context"]) for c in entry["claims"]],
+                         [("watched", "Morning Tide", facts[0]["context"]), ("read", "Glass Roads", facts[1]["context"])])
+        self.assertTrue(all(len(c["evidence"]) == 1 for c in entry["claims"]))
+        facts[0] = dict(facts[0], context="I watched Morning Tide.")
+        _, independent = project_report(direct_claims.investigation(facts))
+        self.assertEqual([t["term_label"] for t in independent], ["Morning Tide", "Glass Roads"])
+
+    def test_transport_keeps_a_place_and_work_with_the_same_name_distinct(self):
+        from test_composition_contract import finding
+        raw = {"findings": [finding("city", "Silver Sound", 1), finding("screen", "Silver Sound", 2)]}
+        encoded = wire.encode(self.job, raw)
+        self.assertEqual(len(encoded["terms"]), 2)
+        self.assertEqual(wire.decode(self.job, encoded), raw)
 
     def test_public_creator_and_show_keep_distinct_supported_propositions(self):
         from test_composition_contract import bound, finding
@@ -331,18 +376,18 @@ class DirectReaders(TestCase):
 
     def test_literal_typed_work_uses_its_action_when_clue_omitted(self):
         job = self.job
-        row = dict(t="interest_work", s=["Uncharted Shore"], r=[["targeted", 1]])
+        row = dict(t="interest_work", s=[], r=[["targeted", 1]])
         def item(**changes):
-            raw = wire.decode(job, dict(f=[dict(row, **changes)]))
+            raw = wire.decode(job, dict(terms=[dict(n=["Uncharted Shore"], c=[dict(row, **changes)])]))
             return sol._validate(job, raw)["items"][0]
         self.assertEqual(item()["claim"]["reason"], "Uncharted Shore (Bookmark)")
         self.assertEqual(item()["form"], "interest_work")
         self.assertEqual(item()["claim"]["ids"], ["e1"])
         for changes in [dict(t="topic"), dict(r=[["indirect", 1]]),
                         dict(r=[["targeted", 1], ["against", 2]])]:
-            raw = wire.decode(job, dict(f=[dict(row, **changes), row]))
+            raw = wire.decode(job, dict(terms=[dict(n=["Uncharted Shore"], c=[dict(row, **changes), row])]))
             result = sol._validate(job, raw)
             self.assertEqual(result["rejected"], {"invalid-finding": 1})
             self.assertEqual([f["slot"] for f in result["items"]], [2])
-        self.assertEqual(item(r=[["indirect", 1]], s=["Title", "Possible gift"])["claim"]["reason"],
+        self.assertEqual(item(r=[["indirect", 1]], s=["Possible gift"])["claim"]["reason"],
                          "Possible gift")

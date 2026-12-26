@@ -348,7 +348,31 @@ final class OAuthPKCEService: NSObject {
         webAuthSession?.cancel()
     }
 
-    /// Tells the provider the grant is over, then forgets it locally.
+    /// Detach the old token synchronously. A late response must never clear a
+    /// grant saved by someone who has already reconnected.
+    private func takeRevocationRequest() -> URLRequest? {
+        let token = KeychainStore.read(refreshTokenKey) ?? accessToken
+        disconnect()
+        guard let urlString = provider.revocationURL,
+              let url = URL(string: urlString), let token else { return nil }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        var fields = ["token": token]
+        if provider.sendsClientIDOnRevocation { fields["client_id"] = provider.clientID }
+        request.httpBody = Self.formBody(fields)
+        return request
+    }
+
+    /// Disconnect all can reset the garden while the provider responds.
+    @MainActor
+    func startRevocation() {
+        cancelInteractiveSignIn()
+        guard let request = takeRevocationRequest() else { return }
+        URLSession.shared.dataTask(with: request).resume()
+    }
+
+    /// Tells the provider the grant is over and forgets it locally.
     ///
     /// **`disconnect()` alone is not revocation.** It deletes our copy of the
     /// token; the grant carries on existing in the user's Google account, so
@@ -371,28 +395,8 @@ final class OAuthPKCEService: NSObject {
     /// way — deletion is owed on the *request*, not on the acknowledgement.
     @discardableResult
     func revoke() async -> Bool {
-        // Prefer the refresh token: Google revokes the whole grant it belongs
-        // to, where an access token revokes only itself and leaves the refresh
-        // token able to mint another.
-        let key = refreshTokenKey
-        let token = KeychainStore.read(key) ?? accessToken
-        defer {
-            if refreshTokenKey == key { disconnect() }
-            else { KeychainStore.delete(key) }
-        }
-
-        guard let urlString = provider.revocationURL,
-              let url = URL(string: urlString),
-              let token else { return false }
-
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        var fields = ["token": token]
-        if provider.sendsClientIDOnRevocation { fields["client_id"] = provider.clientID }
-        request.httpBody = Self.formBody(fields)
-
-        guard let (_, response) = try? await URLSession.shared.data(for: request),
+        guard let request = takeRevocationRequest(),
+              let (_, response) = try? await URLSession.shared.data(for: request),
               let http = response as? HTTPURLResponse else { return false }
         // 200 is success. 400 means Google has never heard of the token, or has
         // already forgotten it — which is the state we were asking for, so it

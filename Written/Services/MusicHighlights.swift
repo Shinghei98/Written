@@ -225,19 +225,22 @@ enum MusicHighlights {
         }
         guard !counts.isEmpty else { return [] }
 
-        var ranked: [(name: String, songs: Int)] = counts.map { (name: $0.key, songs: $0.value) }
+        let total = counts.values.reduce(0, +)
+        var ranked: [(name: String, songs: Int)] = counts.compactMap { name, songs in
+            TermPolicy.allows(name, as: .musicGenre) ? (name, songs) : nil
+        }
+        guard !ranked.isEmpty else { return [] }
         ranked.sort { left, right in
             left.songs == right.songs ? left.name < right.name : left.songs > right.songs
         }
 
-        let total = Double(ranked.reduce(0) { $0 + $1.songs })
         var slices = ranked.prefix(limit).map { entry in
-            Genre(name: entry.name, songs: entry.songs, fraction: Double(entry.songs) / total)
+            Genre(name: entry.name, songs: entry.songs, fraction: Double(entry.songs) / Double(total))
         }
 
-        let tail = ranked.dropFirst(limit).reduce(0) { $0 + $1.songs }
+        let tail = total - slices.reduce(0) { $0 + $1.songs }
         if tail > 0 {
-            slices.append(Genre(name: "Other", songs: tail, fraction: Double(tail) / total))
+            slices.append(Genre(name: "Other", songs: tail, fraction: Double(tail) / Double(total)))
         }
         return slices
     }
@@ -319,6 +322,32 @@ enum MusicHighlights {
             ? "\(record.source)|\(record.itemID)"
             : "\(title)|\(performer)"
     }
+
+    #if WRITTEN_INTERNAL_RECALL
+    /// Count recordings chosen for a library or returned as repeat listening.
+    /// Pool tags across duplicate imports before computing any genre share.
+    static func stickerTracks(in records: [DistilledRecord]) -> [GardenMusicSticker.Track] {
+        var tracks: [String: GardenMusicSticker.Track] = [:]
+        var removed = Set<String>()
+        let sources: Set<String> = ["apple_music", "music_library", "spotify"]
+        let actions: Set<String> = ["library_song", "saved_track", "top_track", "heavy_rotation"]
+        for record in records where sources.contains(record.source) && actions.contains(record.dataType) {
+            guard record.extraValue("preview") != "1", !record.name.isEmpty,
+                  let artist = creditedArtists(of: record).first else { continue }
+            if let type = record.extraValue("resource_type"),
+               !["songs", "song", "library-songs", "track"].contains(type) { continue }
+            let key = dedupeKey(for: record)
+            if record.isRemovedByUser {
+                removed.insert(key)
+                continue
+            }
+            tracks[key, default: .init(artist: artist.lowercased(), genres: [])]
+                .genres.formUnion(MusicPayload(record: record).genres)
+        }
+        for key in removed { tracks.removeValue(forKey: key) }
+        return Array(tracks.values)
+    }
+    #endif
 
     /// Every music row that counts as listening, **undeduplicated**.
     ///

@@ -7,9 +7,18 @@ enum ClaimReviewError: Error {
 }
 
 struct ClaimReviewPage: Decodable, Sendable {
+    enum OriginSource: String, Decodable, Sendable {
+        case empty, inferred, user, cleared
+    }
+
     let ready: Bool
     let unavailable: Bool
     let items: [ReviewClaim]
+    // Optional display metadata on the private report, never an answered claim.
+    var originCity: String? = nil
+    var originCountry: String? = nil
+    var originArt: String? = nil
+    var originSource: OriginSource? = nil
 
     static func decode(_ rows: [[String: Any]]) throws -> Self {
         let page = try ClaimReviewWire.payload(Self.self, rows: rows)
@@ -24,14 +33,15 @@ struct ClaimReviewPage: Decodable, Sendable {
                   item.evidenceCount >= 0, !(item.added && item.isQuestion),
                   item.evidenceScore.map({ (0...100).contains($0) }) ?? true,
                   ["interest", "experience", "other", "question"].contains(item.kind),
-                  item.answer.map({ ["yes", "no", "neutral"].contains($0) }) ?? true
+                  item.answer.map({ ["yes", "no", "neutral"].contains($0) }) ?? true,
+                  !item.isFavourite || (item.answer == "yes" && !item.hidden && item.correction == nil && !item.added)
             else { throw ClaimReviewError.invalidResponse }
         }
         return page
     }
 
     func memoryLists(matching query: String) -> [MemoryList] {
-        let visible = items.filter { !$0.hidden }.sorted(by: ReviewClaim.rankedBefore)
+        let visible = items.filter { !$0.hidden && $0.eligibleMemory }.sorted(by: ReviewClaim.rankedBefore)
         let groups = Dictionary(grouping: visible, by: \.memoryKey)
         var sections: [String: [MemoryRow]] = [:]
         // The first child establishes the rank. Extra relationships never add points.
@@ -122,6 +132,8 @@ struct ReviewClaim: Decodable, Hashable, Identifiable, Sendable {
     let confidence: String
     let receipt: String
     let answer: String?
+    private let favourite: Bool?
+    var isFavourite: Bool { favourite == true }
     let correction: String?
     let hidden: Bool
     let added: Bool
@@ -130,13 +142,28 @@ struct ReviewClaim: Decodable, Hashable, Identifiable, Sendable {
     let isQuestion: Bool
     private let claimKind: String
     private let memoryLists: [String]?
-    fileprivate let evidenceScore: Int?
+    let evidenceScore: Int?
     private let termID: String?
-    private let termLabel: String?
+    let termLabel: String?
     private let termAction: String?
 
     var kind: String { isQuestion ? "question" : claimKind }
     var displayLabel: String { correction ?? label }
+
+    var isNamedMediaOrTravel: Bool {
+        let excluded: Set<String> = ["Composers", "Performers", "Influencers", "Works", "Franchises",
+                                     "Works & franchises", "Travel experiences"]
+        return !excluded.isDisjoint(with: memoryLists ?? [])
+    }
+
+    // Older reports sent only the Concepts list, without a separate genre
+    // field. Preserve explicit answers, edits, works and named people.
+    fileprivate var eligibleMemory: Bool {
+        guard !added, !isQuestion, answer == nil, correction == nil,
+              memoryLists?.contains("Concepts") == true else { return true }
+        let heading = subjectLabel ?? label
+        return TermPolicy.allows(heading, as: .concept) && TermPolicy.allows(heading, as: .musicGenre)
+    }
 
     fileprivate var subjectLabel: String? {
         guard let termID, ClaimReviewWire.hex(termID, count: 64), let termLabel, !termLabel.isEmpty,
@@ -205,7 +232,7 @@ struct ReviewClaim: Decodable, Hashable, Identifiable, Sendable {
         if correction != nil { return "Corrected" }
         if added { return "You added" }
         switch answer {
-        case "yes": return "True"
+        case "yes": return isFavourite ? "Favourite" : "True"
         case "no": return "False"
         case "neutral": return "I don’t care"
         default:
@@ -218,7 +245,7 @@ struct ReviewClaim: Decodable, Hashable, Identifiable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, label, reason, confidence, receipt, answer, correction, hidden, added, edited
+        case id, label, reason, confidence, receipt, answer, favourite, correction, hidden, added, edited
         case evidenceCount = "evidence_count", isQuestion = "question", claimKind = "kind"
         case memoryLists = "memory_lists", evidenceScore = "evidence_score"
         case termID = "term_id", termLabel = "term_label", termAction = "term_action"
@@ -241,6 +268,31 @@ struct ClaimEvidence: Decodable, Hashable, Identifiable, Sendable {
               result.allSatisfy({ !$0.id.isEmpty && !$0.source.isEmpty && !$0.action.isEmpty })
         else { throw ClaimReviewError.invalidResponse }
         return result
+    }
+}
+
+// A missing or malformed optional stamp must not block the rest of Memories.
+// Keep base64 encoded until a visible origin is selected for the notebook.
+extension ClaimReviewPage {
+    private enum CodingKeys: String, CodingKey {
+        case ready, unavailable, items, originCity, originCountry, originArt, originSource
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        ready = try values.decode(Bool.self, forKey: .ready)
+        unavailable = try values.decode(Bool.self, forKey: .unavailable)
+        items = try values.decode([ReviewClaim].self, forKey: .items)
+        guard ready, !unavailable else { return }
+        // Older reports omit this field. An unrecognized decision must not
+        // accidentally resurrect a withdrawn city from a previous notebook.
+        if values.contains(.originSource) {
+            originSource = (try? values.decode(OriginSource.self, forKey: .originSource)) ?? .cleared
+        }
+        guard originSource != .cleared, originSource != .empty else { return }
+        originCity = try? values.decode(String.self, forKey: .originCity)
+        originCountry = try? values.decode(String.self, forKey: .originCountry)
+        originArt = try? values.decode(String.self, forKey: .originArt)
     }
 }
 

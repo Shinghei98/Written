@@ -1,0 +1,6 @@
+[
+  {"city":"Hong Kong","country":"HK","asset":"GardenStampHongKong","landmark":"Victoria Harbour","reference":true},
+  {"city":"Tokyo","country":"JP","asset":"GardenStampTokyo","landmark":"Tokyo Tower"},
+  {"city":"Texas","country":"US","asset":"GardenStampTexas","landmark":"The Alamo"},
+  {"city":"Changzhou","country":"CN","asset":"GardenStamp_CN_changzhou","landmark":"Tianning Pagoda"}
+]

@@ -1,6 +1,6 @@
 # Written internal profile test
 
-Build 84 adds nine confidence-ranked sections to Memories and uses the existing internal import schema. The pilot selects up to 500 visible still photos per tester. Archive Release with `SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) WRITTEN_INTERNAL_RECALL'` and the configured public X native client ID. Verify the ID in the archive before uploading. Keep this condition off for public builds.
+Build 86 shows Favourite in Memories and preserves strong agreement on the exact claim for future Sol investigations. A Favourite counts as one True. Build 87 lets visible photos continue uploading after the analysis takes its snapshot. Disconnect all starts a new import folder while the server removes retired files. Archive Release with `SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) WRITTEN_INTERNAL_RECALL'` and the configured public X native client ID. Verify the ID in the archive before uploading. Keep this condition off for public builds.
 
 ## Tester
 
@@ -8,19 +8,73 @@ Open **Grow** and choose the category for the app. X is under **Interests** and 
 
 After connecting Games or Pets, open **Personality**. Send the prompt to the selected assistant, copy its reply and paste that reply into Written. Pasting the instructions alone leaves the sheet open for another paste. A paragraph report counts as one unverified interpretation. Structured replies keep their individual observations. The rosebud means the import was saved. Written waits for all connected imports to finish, then investigates them and delivers one complete deck. A True answer can unlock a follow-up already in that deck. The rose opens when the round ends or when the completed deck is too short to open.
 
+## First-person writing test
+
+This is local work after build 86. Ship the worker update before distributing the new prompt.
+The [shared prompt](../../Written/Services/ChatGPTImport.swift) keeps the private portrait and
+friend's observations. Section 3 asks for a guide to informal writing, including two invented
+rewrites. The participant can leave it out. The private `ai_report_v1` record preserves what
+they paste. [Preparation](../../tools/prepare_internal_recall.py) strips section 3 before
+creating the evidence card. Never attribute the examples to the participant or use them as
+facts, preferences, ranking signals or training labels.
+
+For a paired private evaluation, use one supported, shareable fact common to both test
+profiles. Keep the language, fact, strength of the statement and length comparable.
+
+1. Have each participant run the prompt independently in their own account. A previous
+   assistant portrait cannot establish their writing habits. Keep the two replies separate.
+2. Compare third person, plain first person and first person guided by the individual's
+   section 3. Use the same fact in every condition. Reject new details and exaggerations.
+   With insufficient evidence, skip the personalized condition. Record whether the guide
+   came from personal messages or casual assistant chats.
+3. In research only, shuffle the variants. Record the writer's judgment of voice
+   resemblance separately from an independent reader's interest in replying. To test
+   memorability, show each reader one version per topic, then check unaided recall
+   after a fixed delay. A writer may prefer a line for its humor. A wording choice or
+   rewrite alone cannot confirm a personal detail. Keep this test out of onboarding.
+   Two people can expose problems but cannot establish lift.
+
+### Private excerpt pilot
+
+The separate four-section prompt is a research draft. The app still sends three
+sections. The draft keeps the portrait and observations, asks for narrative voice
+in section 3 and adds `## 4. In my own words`. It asks for up to 15 candidate
+moments. Each has a category, one to three `Original words` lines from the same
+exchange, a generated `Setup` and a `Private context` note. No eligible excerpts
+is a valid result. Never use a generated example to fill a missing quote.
+
+The [shared boundary](../../Written/Resources/personality-reply-boundary.json)
+recognizes section 4 even if section 3 is missing. Only the private report keeps
+that material. Neither the excerpt nor its framing supplies a profile claim.
+The worker cannot authenticate pasted words against the original conversation.
+Before enabling selection, test how many accounts yield three distinct, accurate,
+shareable excerpts. Check the setup preserves meaning and keep each candidate
+private until the owner approves it for display. No picker or publication path
+is implemented.
+
 ## How imports work
 
 - Migration 0496 accepts an account-specific `internal-import.json` from build 76. Written writes it once a connection is present and retries on launch, foreground and network recovery. It records the build, owner and private evaluation purpose. It contains no answers or simulated user decisions.
-- The pilot Photos queue selects up to 500 accessible, visible stills across the timeline, including the oldest and newest when sampling. The same selection supplies the photo summary and uploaded images. The queue resumes only for that account. Storage checks the owner path on every upload. Build 76 and later leave `recall-consent.json` untouched. The exported `consent.json` preserves the original bytes of the effective record.
+- The updated Photos queue uploads all accessible, visible stills, newest first. Limited Access limits the library to the user's selection. Hidden photos are excluded. The uploader reads 64 at a time with up to 128 transfers outstanding. Reopening Written after an interruption resumes unfinished work. One inventory row establishes the connection. The queue resumes only for that account. Storage checks the owner path on every upload. Build 76 and later leave `recall-consent.json` untouched. The exported `consent.json` preserves the original bytes of the effective record.
 - For an authorized private Sol run, the full active build 75 preset can give way to the same owner's newer internal import when the owner has also submitted a newer Personality report. An app launch alone cannot trigger that change. Narrower decisions still limit the export and a withdrawal stops it. The export and signed completion proof track the superseded record's version so that a later change invalidates the run. The separate live draft service retains its own permissions.
-- The phone requests analysis only after Personality is connected and all imports finish. Each tester has a separate queue, key, evidence cache and private report. Pilot participation does not grant training access or publish a profile.
+- The phone requests analysis after Personality, connection summaries and non-photo imports are ready. The updated client takes the photos ready at that point, even if the set is empty. Each tester has a separate queue, key, evidence cache and private report. Pilot participation does not grant training access or publish a profile.
 - Apple Health activity is part of the internal packet. One day and one recorded workout have distinct actions. The hourly bins describe the entire measurement window and share one undated card. Age only contributes to the coverage count. Missing workouts cannot establish inactivity.
 
 ## Automatic pilot on a Mac
 
-Apply migrations through **0531** in order before restarting the pilot worker. Verify that the worker and database both select `written-cards-15`. Migration 0528 requires a subject-level nonmusic classification for every person or group question. A supported musician or group preference can appear in private Memories. Migration 0529 exposes evidence strength separately from a user’s answer. Migration 0530 binds appended Memories to their own report. Migration 0531 stores each claim’s lists and evidence score. An upgrade preserves existing decks and answers.
+Apply migrations through **0533** in order before restarting the pilot worker. Verify that the worker and database both select `written-cards-15`. Migration 0528 requires a subject-level nonmusic classification for every person or group question. A supported musician or group preference can appear in private Memories. Migration 0529 exposes evidence strength separately from a user’s answer. Migration 0530 binds appended Memories to their own report. Migration 0531 stores each claim’s lists and evidence score. Apply 0533 before distributing the first build with Favourite so the phone can save strong agreement on the swipe receipt. An upgrade preserves existing decks and answers.
 
-The phone finishes outstanding summaries, retries, photo uploads and replay archives before calling `api.request_personality_analysis` for the current Personality import. Requests for the same revision reuse a pending job or valid completed result, including an empty deck. Reopen Written if the phone suspended a pending handoff. The worker needs permission to write the completion receipt, job, questions, evidence and claim report in one transaction.
+For the photo cutoff, apply [0544](../../supabase/migrations/0544_personality_photo_cutoff.sql) after 0542–0543, restart the updated worker and then distribute the updated client. Build 86 still waits for all selected uploads before making its original one-argument request.
+
+For a completed build 86 import, follow the [upgrade checks](../../supabase/DEPLOY.md#personality-photo-snapshots-0544) before opening the new client. Compare the job revision, original completion time, pinned files and answers before and after a cold launch, an app switch and a phone lock. Check server arrival times separately from phone callbacks. A suspended app can receive multiple confirmations together. Compare the current visible manifest to stored files by name, since earlier file revisions can inflate a folder count. Check that an existing location connection keeps its previous sync time on launch.
+
+At handoff the phone freezes its local receipts once, then rechecks visibility and asset revision. Up to 500 ready photos fit in one `api.request_personality_analysis` call. Larger lists use numbered batches of 500 via `api.stage_personality_photo_page`, followed by one request with the snapshot ID and counts. Only a complete submission can start analysis. Uploads continue independently. The server keeps only matching files present in the active account folder. An empty list starts analysis without photos. Once accepted, renewals send a null manifest to reuse the snapshot. A retry with a larger list cannot expand that import. A new Personality import takes its own snapshot. Replacing or removing a selected file invalidates its old version. Disconnecting Photos or Personality removes the snapshot.
+
+Requests for the same revision reuse a pending job or valid completed result, including an empty deck. Reopen Written if the phone suspended a pending handoff. The worker needs permission to write the completion receipt, job, questions, evidence and claim report in one transaction.
+
+On a completed library, repeat the app switch during inventory and return to Written. Verify no new “Connecting Photos” task appears without eligible JPEGs. A pass with zero missing files and unchanged place labels should finish after one inventory scan. For a real transfer, confirm the last upload receipt closes the visible task even if place labeling continues.
+
+Build 85 requires migration 0534 for the sticker offer and 0535 for story progress. The flowerbud shows Gathering during uploads and while queued, Reading during source preparation and visual observation, Understanding during global investigation, and Consolidating during binding and publication. The phone checks the milestone and the verified completion together through `api.personality_story_status`. Retries keep the furthest confirmed milestone for the same revision.
 
 Use a private directory outside Git, mode 0700. The original operator account keeps its mode-0600 `scope.json` with `owner_id` (the verified UUID) and `project` (the Supabase project ref) and a mode-0600 random 32-byte `owner.key`. Keep that key across runs. The worker checks the project against the database connection in `WRITTEN_DATABASE_URL` or the existing private `~/.written/env`. Use a database role able to read the private job and create its completion marker. Sign in to the Supabase and Codex CLIs separately.
 
@@ -173,6 +227,8 @@ The first uninterrupted deck ends with the flower opening and then Memories. Lat
 
 The Mac worker publishes the review alongside the queue in one database transaction. Only the owner can request the list or open a claim. The list includes the explanation, status and citation count. Opening a row retrieves the source, action, date, excerpt (up to 320 characters) and stable evidence ID for each citation. Images, unabridged records and worker files stay out of these calls. A withdrawn record disqualifies the entire finding and removes affected historical explanations. An older swipe without a verified display has no evidence attached.
 
+The global investigation returns each subject with its own claims. The sealed report indexes those claims by ontology type and canonical name. Memories opens each term to show its distinct relationships, actions and citations. A narrower work can sit under an explicitly evidenced franchise while a swipe or edit remains scoped to the specific claim. Migration 0532 carries this identity through publication. For archived reports, `tools/replay_memory_terms.py` checks the saved publication before grouping and `tools/memory_refresh.py` can backfill matching receipts. Historical rows without a verified identity remain individually accessible.
+
 Review edits use a version token and a unique request ID. An interrupted request can retry with the same ID. A stale version requires a fresh read. A correction keeps the original wording and receipt. Hiding preserves the answer and excludes that item from subsequent learning exports until restored. Disconnecting Personality cascades to the private report, question evidence and edit ledger.
 
 Migration 0524 limits model suggestions to the current sealed report. Previous user decisions and corrections remain accessible under their original visibility controls.
@@ -214,7 +270,7 @@ Use the [read-only replay](SOL_RECALL_REPLAY.md) in a private directory. It chec
 - Use the regular export and preparation commands for the authorized internal cohort. Participants can agree directly with the team. The build marker identifies the import. The separate live Responses API feature and its processor offers play no role in this local workflow. The operator commands make no model calls. Keep each run private, respect withdrawals and source retention, and exclude it from training and public profiles.
 - The same discovery run includes current YouTube subscriptions, likes, playlists and playlist items, connected calendars including Google events synced to Apple, X follows, likes, bookmarks and authored posts, Amazon purchases and the photo library. Private Sol uses the completed X snapshot matching the current connection regardless of capture age. Removal notices can change its contents between runs. Verify current X and YouTube contents again with `--recheck`. A connection count cannot substitute for unavailable pages. Treat zero cards as unknown coverage. YouTube's freshness check still applies.
 - Calendar notes, categories, times and locations give context. Cancellations and declines are labeled, undated entries remain undated, and matching events share one ID across calendar connections. A time block alone does not establish an activity. Amazon cards include available descriptions and product IDs. Each text row contains an evidence ID, source, action, date, context and event group. Purchase order identifiers stay out of model requests.
-- Build 83 selects up to 500 visible, accessible photos across the library timeline, including eligible screenshots and burst images. The ordinary full-library importer uses paged inventories. Both use a maximum image edge of 1,024 pixels. The pilot worker verifies the selected inventory and its stored images before analysis. Byte-identical uploads can share a visual read. Each occurrence keeps its own context. Apple Vision on macOS or Tesseract elsewhere reads text locally. A null OCR result means the scan was unavailable or failed. An empty list means the scan found no text. Both retain the image.
+- Both importers use paged inventories for large libraries, include eligible screenshots and burst images and use a maximum image edge of 1,024 pixels. The pilot worker verifies the selected inventory and its stored images before analysis. Byte-identical uploads can share a visual read. Each occurrence keeps its own context. Apple Vision on macOS or Tesseract elsewhere reads text locally. A null OCR result means the scan was unavailable or failed. An empty list means the scan found no text. Both retain the image.
 - A missing source decision is unknown. Check cited evidence and the per-packet rejection counts separately.
 - Freeze the run, claims, evidence IDs and stage counts before using the tester's corrections or private reference. Score missed interests, unsupported claims, one-off experiences and tentative claims separately. Record skips as unanswered and hiding as a display choice. Keep the first blind result unchanged when comparing later revisions. One additional participant tests transfer to that person and cannot establish population accuracy.
 

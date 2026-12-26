@@ -1,0 +1,250 @@
+{
+  "date": "2026-12-26",
+  "region": "us-east-1",
+  "scope": "Isolated written-replay schema. Authenticated AWS API client with two temporary synthetic owners, restricted archive broker and private Storage. No device session, retailer credentials, pilot data or Bedrock.",
+  "image": "sha256:8070cacfa8eb73e7e1eee3b0616c107a271cf51102f515750a281de16a04f2a4",
+  "workerDelivery": "Pinned integration image with digest-checked current modules in the task command. No mobile AWS credentials.",
+  "clock": "UTC",
+  "scheduleSeconds": 60,
+  "checks": {
+    "tests": 2,
+    "inputs": 1,
+    "grants": 0,
+    "brokers": 1,
+    "policies": 5,
+    "can_anon": false,
+    "can_see": false,
+    "can_cross": false,
+    "can_write": false
+  },
+  "coldStart": {
+    "utc": "2026-12-26 02:23:41.540035+00",
+    "users": 3,
+    "sessions": 2,
+    "files": 3,
+    "tick": "2026-12-26 02:22:59.876899+00",
+    "accepting": true,
+    "pet": [
+      [
+        null,
+        0,
+        false
+      ]
+    ],
+    "demand": 1,
+    "city": null,
+    "art": null
+  },
+  "jobs": [
+    {
+      "lane": "pet-initial",
+      "time": "2026-12-26T02:19:48.674000+00:00",
+      "running": "2026-12-26T02:20:11.503000+00:00",
+      "end": "2026-12-26T02:20:28.264000+00:00",
+      "status": "STOPPED",
+      "exit": 0,
+      "startedBy": "written-phone-pet",
+      "report": {
+        "status": "ok",
+        "step": "complete",
+        "lane": "pet",
+        "check": true,
+        "calls": [],
+        "brokerSignedOut": true
+      }
+    },
+    {
+      "lane": "client",
+      "time": "2026-12-26T02:22:31.841000+00:00",
+      "running": "2026-12-26T02:22:59.547000+00:00",
+      "end": "2026-12-26T02:28:51.765000+00:00",
+      "status": "STOPPED",
+      "exit": 1,
+      "startedBy": "written-phone-client",
+      "report": {
+        "status": "failed",
+        "step": "poll",
+        "authenticated": 2,
+        "objects": 3,
+        "archiveVerified": true,
+        "storageIsolated": true,
+        "citySHA256": "a87c8a1339d71b48419aca8e76fd1fcfd8c2d723a1338c2d1fa628613bd44a86",
+        "citySeconds": 92.58,
+        "cityCleared": true,
+        "petRemoved": true,
+        "error": "staging-check-failed"
+      }
+    },
+    {
+      "lane": "pet-initial",
+      "time": "2026-12-26T02:24:00.539000+00:00",
+      "running": "2026-12-26T02:24:25.644000+00:00",
+      "end": "2026-12-26T02:25:28.798000+00:00",
+      "status": "STOPPED",
+      "exit": 1,
+      "startedBy": "written-stickers-pet",
+      "report": {
+        "status": "failed",
+        "step": "worker",
+        "lane": "pet",
+        "check": false,
+        "calls": [
+          "screen",
+          "paint",
+          "review"
+        ],
+        "screenChecks": {
+          "visual_facts_only": true,
+          "one_pet": true,
+          "usable_reference": true,
+          "no_people_or_products": true
+        },
+        "previewSHA256": "bae9f0f632284c35858e3a12d499cf373a5a680402e8a4b8441f88c2d1a7f18d",
+        "reviewChecks": {
+          "likeness": true,
+          "clean_cutout": true,
+          "watercolor": true,
+          "abstract_style": false,
+          "readable_at_small_size": true
+        },
+        "brokerSignedOut": true,
+        "error": "staging-check-failed"
+      }
+    },
+    {
+      "lane": "origin",
+      "time": "2026-12-26T02:24:00.930000+00:00",
+      "running": "2026-12-26T02:24:32.110000+00:00",
+      "end": "2026-12-26T02:24:48.897000+00:00",
+      "status": "STOPPED",
+      "exit": 0,
+      "startedBy": "written-stickers-origin",
+      "report": {
+        "status": "ok",
+        "step": "complete",
+        "lane": "origin",
+        "check": false,
+        "calls": [],
+        "closed": 1
+      }
+    },
+    {
+      "lane": "client",
+      "time": "2026-12-26T02:30:22.339000+00:00",
+      "running": "2026-12-26T02:30:47.528000+00:00",
+      "end": "2026-12-26T02:36:43.626000+00:00",
+      "status": "STOPPED",
+      "exit": 1,
+      "startedBy": "written-phone-client",
+      "report": {
+        "status": "failed",
+        "step": "poll",
+        "authenticated": 2,
+        "objects": 3,
+        "archiveVerified": true,
+        "storageIsolated": true,
+        "citySHA256": "a87c8a1339d71b48419aca8e76fd1fcfd8c2d723a1338c2d1fa628613bd44a86",
+        "citySeconds": 0.47,
+        "cityCleared": true,
+        "petRemoved": true,
+        "error": "staging-check-failed"
+      }
+    },
+    {
+      "lane": "pet-second",
+      "time": "2026-12-26T02:31:00.510000+00:00",
+      "running": "2026-12-26T02:31:18.816000+00:00",
+      "end": "2026-12-26T02:32:24.263000+00:00",
+      "status": "STOPPED",
+      "exit": 1,
+      "startedBy": "written-stickers-pet",
+      "report": {
+        "status": "failed",
+        "step": "worker",
+        "lane": "pet",
+        "check": false,
+        "calls": [
+          "screen",
+          "paint",
+          "review"
+        ],
+        "screenChecks": {
+          "visual_facts_only": true,
+          "one_pet": true,
+          "usable_reference": true,
+          "no_people_or_products": true
+        },
+        "previewSHA256": "d9ccbfc95e7ca86986e1981e77609cca3e2bfe27b835d814a621c585755d18d1",
+        "reviewChecks": {
+          "likeness": true,
+          "clean_cutout": true,
+          "watercolor": true,
+          "abstract_style": false,
+          "readable_at_small_size": true
+        },
+        "brokerSignedOut": true,
+        "error": "staging-check-failed"
+      }
+    }
+  ],
+  "paidPaintCalls": 2,
+  "storedControlSHA256": "d9ccbfc95e7ca86986e1981e77609cca3e2bfe27b835d814a621c585755d18d1",
+  "hostedReadback": {
+    "raw": "d9ccbfc95e7ca86986e1981e77609cca3e2bfe27b835d814a621c585755d18d1",
+    "sticker": null,
+    "city": "a87c8a1339d71b48419aca8e76fd1fcfd8c2d723a1338c2d1fa628613bd44a86"
+  },
+  "isolatedRollbackTest": {
+    "digest": "02940b98ff0ec8fe34d58e533f4d965c60179f06acfeea11e2bbf450e1c00217",
+    "delivered": true,
+    "isolated": true,
+    "removed": true
+  },
+  "finalReviewRun": "Blocked by automatic approval review. No third client test or image generation.",
+  "generationHeld": true,
+  "cleanup": {
+    "stacks": [
+      "DELETE_COMPLETE",
+      "DELETE_COMPLETE",
+      "DELETE_COMPLETE",
+      "DELETE_COMPLETE"
+    ],
+    "tasks": 0,
+    "services": 0,
+    "temporarySecretsRetired": 5,
+    "database": [
+      {
+        "rolname": "written_phone_origin",
+        "rolcanlogin": false,
+        "pool": 0,
+        "users": 0,
+        "sessions": 0,
+        "objects": 0,
+        "tickets": 0,
+        "accept": 0,
+        "running": 0,
+        "utc": "2026-12-26 03:03:36.737884+00"
+      },
+      {
+        "rolname": "written_phone_pet",
+        "rolcanlogin": false,
+        "pool": 0,
+        "users": 0,
+        "sessions": 0,
+        "objects": 0,
+        "tickets": 0,
+        "accept": 0,
+        "running": 0,
+        "utc": "2026-12-26 03:03:36.737904+00"
+      }
+    ]
+  },
+  "offline": {
+    "python": 185,
+    "swift": 8,
+    "appTypecheck": [
+      "public",
+      "internal"
+    ]
+  }
+}

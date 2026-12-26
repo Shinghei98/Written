@@ -347,6 +347,10 @@ def require_direct_report(report):
     if len(claims) != len(report["claims"]) or len(index) != len(report["evidence"]):
         raise ValueError("Ambiguous claim or evidence identity")
     _eligibility(report.get("eligibility"), claims, investigable(index), report["investigation"])
+    if "terms" in report:
+        from .v1 import memory_terms
+        if report["terms"] != memory_terms.report_index(report["claims"], report["eligibility"]):
+            raise ValueError("Term index does not match the reviewed claims")
 
 
 def _ontology_hints(root, index, candidates, trail):
@@ -419,6 +423,8 @@ def seal(root,out):
         coverage["Observations"] += f" {skipped} unresolved records were left uncited."
     report=dict(claims=ranked, coverage=coverage, evidence=list(idx.values()), model=MODEL,
                 snapshot=proof["snapshot"], review_mode=DIRECT, questions=[], eligibility=eligibility)
+    from .v1 import memory_terms
+    report["terms"] = memory_terms.report_index(ranked, eligibility)
     report["investigation"] = dict(request=logs["fusion"]["request_sha256"], response=logs["fusion"]["response_sha256"])
     report["fingerprint"]=_sha(_json(report))
     out.mkdir(mode=0o700,parents=True)

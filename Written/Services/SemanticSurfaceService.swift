@@ -1,6 +1,6 @@
 import Foundation
 
-/// Shared reads for discovery and profile bios, and the account's distillation erasure.
+/// Shared reads for discovery and profile bios.
 actor SemanticSurfaceService {
     static let shared = SemanticSurfaceService()
 
@@ -30,18 +30,6 @@ actor SemanticSurfaceService {
         } catch {
             lastError = error.localizedDescription
             return []
-        }
-    }
-
-    /// Disconnect all must erase distillation even when semantic reads are disabled.
-    func forgetDistillation() async -> String? {
-        do {
-            _ = try await PostgREST.callFunction("forget_distillation")
-            lastError = nil
-            return nil
-        } catch {
-            lastError = error.localizedDescription
-            return error.localizedDescription
         }
     }
 

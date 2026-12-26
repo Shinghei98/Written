@@ -57,7 +57,8 @@ actor SyncService {
             }
             if let failure { return failure }
         }
-        guard AccountScope.current == owner, !suspendedHealthReplay.contains(owner) else { return nil }
+        guard !Task.isCancelled, AccountScope.current == owner, !suspendedHealthReplay.contains(owner),
+              !Self.hasPendingDisconnect(owner: owner) else { return nil }
 
         let id = UUID()
         let task = Task { await self.drainHealthReplay(owner: owner) }
@@ -67,9 +68,9 @@ actor SyncService {
         return failure
     }
 
-    func pauseHealthReplay(owner: String) async {
+    func pauseHealthReplay(owner: String) {
         suspendedHealthReplay.insert(owner)
-        _ = await healthReplayWorkers[owner]?.task.value
+        healthReplayWorkers.removeValue(forKey: owner)?.task.cancel()
     }
 
     func resumeHealthReplay(owner: String) {
@@ -79,12 +80,12 @@ actor SyncService {
     private func drainHealthReplay(owner: String) async -> String? {
         do {
             let store = try PendingHealthReplayStore.forAccount(owner)
-            while AccountScope.current == owner, !suspendedHealthReplay.contains(owner),
+            while !Task.isCancelled, AccountScope.current == owner, !suspendedHealthReplay.contains(owner),
                   let batch = try store.next() {
                 if let failure = await push(source: "health", records: batch.records, expectedOwner: owner) {
                     return failure
                 }
-                guard AccountScope.current == owner, !suspendedHealthReplay.contains(owner) else { return nil }
+                guard !Task.isCancelled, AccountScope.current == owner, !suspendedHealthReplay.contains(owner) else { return nil }
                 if batch.updatesSignals {
                     let signals = LifestyleHighlights.replay(in: batch.records) ?? .empty
                     if let failure = await pushHealthSignals(
@@ -97,6 +98,7 @@ actor SyncService {
                         return failure
                     }
                 }
+                try Task.checkCancellation()
                 try store.acknowledge(batch)
             }
             return nil
@@ -106,6 +108,14 @@ actor SyncService {
     }
 
     // MARK: - Records
+
+    /// Pin one generation before starting a write. A reset can commit while
+    /// the phone is refreshing its token or the network is delivering a POST.
+    private func importRoot(owner: String) async throws -> String {
+        guard !Task.isCancelled, AccountScope.current == owner, !suspendedHealthReplay.contains(owner),
+              !Self.hasPendingDisconnect(owner: owner) else { throw CancellationError() }
+        return try await ImportStorage.root(owner: owner)
+    }
 
     /// Sources whose raw rows never reach Postgres.
     ///
@@ -176,6 +186,13 @@ actor SyncService {
     @discardableResult
     func push(source: String, records: [DistilledRecord], expectedOwner: String? = nil) async -> String? {
         guard !Self.localOnlySources.contains(source) else { return nil }
+        let owner = expectedOwner ?? AccountScope.current
+        let root: String?
+        do {
+            root = source == "user" ? nil : try await importRoot(owner: owner)
+        } catch {
+            return error.localizedDescription
+        }
         let sendable = records.filter {
             !Self.localOnlyTypes.contains("\($0.source)/\($0.dataType)")
         }
@@ -206,10 +223,10 @@ actor SyncService {
             return lastError
         }
 
-        if let expectedOwner {
-            guard await SupabaseAuth.shared.userID == expectedOwner, AccountScope.current == expectedOwner,
-                  !suspendedHealthReplay.contains(expectedOwner) else {
-                return "Your Apple Health upload is waiting for the original account."
+        if root != nil || expectedOwner != nil {
+            guard await SupabaseAuth.shared.userID == owner, AccountScope.current == owner,
+                  !Task.isCancelled, !suspendedHealthReplay.contains(owner) else {
+                return "This upload is waiting for the original account."
             }
         }
 
@@ -218,7 +235,8 @@ actor SyncService {
             _ = try await post(
                 path: "rest/v1/rpc/append_source_records",
                 token: token,
-                body: ["p_source": source, "p_records": payload]
+                body: ["p_source": source, "p_records": payload],
+                importRoot: root
             )
             lastError = nil
             return nil
@@ -387,12 +405,19 @@ actor SyncService {
     /// would read as never connected the moment its raw rows stop being kept.
     @discardableResult
     func pushConnection(source: String, recordCount: Int) async -> String? {
+        let owner = AccountScope.current
+        let root: String?
+        do {
+            root = source == "user" ? nil : try await importRoot(owner: owner)
+        } catch {
+            return error.localizedDescription
+        }
         guard let token = await SupabaseAuth.shared.validAccessToken() else {
             lastError = await SupabaseAuth.shared.lastTokenFailure?.message
                 ?? "your session couldn't be refreshed."
             return lastError
         }
-        guard let userID = await SupabaseAuth.shared.userID else {
+        guard let userID = await SupabaseAuth.shared.userID, userID == owner, !Task.isCancelled else {
             lastError = "you're not signed in."
             return lastError
         }
@@ -407,7 +432,8 @@ actor SyncService {
                     "last_distilled_at": ISO8601DateFormatter().string(from: Date()),
                     "record_count": recordCount
                 ]],
-                prefer: "resolution=merge-duplicates,return=minimal"
+                prefer: "resolution=merge-duplicates,return=minimal",
+                importRoot: root
             )
             lastError = nil
             return nil
@@ -427,6 +453,13 @@ actor SyncService {
         averageDailySteps: Int?,
         expectedOwner: String? = nil
     ) async -> String? {
+        let owner = expectedOwner ?? AccountScope.current
+        let root: String
+        do {
+            root = try await importRoot(owner: owner)
+        } catch {
+            return error.localizedDescription
+        }
         guard let token = await SupabaseAuth.shared.validAccessToken() else {
             lastError = await SupabaseAuth.shared.lastTokenFailure?.message
                 ?? "your session couldn't be refreshed."
@@ -437,8 +470,8 @@ actor SyncService {
             return lastError
         }
 
-        if let expectedOwner, userID != expectedOwner || AccountScope.current != expectedOwner
-            || suspendedHealthReplay.contains(expectedOwner) {
+        if Task.isCancelled || userID != owner || AccountScope.current != owner
+            || suspendedHealthReplay.contains(owner) {
             return "Your Apple Health upload is waiting for the original account."
         }
 
@@ -458,7 +491,8 @@ actor SyncService {
                 path: "rest/v1/health_signals",
                 token: token,
                 body: [signals],
-                prefer: "return=minimal"
+                prefer: "return=minimal",
+                importRoot: root
             )
 
             // Appended, never replaced. An earlier version of this deleted the
@@ -474,7 +508,8 @@ actor SyncService {
                     body: sports.map {
                         ["user_id": userID, "sport": $0.name, "sessions": $0.sessions, "minutes": $0.minutes]
                     },
-                    prefer: "return=minimal"
+                    prefer: "return=minimal",
+                    importRoot: root
                 )
             }
             lastError = nil
@@ -615,110 +650,36 @@ actor SyncService {
         return nil
     }
 
-    /// **Built with `URLComponents`, not by appending a string.**
-    /// `appendingPathComponent` escapes the `?`, so
-    /// `distilled_records?source=eq.youtube` becomes a request for a table
-    /// literally named that — PostgREST answers 404 and the filter never
-    /// applies. Getting it wrong the other way would be worse: a DELETE that
-    /// reached the table with no filter at all.
-    /// Erases every distillation this account has, and the derived health
-    /// figures with it.
-    ///
-    /// **Behind "Disconnect all", which is one action rather than five.**
-    /// `deleteSource` handles one source at a time and is still what the
-    /// per-source controls use; this is the whole lot, including sources that
-    /// were connected on another device and are not in this one's
-    /// `knownConnections`. Deleting only what the phone remembers would leave
-    /// rows nobody could see and nobody could remove.
-    ///
-    /// `health_signals` and `health_sports` are included because they are the
-    /// only thing Health leaves behind — the raw samples were never uploaded,
-    /// so without these two a disconnected Health account would keep answering
-    /// for the chronotype and the sport levels on the profile.
-    ///
-    /// Returns nil on success or the first failure's message. Reported rather
-    /// than swallowed: somebody who asked for everything to go and got a
-    /// partial result must not be told it worked.
-    func deleteEverything() async -> String? {
-        guard let token = await SupabaseAuth.shared.validAccessToken() else {
-            lastError = "Not signed in."
-            return lastError
-        }
-        // Read *after* the token: the refresh is what fills the id in on a cold
-        // launch, and reading it first reports "not signed in" for a session
-        // that is merely not restored yet.
-        guard let userID = await SupabaseAuth.shared.userID else {
-            lastError = "No account id."
-            return lastError
+    static func hasPendingDisconnect(owner: String) -> Bool {
+        ImportStorage.hasPendingReset(owner: owner)
+    }
+
+    static func finishPendingDisconnect(owner: String) {
+        ImportStorage.finishReset(owner: owner)
+    }
+
+    /// The server acknowledges the transaction that also queued file cleanup.
+    func deleteEverything(expectedOwner owner: String) async -> String? {
+        guard await SupabaseAuth.shared.currentUserID() == owner, AccountScope.current == owner else {
+            return "Sign in to the account you want to disconnect."
         }
 
-        // **`user` rows are kept, and the distinction is the whole point of the
-        // control.** *Disconnect all* means every distillation — what the app
-        // read out of other apps — and not the profile somebody typed into this
-        // one. `IdentitySummary` builds age, gender, education, occupation, bio
-        // and both communication bands from `source == "user"` records, so
-        // deleting them signed a person out of their own answers: they came
-        // back to a profile with no school and no occupation, having asked only
-        // for their music and calendar to go.
-        //
-        // Health's `age` and `biological_sex` *are* distilled and do go, along
-        // with the derived figures below; the entered values outrank them in
-        // `IdentitySummary` anyway, so what a person typed still shows.
-        for table in ["distilled_records", "source_connections"] {
-            do {
-                _ = try await delete(
-                    table: table, filter: ("user_id", userID),
-                    excluding: ("source", "user"), token: token
-                )
-            } catch {
-                lastError = error.localizedDescription
-                return lastError
-            }
+        do {
+            try await ImportStorage.shared.disconnect(owner: owner)
+            lastError = nil
+            return nil
+        } catch {
+            lastError = error.localizedDescription
+            return lastError
         }
-
-        // Neither table has a `source` column, and both hold only derived
-        // Health figures — the raw samples were never uploaded, so without
-        // these a disconnected Health account keeps answering for the
-        // chronotype and the sport levels.
-        for table in ["health_signals", "health_sports"] {
-            do {
-                _ = try await delete(table: table, filter: ("user_id", userID), token: token)
-            } catch {
-                lastError = error.localizedDescription
-                return lastError
-            }
-        }
-        lastError = nil
-        return nil
     }
 
     private func delete(table: String, source: String, token: String) async throws -> Data {
-        try await delete(table: table, filter: ("source", source), token: token)
-    }
-
-    private func delete(
-        table: String,
-        filter: (column: String, value: String),
-        excluding: (column: String, value: String)? = nil,
-        token: String
-    ) async throws -> Data {
         var components = URLComponents(
             url: AppConfig.supabaseURL.appendingPathComponent("rest/v1/\(table)"),
             resolvingAgainstBaseURL: false
         )
-        // **`URLComponents`, and both filters go through it.** The `?` in a
-        // PostgREST query is not a path component: `appendingPathComponent`
-        // escapes it and asks for a table with a question mark in its name,
-        // which 404s. The unlucky version of that mistake is a DELETE that
-        // reaches the table with no filter at all.
-        components?.queryItems = [
-            URLQueryItem(name: filter.column, value: "eq.\(filter.value)")
-        ]
-        if let excluding {
-            components?.queryItems?.append(
-                URLQueryItem(name: excluding.column, value: "neq.\(excluding.value)")
-            )
-        }
+        components?.queryItems = [URLQueryItem(name: "source", value: "eq.\(source)")]
         guard let url = components?.url else {
             throw SyncError.server("Could not form the delete request.")
         }
@@ -743,7 +704,8 @@ actor SyncService {
         path: String,
         token: String,
         body: Any,
-        prefer: String? = nil
+        prefer: String? = nil,
+        importRoot: String? = nil
     ) async throws -> Data {
         var request = URLRequest(url: AppConfig.supabaseURL.appendingPathComponent(path))
         request.httpMethod = "POST"
@@ -751,6 +713,7 @@ actor SyncService {
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if let prefer { request.setValue(prefer, forHTTPHeaderField: "Prefer") }
+        if let importRoot { request.setValue(importRoot, forHTTPHeaderField: "x-written-import-root") }
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
         let (data, response) = try await URLSession.shared.data(for: request)

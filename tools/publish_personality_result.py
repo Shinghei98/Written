@@ -15,11 +15,14 @@ def _publish(conn, owner, proof, digest):
     # summary. Lock before looking up the latest import so a reconnect cannot race us.
     conn.execute("set local time zone 'UTC'")
     links = conn.execute("""
-        select c.source, to_jsonb(c)->>'last_distilled_at'
+        select c.source, case when c.source='photos' and exists (
+            select from private.personality_photo_cutoffs p
+             where p.user_id=c.user_id and p.import_id=%s::uuid
+          ) then to_jsonb(c)->>'connected_at' else to_jsonb(c)->>'last_distilled_at' end
         from public.source_connections c
         where c.user_id = %s and c.source = any(%s)
         order by c.source for update of c
-    """, (owner, sorted(SUPPORTED))).fetchall()
+    """, (proof["chatgpt_import_id"], owner, sorted(SUPPORTED))).fetchall()
     if sha256(_json(sorted(links)).encode()).hexdigest() != proof["connection_digest"]:
         raise ValueError("Connections changed after preparation")
     # A superseded build 75 preset is bound into the signed proof. A later
@@ -30,9 +33,9 @@ def _publish(conn, owner, proof, digest):
         where d.user_id = %s and d.source = 'chatgpt' and d.data_type = 'personality_v4'
           and d.item_id = 'current' and d.removed_at is null
           and private.profile_test_eligible(d.user_id)
-          and exists (select from storage.objects where bucket_id = 'library-photos'
+          and exists (select from private.current_import_objects where bucket_id = 'library-photos'
                       and name = d.user_id::text || '/internal-import.json')
-          and (select coalesce(version, '') from storage.objects where bucket_id = 'library-photos'
+          and (select coalesce(version, '') from private.current_import_objects where bucket_id = 'library-photos'
                and name = d.user_id::text || '/recall-consent.json') is not distinct from %s::text
     """, (owner, proof.get("superseded_preset_version"))).fetchone()
     import_id = proof["chatgpt_import_id"]

@@ -60,3 +60,42 @@ class CardReport(TestCase):
         self.assertIn('href="#claim-0">C1</a>', page)
         self.assertNotIn('id="questions"', page)
         self.assertNotIn("revealLinkedRecord", page)
+
+    def test_terms_preserve_scoped_actions_evidence_and_original_anchors(self):
+        third = dict(self.report["claims"][1], id="C3", label="Same name", reason="Separate work")
+        watched = dict(self.report["claims"][0], label="Aster & Moss", ontology={"action": "watched"})
+        read = dict(self.report["claims"][1], label="Aster in Winter", ontology={"action": "read"},
+                    reason="Reading log", confidence="supported",
+                    grouped_signals=[dict(label="Library note", confidence="tentative",
+                                          ids=self.report["claims"][1]["ids"])])
+        terms = [dict(term_id="work-1", term_label=watched["label"], claim_ids=["C2&", "C1"]),
+                 dict(term_id=None, term_label="Same name", claim_ids=["C3"])]
+        page = render(dict(self.report, claims=[watched, third, read], terms=terms))
+        self.assertEqual(page.count('<section class="term-group"'), 1)
+        group = page.split('<section class="term-group"', 1)[1].split("</section>", 1)[0]
+        self.assertIn('<h3 id="term-0">Aster &amp; Moss</h3>', group)
+        self.assertEqual(group.count("Aster &amp; Moss"), 1)
+        first, second = group.split('id="claim-0"', 1)
+        self.assertIn('id="claim-2"', first)
+        self.assertIn("<h4>Read · Aster in Winter</h4>", first)
+        self.assertIn("Reading log", first)
+        self.assertIn("Library note", first)
+        self.assertIn('E2&quot;&gt;&lt;img src=x&gt;', first)
+        self.assertNotIn("<dd>E1</dd>", first)
+        self.assertIn("<h4>Watched</h4>", second)
+        self.assertIn("<dd>E1</dd>", second)
+        self.assertNotIn("Reading log", second)
+        self.assertNotIn("Same name", group)
+        for index in range(3):
+            self.assertEqual(page.count(f'id="claim-{index}"'), 1)
+        self.assertIn('href="#claim-2">C2&amp;</a>', page)
+        self.assertIn('<h3>Same name</h3>', page)
+
+    def test_term_index_rejects_missing_duplicate_or_unknown_claims(self):
+        term = dict(term_id="work-1", term_label="Title", claim_ids=["C1", "C2&"])
+        for terms in ([], [dict(term, claim_ids=["C1"])], [term, term],
+                      [dict(term, claim_ids=["C1", "C1"])], [dict(term, claim_ids=["missing"])],
+                      [dict(term, term_id=None)], [dict(term, term_label="")],
+                      [dict(term, claim_ids=["C1"]), dict(term, claim_ids=["C2&"])]):
+            with self.subTest(terms=terms), self.assertRaises(ValueError):
+                render(dict(self.report, terms=terms))

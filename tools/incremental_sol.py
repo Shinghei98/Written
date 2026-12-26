@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from contextlib import contextmanager
+from enum import IntEnum
 from hashlib import sha256
 import hmac
 from pathlib import Path
@@ -21,6 +22,14 @@ import direct_claims
 from written_ontology import observation_rows
 from written_ontology import sol_recall as recall
 from written_ontology.sol_pipeline import _json
+
+
+class StoryPhase(IntEnum):
+    # Gathering (1) belongs to the phone and the queued job.
+    READING = 2
+    UNDERSTANDING = 3
+    CONSOLIDATING = 4
+
 
 class ReaderSlots:
     """Bound concurrent readers across pilot participants."""
@@ -127,7 +136,7 @@ def visual_job(cards, scans, paths):
 
 class Session:
     """One complete import. Private root and secret belong to one project and owner."""
-    def __init__(self, root: Path, secret: bytes, *, ontology=sol.DIRECT, exhausted=None):
+    def __init__(self, root: Path, secret: bytes, *, ontology=sol.DIRECT, exhausted=None, confirmed_swipes=None):
         if ontology != sol.DIRECT:
             raise ValueError("Only direct evidence discovery is supported")
         if len(secret) < 16:
@@ -139,6 +148,8 @@ class Session:
             raise ValueError("Private response cache required")
         self.stats = defaultdict(Counter)
         self.phases = {}
+        self.report_story_phase = None
+        self.confirmed_swipes = confirmed_swipes
         self.metrics_lock = threading.Lock()
         self.coverage = []
         self.ontology = ontology
@@ -344,9 +355,14 @@ class Session:
             evidence = recall.investigable(observed)
             if not evidence:
                 raise sol.RequestExhausted("no-resolved-observations")
-            job = direct_claims.investigation(list(evidence.values()))
+            prior = self.confirmed_swipes({row["source"] for row in evidence.values()}) if self.confirmed_swipes else ()
+            job = direct_claims.investigation(list(evidence.values()), confirmed_swipes=prior)
+            if self.report_story_phase:
+                self.report_story_phase(StoryPhase.UNDERSTANDING)
             result = self.read(job, cache, verify)
             mark("global")
+            if self.report_story_phase:
+                self.report_story_phase(StoryPhase.CONSOLIDATING)
             investigation = dict(received=len(evidence), unresolved=len(observed)-len(evidence),
                                  findings=len(result["claims"]))
             pool, citations = recall.stage_review(root, observed, result)

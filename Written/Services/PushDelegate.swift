@@ -45,6 +45,10 @@ final class PushDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCen
         return true
     }
 
+    func applicationProtectedDataDidBecomeAvailable(_ application: UIApplication) {
+        LibraryPhotoUploader.resumeIfOwed(afterUnlock: true)
+    }
+
     /// iOS woke the app because background uploads finished; their results are
     /// delivered to `BackgroundUploads`, which calls this back when done.
     func application(
@@ -54,8 +58,7 @@ final class PushDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCen
     ) {
         guard identifier == BackgroundUploads.identifier else { completionHandler(); return }
         LibraryPhotoUploader.listen()
-        BackgroundUploads.shared.systemCompletion = completionHandler
-        BackgroundUploads.shared.reconnect()
+        BackgroundUploads.shared.handleEvents(completionHandler)
     }
 
     func application(

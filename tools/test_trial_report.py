@@ -106,11 +106,11 @@ class Reports(TestCase):
         self.assertEqual(trace.phone_key("12345678-1234-4000-8000-123456789ABC","Q1234567890abcdef12345678"),
                          "fed4f04fd765d4c558720a87b7310837")
         c,_ = packet()
-        owner,batch,qid,text,proof,_,answer,at,edited = response(c)
+        owner,batch,qid,text,proof,_,answer,at,edited,favourite = response(c, favourite=True)
         db = Mock()
-        db.execute.side_effect = [[(TOKEN,qid,text,proof,answer,at,1,False,edited)],[("add",1)]]
+        db.execute.side_effect = [[(TOKEN,qid,text,proof,answer,at,1,False,edited,favourite)],[("add",1)]]
         receipt = proof["receipt"]
-        manifest = dict(sha256="candidate",answer_versions={receipt:swipe_feedback.answer_version(receipt,at)},
+        manifest = dict(sha256="candidate",answer_versions={receipt:swipe_feedback.answer_version(receipt,at,True)},
                         targets=dict(interest=[receipt],experience=[]))
         history = trial.ledger(db,owner,batch,permission(),manifest,run="test")
         result = trial.reports([row("seal_committed",1,batch=BATCH,questions=["opaque"])],device(),history)
@@ -120,6 +120,9 @@ class Reports(TestCase):
         self.assertEqual(result["learning"]["device"]["counts"]["swipe_without_receipt"],0)
         self.assertIn("unmatched_predictions",result["learning"]["warnings"])
         self.assertEqual(history["fitted"],dict(interest=1))
+        self.assertTrue(next(iter(history["receipts"].values()))["favourite"])
+        self.assertEqual(history["effective_answers"], {"yes": 1})
+        self.assertEqual(history["effective_favourites"], 1)
         self.assertEqual(history["training_status"],{"eligible":1})
         self.assertEqual(history["edit_operations"],{"add":1})
         self.assertEqual(result["timing"]["phone"]["paste_to_30_received_s"],1.1)
@@ -127,9 +130,9 @@ class Reports(TestCase):
 
     def test_hidden_answer_and_changed_token_cannot_be_misassigned(self):
         c,_ = packet()
-        owner,batch,qid,text,proof,_,answer,at,edited = response(c)
+        owner,batch,qid,text,proof,_,answer,at,edited,favourite = response(c)
         db = Mock()
-        db.execute.side_effect = [[("replacement",qid,text,proof,answer,at,1,True,edited)],[]]
+        db.execute.side_effect = [[("replacement",qid,text,proof,answer,at,1,True,edited,favourite)],[]]
         history = trial.ledger(db,owner,batch,permission(),run="test")
         phone,_ = trial.phone_report(device(),BATCH,history)
         self.assertEqual(phone["counts"]["swipe_without_receipt"],1)

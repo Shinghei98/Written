@@ -39,9 +39,9 @@ def packet():
     return card, raw
 
 
-def response(card, answer="yes", *, alias=None, day=1, edited=False):
+def response(card, answer="yes", *, alias=None, day=1, edited=False, favourite=False):
     return (UUID(OWNER),UUID(IMPORT),card["id"],card["question"],card["provenance"],
-            alias or card["concept_key"],answer,datetime(2026,1,day,tzinfo=timezone.utc),edited)
+            alias or card["concept_key"],answer,datetime(2026,1,day,tzinfo=timezone.utc),edited,favourite)
 
 
 def review(n, operation, *, source="K", revision=REV, owner=OWNER):

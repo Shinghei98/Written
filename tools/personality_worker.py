@@ -34,16 +34,19 @@ from psycopg.types.json import Jsonb
 import export_internal_recall as ex
 import claim_review
 import card_delivery
+import origin_match
 import personality_reply
 from source_verification import SourceGuard, Changed as SourcesChanged
 import swipe_receipts
 import source_files
 import sol_workload as workload
-from photo_verification import PENDING_SQL, Verifier, SnapshotReads, read_controls, controls_snapshot
+from photo_verification import (PENDING_SQL, PHOTO_SCOPE_SQL, CutoffFiles, Verifier, SnapshotReads,
+                                bind_files, read_controls, controls_snapshot)
 from private_storage import PrivateStorage, StorageFailure, is_manifest_page, manifest_pages
-from prepare_internal_recall import PHOTO_VISIBILITY, PILOT_PHOTO_LIMIT, PILOT_PHOTO_POLICY, _bytes, prepare
+from prepare_internal_recall import PHOTO_VISIBILITY, LEGACY_PHOTO_POLICY, PILOT_PHOTO_POLICY, _bytes, prepare
 from publish_personality_result import _publish, verified_proof, verified_receipt
 from run_sol_analysis import DIRECT, RequestExhausted
+from incremental_sol import Session, StoryPhase
 from written_ontology import sol_recall
 
 
@@ -64,9 +67,51 @@ def log(*args):
     print(time.strftime("%Y-%m-%d %H:%M:%S"), *args, flush=True)
 
 
+def advance_story_phase(project, job, phase):
+    """A retry can only advance the same unfinished job. Progress is advisory."""
+    try:
+        with project.connection(write=True) as db:
+            db.execute("""
+                update private.personality_jobs set story_phase=%s
+                 where user_id=%s and import_id=%s and revision=%s and completed_at is null
+                   and story_phase<%s
+            """, (int(phase), project.owner, job["import_id"], job["revision"], int(phase)))
+    except psycopg.Error as error:
+        log("Could not report story phase", phase, type(error).__name__)
+
+
 def check_selection(db):
     check(db.execute("select private.personality_card_selection()").fetchone() == (card_delivery.SELECTION,),
           "Database and worker card policies differ")
+
+
+def confirmed_swipes(db, owner, sources):
+    """Owner-local confirmations for one investigation. Only send question and strength."""
+    rows = db.execute("""
+        select f.import_id,f.question_id,f.question,f.favourite,h.provenance
+          from private.personality_confirmed_swipes(%s) f
+          join private.personality_response_history h
+            on (h.user_id,h.import_id,h.question_id)=(%s,f.import_id,f.question_id)
+          join private.personality_question_evidence d
+            on (d.user_id,d.import_id,d.question_id,d.receipt)=(h.user_id,h.import_id,h.question_id,f.receipt)
+         order by f.question_id,f.import_id
+    """, (owner, owner)).fetchall()
+    return verified_confirmations(rows, owner, sources)
+
+
+def verified_confirmations(rows, owner, sources):
+    """Only verified, in-scope owner responses may reach either reader."""
+    confirmed = []
+    for batch, qid, question, favourite, trace in rows:
+        try:
+            swipe_receipts.verify(trace, owner, batch, qid, question)
+        except (ValueError, KeyError, TypeError, AttributeError):
+            continue
+        cited_sources = {r["source"] for r in trace["records"]} | set(trace.get("dependencies", ()))
+        cited_sources.update(s for link in trace["bindings"] for s in link.get("sources", ()))
+        if cited_sources <= sources:
+            confirmed.append((question, favourite))
+    return tuple(confirmed)
 
 
 def database(project):
@@ -170,7 +215,7 @@ class Project:
         self.exhausted = set()
         self.paused_job = None
         self.storage = PrivateStorage(self.project, self.owner)
-        self.verifier = Verifier(self.owner, lambda: database(self.project))
+        self.verifier = Verifier(self.owner, lambda: database(self.project), self.storage)
         self.key = self.root/"owner.key"
         check(self.key.stat().st_mode & 0o077 == 0 and len(_bytes(self.key)) >= 32, "Missing private key")
         # Isolate old response, OCR, and JPEG caches even for identical requests.
@@ -182,9 +227,11 @@ class Project:
               "Private cache required")
 
     def session(self):
-        from incremental_sol import Session
+        def prior(sources):
+            with self.connection() as db:
+                return confirmed_swipes(db, self.owner, sources)
         return Session(self.cache_root, self.cache_secret, ontology=DIRECT,
-                       exhausted=getattr(self, "exhausted", None))
+                       exhausted=getattr(self, "exhausted", None), confirmed_swipes=prior)
 
     @contextmanager
     def reuse_connections(self):
@@ -254,20 +301,32 @@ class Project:
         latest = self.verifier.read(job=job)
         return files if files == latest else latest
 
+    def _inventory(self, db, sql, params, *, photos=False):
+        # Bind the download folder in the same snapshot as the object versions.
+        with db.pipeline():
+            scope = db.execute(PHOTO_SCOPE_SQL if photos else "select private.import_storage_root(%s)",
+                               (self.owner,))
+            rows = db.execute(sql, params)
+        files = {name: [version, size] for name, version, size in rows}
+        if photos:
+            return bind_files(self.storage, scope.fetchone(), files)
+        self.storage.bind(scope.fetchone()[0])
+        return files
+
     def files(self, db):
-        return {name: [version,size] for name,version,size in db.execute("""
+        return self._inventory(db, """
             select split_part(name, '/', 2), version, (metadata->>'size')::bigint
-            from storage.objects where bucket_id='library-photos'
+            from private.current_import_objects where bucket_id='library-photos'
             and name like %s and name ~ '^[^/]+/[^/]+$'
-        """, (str(self.owner) + "/%",))}
+        """, (str(self.owner) + "/%",), photos=True)
 
     def control_files(self, db):
         """Read just this owner's consent and import versions for a source check."""
-        return {name: [version, size] for name, version, size in db.execute("""
+        return self._inventory(db, """
             select split_part(name, '/', 2), version, (metadata->>'size')::bigint
-            from storage.objects where bucket_id='library-photos'
+            from private.current_import_objects where bucket_id='library-photos'
             and name in (%s, %s)
-        """, (f"{self.owner}/{ex.IMPORT}", f"{self.owner}/{ex.DECISION}"))}
+        """, (f"{self.owner}/{ex.IMPORT}", f"{self.owner}/{ex.DECISION}"))
 
     def download(self, dest, name):
         start = workload._ms()
@@ -283,6 +342,7 @@ class Live(ex.Supabase):
     """Reuse the same ownership, withdrawal, source and evidence checks as manual exports."""
     def __init__(self, project, db, inventory, objects):
         self.project, self.db, self.inventory = project, db, inventory
+        self.photo_cutoff = isinstance(inventory, CutoffFiles)
         self.local = {p.name:p for p in objects.rglob("*") if p.is_file()}
 
     def query(self, sql, *params):
@@ -293,6 +353,9 @@ class Live(ex.Supabase):
         raw = _bytes(self.local[name])
         check(len(raw) == self.inventory[name][1], "Storage size mismatch")
         if name == source_files.MANIFEST:
+            if self.photo_cutoff:
+                check(raw == self.inventory.manifest, "Frozen photo manifest changed")
+                return raw
             from private_storage import expand_manifest
             return expand_manifest(raw, lambda page: self.storage(owner, page))
         return raw
@@ -307,8 +370,9 @@ class Live(ex.Supabase):
                 check(source_files.MANIFEST in self.inventory, "Waiting for photo manifest")
                 manifest = source_files._manifest(self, owner)
                 count = manifest.get("count")
-                check(manifest.get("selection") == PILOT_PHOTO_POLICY and type(count) is int
-                      and count == len(manifest["photos"]) <= PILOT_PHOTO_LIMIT,
+                selection = manifest.get("selection")
+                check(type(count) is int and count == len(manifest["photos"])
+                      and (selection == PILOT_PHOTO_POLICY or (selection == LEGACY_PHOTO_POLICY and count <= 500)),
                       "Waiting for the current pilot photo inventory")
                 # Place lookups may retry independently after the final upload.
                 check(not manifest.get("photos_still_to_upload"), "Waiting for photo uploads")
@@ -396,8 +460,10 @@ def job_folder(root, job):
 def _refresh_files(project, job, objects, files, latest, *, staging=False):
     """Prove refreshed controls equivalent before accepting their Storage versions."""
     if files == latest:
-        return files
+        return latest
     changed = {name for name in files.keys() | latest.keys() if files.get(name) != latest.get(name)}
+    if source_files.MANIFEST in changed and isinstance(latest, CutoffFiles):
+        raise Rebuild("Frozen photo manifest changed")
     if any(map(is_manifest_page, changed)):
         # An incoming index is published last. Until then its pages do not
         # belong to this job. Every page in the current index remains pinned.
@@ -449,7 +515,8 @@ def objects_for(project, folder, job, files):
         check(saved["job"] == job, "Different import")
         # The original export and photo receipt pin the exact manifest bytes,
         # whose size may differ from a verified timestamp-only rewrite.
-        return saved["files"], _refresh_files(project, job, objects, saved["files"], files)
+        latest = _refresh_files(project, job, objects, saved["files"], files)
+        return (latest if isinstance(latest, CutoffFiles) else saved["files"]), latest
     # Never expose a partial transfer as a ready folder, even after interruption.
     with tempfile.TemporaryDirectory(dir=folder) as scratch:
         fresh = Path(scratch)/"objects"
@@ -458,8 +525,9 @@ def objects_for(project, folder, job, files):
         # Read only the current control documents and explicitly listed images.
         controls = {ex.IMPORT, ex.DECISION, source_files.MANIFEST} & files.keys()
         with ThreadPoolExecutor(max_workers=3) as pool:
-            list(pool.map(lambda name: project.download(fresh/name, name), sorted(controls)))
-        if source_files.MANIFEST in controls:
+            list(pool.map(lambda name: source_files.read_control(project, files, fresh/name, name),
+                          sorted(controls)))
+        if source_files.MANIFEST in controls and not isinstance(files, CutoffFiles):
             pages = source_files._manifest_controls(project, files, _bytes(fresh/source_files.MANIFEST))
             for name, path in pages.items():
                 os.link(path, fresh/name)
@@ -630,10 +698,14 @@ def finish(project, folder, job, *, verification=None):
     if verification is None:
         current(project, folder, job)
 
+    guard = verification or send_guard(project, job)
     with workload.selection(project, "sealed"):
-        cards, review = focused_deck(folder, digest, verification or send_guard(project, job),
+        cards, review = focused_deck(folder, digest, guard,
                                      owner=owner,
                                      directory=getattr(project, "name_directory", None))
+    # This is the same filtered inventory used for the exact review. Never
+    # consult previous imports, the general investigator's guesses or swipes.
+    origin = origin_match.agreed_city(review[1].values(), guard) if review else None
     if verification is None:
         _, files = current(project, folder, job)
     else:
@@ -651,6 +723,14 @@ def finish(project, folder, job, *, verification=None):
         check(done.rowcount == 1, "Job changed before completion")
         check(_replace_questions(db, owner, job["import_id"], job["revision"], cards, digest, review),
               "Question queue changed before completion")
+        if origin:
+            # Replacing a review recreates this private header. An abstention
+            # therefore clears the previous choice, even for the same digest.
+            saved = db.execute("""
+                update private.personality_claim_reports set origin_city=%s, origin_country=%s
+                where user_id=%s and import_id=%s and revision=%s and prediction_sha256=%s
+            """, (origin.city, origin.country, owner, job["import_id"], job["revision"], digest))
+            check(saved.rowcount == 1, "Origin review changed before completion")
     workload.delivered(project, "seal_committed", job["import_id"], cards)
     with tempfile.TemporaryDirectory(dir=project.root) as tmp:
         latest = Path(tmp)/"latest.json"
@@ -724,6 +804,7 @@ def drain(project, *, check_only=False):
             started = time.monotonic()
             verification = SourceGuard(project, lambda: database(project.project), job=job)
             lifetime.callback(verification.close)
+            advance_story_phase(project, job, StoryPhase.READING)
             run = prepare_job(project, folder, job, verification=verification)
             prepared = time.monotonic()
             workload.event(project, "job_prepared")
@@ -732,11 +813,14 @@ def drain(project, *, check_only=False):
                     sol_recall.check_verification(run)
                 except (ValueError, OSError, KeyError, TypeError) as exc:
                     raise Rebuild("Invalid or outdated verification marker") from exc
+                advance_story_phase(project, job, StoryPhase.CONSOLIDATING)
             else:
                 from run_sol_analysis import analyze
                 # Slow downloads or OCR may have outlived the original snapshot.
                 verification(force=True)
-                analyze(run, before_send=verification, incremental=project.session(), ontology=DIRECT)
+                session = project.session()
+                session.report_story_phase = lambda phase: advance_story_phase(project, job, phase)
+                analyze(run, before_send=verification, incremental=session, ontology=DIRECT)
             analyzed = time.monotonic()
             workload.event(project, "job_analyzed")
             finish(project, folder, job, verification=verification)
@@ -782,6 +866,9 @@ def watch(project, *, stop=None):
                 _failure(exc)
                 stop.wait(delay)
                 delay = min(900, delay * 2)
+            finally:
+                # A long-lived owner watcher may pick up a new import on the next poll.
+                project.storage.release()
 
 
 def launch_agent(project, *, script_path=None):
@@ -818,7 +905,17 @@ def main():
         if args.launch_agent:
             sys.stdout.buffer.write(launch_agent(project))
         elif args.watch:
-            watch(project)
+            import origin_art_worker
+            import sticker_worker
+            def connect():
+                return database(project.project)
+            art = origin_art_worker.start(connect, log)
+            pet = sticker_worker.start_pet(connect, project.project, log)
+            try:
+                watch(project)
+            finally:
+                art.set()
+                pet.set()
         else:
             drain(project, check_only=args.check)
     except BlockingIOError:

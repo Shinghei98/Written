@@ -1,0 +1,365 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		E901C4A930365E4200010001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E4200010002 /* Assets.xcassets */; };
+		E901C4A930365E4200010021 /* ClaimReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E4200010031 /* ClaimReview.swift */; };
+		E901C4A930365E4200010022 /* TermPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E4200010032 /* TermPolicy.swift */; };
+		E901C4A930365E4200010023 /* ReviewedTerms.swift in Sources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E4200010033 /* ReviewedTerms.swift */; };
+		E901C4A930365E4200010024 /* GardenIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E4200010034 /* GardenIdentity.swift */; };
+		E901C4A930365E4200010025 /* GardenPetSticker.swift in Sources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E4200010035 /* GardenPetSticker.swift */; };
+		E901C4A930365E4200010026 /* memory-sections.json in Resources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E4200010036 /* memory-sections.json */; };
+		E901C4A930365E4200010027 /* origin-art.json in Resources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E4200010037 /* origin-art.json */; };
+		E901C4A930365E4200010064 /* Modality.swift in Sources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E4200010065 /* Modality.swift */; };
+		E901C4A930365E4200010066 /* TreeState.swift in Sources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E4200010067 /* TreeState.swift */; };
+		E901C4A930365E4200010068 /* TreeSkeleton.swift in Sources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E4200010069 /* TreeSkeleton.swift */; };
+		E901C4A930365E420001006A /* TreeGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E420001006B /* TreeGeometry.swift */; };
+		E901C4A930365E420001006C /* TreeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E420001006D /* TreeView.swift */; };
+		E901C4A930365E420001006E /* PlantIllustration.swift in Sources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E420001006F /* PlantIllustration.swift */; };
+		E901C4A930365E4200010070 /* SeedlingArt.swift in Sources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E4200010071 /* SeedlingArt.swift */; };
+		E901C4A930365E4200010072 /* SeedlingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E4200010073 /* SeedlingView.swift */; };
+		E901C4A930365E4200010074 /* SaplingWarp.swift in Sources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E4200010075 /* SaplingWarp.swift */; };
+		E901C4A930365E4200010076 /* WarpedSaplingArt.swift in Sources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E4200010077 /* WarpedSaplingArt.swift */; };
+		E901C4A930365E4200010078 /* Rose.swift in Sources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E4200010079 /* Rose.swift */; };
+		E901C4A930365E420001007A /* RoseGarden.swift in Sources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E420001007B /* RoseGarden.swift */; };
+		E901C4A930365E420001007C /* BrandFont.swift in Sources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E420001007D /* BrandFont.swift */; };
+		E901C4A930365E420001007E /* GardenFilm.swift in Sources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E420001007F /* GardenFilm.swift */; };
+		E901C4A930365E4200010080 /* GardenCardReveal.swift in Sources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E4200010081 /* GardenCardReveal.swift */; };
+		E901C4A930365E4200010082 /* GardenStickerCover.swift in Sources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E4200010083 /* GardenStickerCover.swift */; };
+		E901C4A930365E4200010102 /* GardenStickerLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E4200010103 /* GardenStickerLayout.swift */; };
+		E901C4A930365E4200010084 /* GardenRuledNote.swift in Sources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E4200010085 /* GardenRuledNote.swift */; };
+		E901C4A930365E4200010086 /* NotebookPageCurl.swift in Sources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E4200010087 /* NotebookPageCurl.swift */; };
+		E901C4A930365E4200010088 /* GardenPostageStamp.swift in Sources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E4200010089 /* GardenPostageStamp.swift */; };
+		E901C4A930365E420001008A /* ClaimReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E420001008B /* ClaimReviewView.swift */; };
+		E901C4A930365E420001008C /* GardenMusicSticker.swift in Sources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E420001008D /* GardenMusicSticker.swift */; };
+		E901C4A930365E420001008E /* GardenHobbySticker.swift in Sources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E420001008F /* GardenHobbySticker.swift */; };
+		E901C4A930365E4200010090 /* HobbyVocabulary.swift in Sources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E4200010091 /* HobbyVocabulary.swift */; };
+		E901C4A930365E4200010092 /* RoseGlazes.jpg in Resources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E4200010093 /* RoseGlazes.jpg */; };
+		E901C4A930365E4200010094 /* SaplingWash.png in Resources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E4200010095 /* SaplingWash.png */; };
+		E901C4A930365E4200010096 /* SaplingArtPaths.bin in Resources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E4200010097 /* SaplingArtPaths.bin */; };
+		E901C4A930365E4200010098 /* GardenFilm.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E4200010099 /* GardenFilm.mp4 */; };
+		E901C4A930365E420001009A /* GardenPlacement.json in Resources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E420001009B /* GardenPlacement.json */; };
+		E901C4A930365E420001009C /* GardenAperture.png in Resources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E420001009D /* GardenAperture.png */; };
+		E901C4A930365E420001009E /* Quicksand-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E420001009F /* Quicksand-Regular.ttf */; };
+		E901C4A930365E42000100A0 /* Quicksand-OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E42000100A1 /* Quicksand-OFL.txt */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		E901C4A930365E4200010002 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = Assets.xcassets; path = Written/Assets.xcassets; sourceTree = "<group>"; };
+		E901C4A930365E4200010003 /* WrittenStaging.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = WrittenStaging.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		E901C4A930365E4200010031 /* ClaimReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ClaimReview.swift; path = Written/Services/ClaimReview.swift; sourceTree = "<group>"; };
+		E901C4A930365E4200010032 /* TermPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TermPolicy.swift; path = Written/Services/TermPolicy.swift; sourceTree = "<group>"; };
+		E901C4A930365E4200010033 /* ReviewedTerms.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ReviewedTerms.swift; path = Written/Services/ReviewedTerms.swift; sourceTree = "<group>"; };
+		E901C4A930365E4200010034 /* GardenIdentity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GardenIdentity.swift; path = Written/Services/GardenIdentity.swift; sourceTree = "<group>"; };
+		E901C4A930365E4200010035 /* GardenPetSticker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GardenPetSticker.swift; path = Written/Services/GardenPetSticker.swift; sourceTree = "<group>"; };
+		E901C4A930365E4200010036 /* memory-sections.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = "memory-sections.json"; path = "Written/Resources/memory-sections.json"; sourceTree = "<group>"; };
+		E901C4A930365E4200010037 /* origin-art.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = "origin-art.json"; path = "Written/Resources/origin-art.json"; sourceTree = "<group>"; };
+		E901C4A930365E4200010065 /* Modality.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Modality.swift; path = Written/Models/Modality.swift; sourceTree = "<group>"; };
+		E901C4A930365E4200010067 /* TreeState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TreeState.swift; path = Written/Models/TreeState.swift; sourceTree = "<group>"; };
+		E901C4A930365E4200010069 /* TreeSkeleton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TreeSkeleton.swift; path = Written/Models/TreeSkeleton.swift; sourceTree = "<group>"; };
+		E901C4A930365E420001006B /* TreeGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TreeGeometry.swift; path = Written/Views/Tree/TreeGeometry.swift; sourceTree = "<group>"; };
+		E901C4A930365E420001006D /* TreeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TreeView.swift; path = Written/Views/Tree/TreeView.swift; sourceTree = "<group>"; };
+		E901C4A930365E420001006F /* PlantIllustration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PlantIllustration.swift; path = Written/Views/Tree/PlantIllustration.swift; sourceTree = "<group>"; };
+		E901C4A930365E4200010071 /* SeedlingArt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SeedlingArt.swift; path = Written/Views/Tree/SeedlingArt.swift; sourceTree = "<group>"; };
+		E901C4A930365E4200010073 /* SeedlingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SeedlingView.swift; path = Written/Views/Tree/SeedlingView.swift; sourceTree = "<group>"; };
+		E901C4A930365E4200010075 /* SaplingWarp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SaplingWarp.swift; path = Written/Views/Tree/SaplingWarp.swift; sourceTree = "<group>"; };
+		E901C4A930365E4200010077 /* WarpedSaplingArt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = WarpedSaplingArt.swift; path = Written/Views/Tree/WarpedSaplingArt.swift; sourceTree = "<group>"; };
+		E901C4A930365E4200010079 /* Rose.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Rose.swift; path = Written/Views/Tree/Rose.swift; sourceTree = "<group>"; };
+		E901C4A930365E420001007B /* RoseGarden.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RoseGarden.swift; path = Written/Views/Tree/RoseGarden.swift; sourceTree = "<group>"; };
+		E901C4A930365E420001007D /* BrandFont.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = BrandFont.swift; path = Written/Views/BrandFont.swift; sourceTree = "<group>"; };
+		E901C4A930365E420001007F /* GardenFilm.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GardenFilm.swift; path = Written/Views/GardenFilm.swift; sourceTree = "<group>"; };
+		E901C4A930365E4200010081 /* GardenCardReveal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GardenCardReveal.swift; path = Written/Views/GardenCardReveal.swift; sourceTree = "<group>"; };
+		E901C4A930365E4200010083 /* GardenStickerCover.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GardenStickerCover.swift; path = Written/Views/GardenStickerCover.swift; sourceTree = "<group>"; };
+		E901C4A930365E4200010103 /* GardenStickerLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GardenStickerLayout.swift; path = Written/Views/GardenStickerLayout.swift; sourceTree = "<group>"; };
+		E901C4A930365E4200010085 /* GardenRuledNote.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GardenRuledNote.swift; path = Written/Views/GardenRuledNote.swift; sourceTree = "<group>"; };
+		E901C4A930365E4200010087 /* NotebookPageCurl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NotebookPageCurl.swift; path = Written/Views/NotebookPageCurl.swift; sourceTree = "<group>"; };
+		E901C4A930365E4200010089 /* GardenPostageStamp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GardenPostageStamp.swift; path = Written/Views/GardenPostageStamp.swift; sourceTree = "<group>"; };
+		E901C4A930365E420001008B /* ClaimReviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ClaimReviewView.swift; path = Written/Views/ClaimReviewView.swift; sourceTree = "<group>"; };
+		E901C4A930365E420001008D /* GardenMusicSticker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GardenMusicSticker.swift; path = Written/Services/GardenMusicSticker.swift; sourceTree = "<group>"; };
+		E901C4A930365E420001008F /* GardenHobbySticker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GardenHobbySticker.swift; path = Written/Services/GardenHobbySticker.swift; sourceTree = "<group>"; };
+		E901C4A930365E4200010091 /* HobbyVocabulary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = HobbyVocabulary.swift; path = Written/Services/HobbyVocabulary.swift; sourceTree = "<group>"; };
+		E901C4A930365E4200010093 /* RoseGlazes.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; name = RoseGlazes.jpg; path = Written/Views/Tree/RoseGlazes.jpg; sourceTree = "<group>"; };
+		E901C4A930365E4200010095 /* SaplingWash.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = SaplingWash.png; path = Written/Views/Tree/SaplingWash.png; sourceTree = "<group>"; };
+		E901C4A930365E4200010097 /* SaplingArtPaths.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; name = SaplingArtPaths.bin; path = Written/Views/Tree/SaplingArtPaths.bin; sourceTree = "<group>"; };
+		E901C4A930365E4200010099 /* GardenFilm.mp4 */ = {isa = PBXFileReference; lastKnownFileType = file; name = GardenFilm.mp4; path = Written/Resources/GardenFilm.mp4; sourceTree = "<group>"; };
+		E901C4A930365E420001009B /* GardenPlacement.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = GardenPlacement.json; path = Written/Resources/GardenPlacement.json; sourceTree = "<group>"; };
+		E901C4A930365E420001009D /* GardenAperture.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = GardenAperture.png; path = Written/Resources/GardenAperture.png; sourceTree = "<group>"; };
+		E901C4A930365E420001009F /* Quicksand-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "Quicksand-Regular.ttf"; path = "Written/Resources/Fonts/Quicksand-Regular.ttf"; sourceTree = "<group>"; };
+		E901C4A930365E42000100A1 /* Quicksand-OFL.txt */ = {isa = PBXFileReference; lastKnownFileType = text; name = "Quicksand-OFL.txt"; path = "Written/Resources/Fonts/Quicksand-OFL.txt"; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		E901C4A930365E4200010004 /* WrittenStaging */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = WrittenStaging;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		E901C4A930365E4200010005 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		E901C4A930365E4200010006 = {
+			isa = PBXGroup;
+			children = (
+				E901C4A930365E4200010004 /* WrittenStaging */,
+				E901C4A930365E4200010040 /* Shared with Written */,
+				E901C4A930365E4200010007 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		E901C4A930365E4200010007 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				E901C4A930365E4200010003 /* WrittenStaging.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		E901C4A930365E4200010040 /* Shared with Written */ = {
+			isa = PBXGroup;
+			children = (
+				E901C4A930365E4200010002 /* Assets.xcassets */,
+				E901C4A930365E4200010031 /* ClaimReview.swift */,
+				E901C4A930365E4200010032 /* TermPolicy.swift */,
+				E901C4A930365E4200010033 /* ReviewedTerms.swift */,
+				E901C4A930365E4200010034 /* GardenIdentity.swift */,
+				E901C4A930365E4200010035 /* GardenPetSticker.swift */,
+				E901C4A930365E4200010036 /* memory-sections.json */,
+				E901C4A930365E4200010037 /* origin-art.json */,
+				E901C4A930365E4200010065 /* Modality.swift */,
+				E901C4A930365E4200010067 /* TreeState.swift */,
+				E901C4A930365E4200010069 /* TreeSkeleton.swift */,
+				E901C4A930365E420001006B /* TreeGeometry.swift */,
+				E901C4A930365E420001006D /* TreeView.swift */,
+				E901C4A930365E420001006F /* PlantIllustration.swift */,
+				E901C4A930365E4200010071 /* SeedlingArt.swift */,
+				E901C4A930365E4200010073 /* SeedlingView.swift */,
+				E901C4A930365E4200010075 /* SaplingWarp.swift */,
+				E901C4A930365E4200010077 /* WarpedSaplingArt.swift */,
+				E901C4A930365E4200010079 /* Rose.swift */,
+				E901C4A930365E420001007B /* RoseGarden.swift */,
+				E901C4A930365E420001007D /* BrandFont.swift */,
+				E901C4A930365E420001007F /* GardenFilm.swift */,
+				E901C4A930365E4200010081 /* GardenCardReveal.swift */,
+				E901C4A930365E4200010083 /* GardenStickerCover.swift */,
+				E901C4A930365E4200010103 /* GardenStickerLayout.swift */,
+				E901C4A930365E4200010085 /* GardenRuledNote.swift */,
+				E901C4A930365E4200010087 /* NotebookPageCurl.swift */,
+				E901C4A930365E4200010089 /* GardenPostageStamp.swift */,
+				E901C4A930365E420001008B /* ClaimReviewView.swift */,
+				E901C4A930365E420001008D /* GardenMusicSticker.swift */,
+				E901C4A930365E420001008F /* GardenHobbySticker.swift */,
+				E901C4A930365E4200010091 /* HobbyVocabulary.swift */,
+				E901C4A930365E4200010093 /* RoseGlazes.jpg */,
+				E901C4A930365E4200010095 /* SaplingWash.png */,
+				E901C4A930365E4200010097 /* SaplingArtPaths.bin */,
+				E901C4A930365E4200010099 /* GardenFilm.mp4 */,
+				E901C4A930365E420001009B /* GardenPlacement.json */,
+				E901C4A930365E420001009D /* GardenAperture.png */,
+				E901C4A930365E420001009F /* Quicksand-Regular.ttf */,
+				E901C4A930365E42000100A1 /* Quicksand-OFL.txt */,
+			);
+			name = "Shared with Written";
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		E901C4A930365E4200010008 /* Written Staging */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E901C4A930365E420001000F /* Build configuration list for PBXNativeTarget "Written Staging" */;
+			buildPhases = (
+				E901C4A930365E420001000B /* Sources */,
+				E901C4A930365E4200010005 /* Frameworks */,
+				E901C4A930365E420001000A /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				E901C4A930365E4200010004 /* WrittenStaging */,
+			);
+			name = "Written Staging";
+			productName = WrittenStaging;
+			productReference = E901C4A930365E4200010003 /* WrittenStaging.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		E901C4A930365E4200010009 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2710;
+				LastUpgradeCheck = 2710;
+				TargetAttributes = {
+					E901C4A930365E4200010008 = {
+						CreatedOnToolsVersion = 27.1;
+					};
+				};
+			};
+			buildConfigurationList = E901C4A930365E420001000E /* Build configuration list for PBXProject "WrittenStaging" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = E901C4A930365E4200010006;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = E901C4A930365E4200010007 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				E901C4A930365E4200010008 /* Written Staging */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		E901C4A930365E420001000A /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E901C4A930365E4200010001 /* Assets.xcassets in Resources */,
+				E901C4A930365E4200010026 /* memory-sections.json in Resources */,
+				E901C4A930365E4200010027 /* origin-art.json in Resources */,
+				E901C4A930365E4200010092 /* RoseGlazes.jpg in Resources */,
+				E901C4A930365E4200010094 /* SaplingWash.png in Resources */,
+				E901C4A930365E4200010096 /* SaplingArtPaths.bin in Resources */,
+				E901C4A930365E4200010098 /* GardenFilm.mp4 in Resources */,
+				E901C4A930365E420001009A /* GardenPlacement.json in Resources */,
+				E901C4A930365E420001009C /* GardenAperture.png in Resources */,
+				E901C4A930365E420001009E /* Quicksand-Regular.ttf in Resources */,
+				E901C4A930365E42000100A0 /* Quicksand-OFL.txt in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		E901C4A930365E420001000B /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E901C4A930365E4200010021 /* ClaimReview.swift in Sources */,
+				E901C4A930365E4200010022 /* TermPolicy.swift in Sources */,
+				E901C4A930365E4200010023 /* ReviewedTerms.swift in Sources */,
+				E901C4A930365E4200010024 /* GardenIdentity.swift in Sources */,
+				E901C4A930365E4200010025 /* GardenPetSticker.swift in Sources */,
+				E901C4A930365E4200010064 /* Modality.swift in Sources */,
+				E901C4A930365E4200010066 /* TreeState.swift in Sources */,
+				E901C4A930365E4200010068 /* TreeSkeleton.swift in Sources */,
+				E901C4A930365E420001006A /* TreeGeometry.swift in Sources */,
+				E901C4A930365E420001006C /* TreeView.swift in Sources */,
+				E901C4A930365E420001006E /* PlantIllustration.swift in Sources */,
+				E901C4A930365E4200010070 /* SeedlingArt.swift in Sources */,
+				E901C4A930365E4200010072 /* SeedlingView.swift in Sources */,
+				E901C4A930365E4200010074 /* SaplingWarp.swift in Sources */,
+				E901C4A930365E4200010076 /* WarpedSaplingArt.swift in Sources */,
+				E901C4A930365E4200010078 /* Rose.swift in Sources */,
+				E901C4A930365E420001007A /* RoseGarden.swift in Sources */,
+				E901C4A930365E420001007C /* BrandFont.swift in Sources */,
+				E901C4A930365E420001007E /* GardenFilm.swift in Sources */,
+				E901C4A930365E4200010080 /* GardenCardReveal.swift in Sources */,
+				E901C4A930365E4200010082 /* GardenStickerCover.swift in Sources */,
+				E901C4A930365E4200010102 /* GardenStickerLayout.swift in Sources */,
+				E901C4A930365E4200010084 /* GardenRuledNote.swift in Sources */,
+				E901C4A930365E4200010086 /* NotebookPageCurl.swift in Sources */,
+				E901C4A930365E4200010088 /* GardenPostageStamp.swift in Sources */,
+				E901C4A930365E420001008A /* ClaimReviewView.swift in Sources */,
+				E901C4A930365E420001008C /* GardenMusicSticker.swift in Sources */,
+				E901C4A930365E420001008E /* GardenHobbySticker.swift in Sources */,
+				E901C4A930365E4200010090 /* HobbyVocabulary.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		E901C4A930365E420001000C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		E901C4A930365E420001000D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 947DHTL37S;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Written Staging";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.written.datingapp.staging;
+				PRODUCT_NAME = WrittenStaging;
+				SKIP_INSTALL = YES;
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) DEBUG WRITTEN_STAGING WRITTEN_INTERNAL_RECALL";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		E901C4A930365E420001000E /* Build configuration list for PBXProject "WrittenStaging" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E901C4A930365E420001000C /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		E901C4A930365E420001000F /* Build configuration list for PBXNativeTarget "Written Staging" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E901C4A930365E420001000D /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = E901C4A930365E4200010009 /* Project object */;
+}

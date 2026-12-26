@@ -55,8 +55,9 @@ struct RoseGarden: View {
                 }
                 // The tip and sapling share one transform throughout the pan.
                 // Paint in the same transaction so leaves stay pinned during the zoom.
-                RoseTip(progress: CGFloat(stage.rawValue))
+                RoseTip(progress: CGFloat(stage.rawValue), onSapling: true)
                     .frame(width: unit * 360 * resolution, height: unit * 400 * resolution)
+                    .anchorPreference(key: RoseTipBounds.self, value: .bounds) { stage == .bud ? $0 : nil }
                     .scaleEffect(1 / resolution)
                     .position(anchor)
                     .animation(reduceMotion ? nil : .linear(duration: open ? Self.opening : Self.approach),
@@ -91,8 +92,18 @@ struct RoseGarden: View {
     }
 }
 
+/// Resolves the original artboard through the garden's zoom and pan.
+struct RoseTipBounds: PreferenceKey {
+    static var defaultValue: Anchor<CGRect>? { nil }
+
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = nextValue() ?? value
+    }
+}
+
 struct RoseTip: View, Animatable, Equatable {
     var progress: CGFloat
+    var onSapling = false
     var animatableData: CGFloat {
         get { progress }
         set { progress = newValue }
@@ -106,7 +117,7 @@ struct RoseTip: View, Animatable, Equatable {
                 let unit = size.width / 360
                 context.scaleBy(x: unit, y: unit)
                 context.translateBy(x: 180 - Rose.junction.x, y: 255)
-                Rose.draw(on: context, bud: min(1, value), bloom: max(0, value - 1))
+                Rose.draw(on: context, bud: min(1, value), bloom: max(0, value - 1), onSapling: onSapling)
             }
         }
     }

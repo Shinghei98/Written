@@ -16,7 +16,11 @@ import Foundation
                 precondition(answer(0.01, 0.10, 0.03, 0.55) == .neutral)
                 precondition(answer(0, 0.03, 0, 0.98) == nil)
                 precondition(answer(0, 0.37, 0, -0.05) == nil)
-                precondition(answer(0, -0.80, 0, -0.97) == nil)
+                precondition(answer(0, -0.80, 0, -0.97) == .favourite)
+                precondition(answer(0.01, -0.10, 0.02, -0.55) == .favourite)
+                precondition(answer(0.01, -0.03, 0, -0.98) == nil)
+                precondition(answer(0, -0.32, 0, 0.10) == nil)
+                precondition(answer(0.32, -0.36, 0.65, -0.50) == nil)
                 precondition(answer(0.04, 0.11, 0.65, 0.55) == nil)
                 precondition(answer(0.12, 0, 0.18) == nil)
                 precondition(answer(0.03, 0, 0.80) == nil)
@@ -25,6 +29,6 @@ import Foundation
                 precondition(answer(0.35, 0, -0.16) == nil)
             }
         }
-        print("Left, right and down swipes, flicks and cancellations passed at four widths")
+        print("Left, right, down and up swipes, flicks and cancellations passed at four widths")
     }
 }

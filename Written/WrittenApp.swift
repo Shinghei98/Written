@@ -252,8 +252,10 @@ struct RootView: View {
 
     var body: some View {
 #if DEBUG
-        // `-stages all` swaps the whole app for the contact sheet; see `DebugLaunch`.
-        if DebugLaunch.showsAllStages {
+        // Standalone development previews bypass sign-in and the live feed.
+        if DebugLaunch.showsMusicPrompts {
+            MusicPromptGallery(sampler: MusicPromptGallery.examples)
+        } else if DebugLaunch.showsAllStages {
             StageSheet()
         } else {
             flow.task { await restoreSession() }

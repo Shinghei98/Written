@@ -95,7 +95,7 @@ def _codex(prompt, schema, images, *, model, usage=None):
     return sol_wire.expand(packet.schema, raw)
 
 
-def _run_codex(prompt, schema, images, *, model, usage=None):
+def _run_codex(prompt, schema, images, *, model, usage=None, timeout=420):
     """Plain JSON only. Never pass evidence via argv, print transcripts, or inherit database secrets."""
     binary = shutil.which("codex")
     if not binary:
@@ -116,7 +116,7 @@ def _run_codex(prompt, schema, images, *, model, usage=None):
             args.extend(["-i", str(path.resolve())])
         args.extend(["--output-schema", str(spec), "--output-last-message", str(answer), "-"])
         try:
-            result = workload.run_cli(args, cwd=tmp, env=env, input=prompt.encode(), timeout=420)
+            result = workload.run_cli(args, cwd=tmp, env=env, input=prompt.encode(), timeout=timeout)
         except subprocess.TimeoutExpired:
             raise AnalysisError("reader-timeout") from None
         if result.returncode or not answer.is_file():
@@ -156,6 +156,7 @@ class Job:
     cards: list
     schema: dict
     images: tuple = ()
+    confirmed_swipes: tuple[tuple[str, bool], ...] = ()
     _model: str = field(init=False, repr=False)
 
     def __post_init__(self):
@@ -212,7 +213,7 @@ def _request_key(job):
     images = [recall.sha(p) for p in job.images]
     if job.task == "vision" and images != [c.get("image_sha256") for c in job.cards]:
         raise AnalysisError("changed-image")
-    parts = [DIRECT, job.task, job.model, _effort(job.model), sol_wire.VERSION, packet.prompt, packet.schema, images]
+    parts = [DIRECT, job.task, job.model, _effort(job.model), sol_wire.version(job.schema), packet.prompt, packet.schema, images]
     key = sha256(_json(parts).encode()).hexdigest()
     return key, prompt
 

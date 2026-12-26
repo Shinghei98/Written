@@ -154,13 +154,52 @@ final class PersonalityTests: XCTestCase {
     @MainActor
     func testOlderResultLeavesBudClosed() {
         let app = launch(receipt: "stale", submit: true)
-        XCTAssertTrue(app.staticTexts["Your flowerbud"].waitForExistence(timeout: 12))
-        XCTAssertTrue(app.staticTexts["Your flower will open after your first round of questions…"].exists ||
-                      app.staticTexts["Your flower will open when Written finishes reading what you have shared…"].exists)
+        let reading = app.staticTexts["Gathering Stories..."]
+        XCTAssertTrue(reading.waitForExistence(timeout: 12))
+        XCTAssertTrue(app.staticTexts["Percolating"].exists)
+        let bar = app.descendants(matching: .any)["grow.progress"].firstMatch
+        XCTAssertTrue(bar.exists)
+        XCTAssertEqual(bar.frame.midX, app.frame.midX, accuracy: 2)
         XCTAssertFalse(app.staticTexts["Blooming"].waitForExistence(timeout: 6))
-        XCTAssertTrue(app.staticTexts["Your flowerbud"].exists)
+        XCTAssertTrue(reading.exists)
+        XCTAssertFalse(app.staticTexts["Your flowerbud"].exists)
         #if targetEnvironment(simulator)
-        capture(app, "Flowerbud")
+        capture(app, "Gathering Stories")
         #endif
     }
+
+    #if WRITTEN_INTERNAL_RECALL && targetEnvironment(simulator)
+    @MainActor
+    func testFinishedAnalysisRestoresFlowerbudWhileAwaitingAnswers() {
+        let app = launch(receipt: "first-review", submit: true)
+        let reading = app.staticTexts["Gathering Stories..."]
+        XCTAssertTrue(reading.waitForExistence(timeout: 12))
+        let paragraph = app.staticTexts["Your flower will open after your first round of questions…"]
+        XCTAssertTrue(paragraph.waitForExistence(timeout: 10))
+        let title = app.staticTexts["Your flowerbud"]
+        XCTAssertTrue(title.exists)
+        XCTAssertEqual(title.frame.minX, paragraph.frame.minX, accuracy: 2)
+        XCTAssertLessThan(title.frame.minX, app.frame.width * 0.12)
+        XCTAssertFalse(reading.exists)
+        XCTAssertFalse(app.staticTexts["Percolating"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["grow.progress"].firstMatch.exists)
+        XCTAssertFalse(app.staticTexts["Blooming"].exists)
+        capture(app, "Flowerbud awaiting answers")
+    }
+
+    @MainActor
+    func testFourStoryPhasesFollowWorkerProgress() {
+        let app = launch(receipt: "story-stages", submit: true)
+        let bar = app.descendants(matching: .any)["grow.progress"].firstMatch
+        let stages = [("Gathering Stories...", "Percolating"), ("Reading Stories...", "Osmosing"),
+                      ("Understanding Stories...", "Photosynthesizing"), ("Consolidating...", "Writing your next chapter")]
+        for (index, stage) in stages.enumerated() {
+            XCTAssertTrue(app.staticTexts[stage.0].waitForExistence(timeout: 14))
+            XCTAssertTrue(app.staticTexts[stage.1].exists)
+            XCTAssertEqual(bar.value as? String, "Step \(index + 1) of 4")
+            capture(app, stage.0)
+        }
+        XCTAssertTrue(bar.waitForNonExistence(timeout: 10))
+    }
+    #endif
 }

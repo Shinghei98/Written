@@ -1,0 +1,132 @@
+{
+  "date": "2026-12-26",
+  "stage": "AWS Fargate synthetic access check",
+  "region": "us-east-1",
+  "endpoint": "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1/responses",
+  "destinations": [
+    "us-east-1",
+    "us-east-2",
+    "us-west-2"
+  ],
+  "result": "blocked",
+  "pilotChanged": false,
+  "studentData": false,
+  "remoteDatabase": false,
+  "store": false,
+  "accountAccess": {
+    "sol61Marketplace": "ACTIVE",
+    "accepted": "2026-12-26 03:43:51.550000+00:00",
+    "bedrock": "Both agreements, entitlements and Regions available. Both models authorized in the control plane.",
+    "usTPM": [
+      {
+        "name": "Cross-region model inference tokens per minute for GPT-6.1 Sol",
+        "code": "L-8C5F762B",
+        "value": 2000000
+      },
+      {
+        "name": "Cross-region model inference tokens per minute for GPT-6 Luna",
+        "code": "L-AB39D760",
+        "value": 4000000
+      }
+    ]
+  },
+  "image": "sha256:8070cacfa8eb73e7e1eee3b0616c107a271cf51102f515750a281de16a04f2a4",
+  "checks": [
+    {
+      "startedAt": "2026-12-26 03:46:58.175000+00:00",
+      "stoppedAt": "2026-12-26 03:47:13.843000+00:00",
+      "exitCode": 1,
+      "path": "independent_sol",
+      "attempts": [
+        {
+          "model": "us.openai.gpt-6-luna",
+          "stream": false,
+          "http": 403,
+          "requestId": "361a8c07-e7b5-41ac-bac0-c53ef6fd5030",
+          "hints": [
+            "account"
+          ],
+          "validated": false,
+          "error": "ValueError",
+          "reason": "rejected"
+        },
+        {
+          "model": "us.openai.gpt-6.1-sol",
+          "stream": true,
+          "http": 401,
+          "requestId": "4a9dbbe6-b908-49af-b1a2-a096e3f8829e",
+          "hints": [
+            "not authorized",
+            "inference-profile"
+          ],
+          "validated": false,
+          "error": "ValueError",
+          "reason": "rejected"
+        }
+      ]
+    },
+    {
+      "startedAt": "2026-12-26 03:49:20.598000+00:00",
+      "stoppedAt": "2026-12-26 03:49:39.009000+00:00",
+      "exitCode": 1,
+      "path": "independent_sol",
+      "attempts": [
+        {
+          "model": "us.openai.gpt-6-luna",
+          "stream": false,
+          "http": 403,
+          "requestId": "2eb4dd72-87de-47a9-ba34-f1a88d046098",
+          "hints": [
+            "account",
+            "not available",
+            "support",
+            "contact",
+            "sales",
+            "access",
+            "openai",
+            "denied"
+          ],
+          "validated": false,
+          "error": "ValueError",
+          "reason": "rejected"
+        },
+        {
+          "model": "us.openai.gpt-6.1-sol",
+          "stream": true,
+          "http": 403,
+          "requestId": "a9a25be2-c268-4720-9982-7bc7770d8160",
+          "hints": [
+            "account",
+            "not available",
+            "support",
+            "contact",
+            "sales",
+            "access",
+            "openai",
+            "denied"
+          ],
+          "validated": false,
+          "error": "ValueError",
+          "reason": "rejected"
+        }
+      ]
+    }
+  ],
+  "iam": {
+    "change": "Allowed both InvokeModel and InvokeModelWithResponseStream on the US Sol profile and its corresponding foundation models. Allowed both actions on the default project limited to the two US profile ARNs.",
+    "simulation": "Allowed Luna InvokeModel and both Sol actions on the profile, three model destinations and default project with matching condition context."
+  },
+  "cleanup": {
+    "stack": "DELETE_COMPLETE",
+    "runningTasksCount": 0,
+    "pendingTasksCount": 0,
+    "activeServicesCount": 0
+  },
+  "limits": [
+    "Both tasks stopped after confirmed HTTP rejections. Sol received independent synthetic evidence because Luna returned no observation.",
+    "The second task recorded a wider set of fixed diagnostic keywords. No raw provider message or payload was logged.",
+    "Both final HTTP 403 responses point to account eligibility. The 403 request IDs were submitted to AWS Support on 26 December 2026. The underlying reason is unconfirmed.",
+    "No model output or token usage was returned. This does not establish billing. No capacity was reserved.",
+    "The pinned integration image ran the synthetic probe. The new full profile worker was not deployed."
+  ]
+}

@@ -9,9 +9,10 @@ actor InternalImport {
     private var savedOwner: String?
     private var pending: [String: Task<Bool, Never>] = [:]
     private var erasing: Set<String> = []
+    private var acceptedRequest: PersonalityImportWindow.Request?
 
     func record(owner: String) async -> Bool {
-        guard !Task.isCancelled, !erasing.contains(owner),
+        guard !Task.isCancelled, !erasing.contains(owner), !SyncService.hasPendingDisconnect(owner: owner),
               UUID(uuidString: owner) != nil, AccountScope.current == owner else { return false }
         if savedOwner == owner { return true }
         if let task = pending[owner] { return await task.value }
@@ -19,42 +20,81 @@ actor InternalImport {
         let task = Task { await Self.upload(owner: owner) }
         pending[owner] = task
         let success = await task.value
+        guard !task.isCancelled else { return false }
         pending[owner] = nil
-        guard success, !task.isCancelled, !erasing.contains(owner),
+        guard success, !erasing.contains(owner),
               AccountScope.current == owner else { return false }
         savedOwner = owner
         return true
     }
 
-    func beginErasure(owner: String) async {
+    func beginErasure(owner: String) {
         erasing.insert(owner)
+        if acceptedRequest?.owner == owner { acceptedRequest = nil }
         if savedOwner == owner { savedOwner = nil }
-        if let task = pending[owner] {
-            task.cancel()
-            _ = await task.value
-        }
+        pending.removeValue(forKey: owner)?.cancel()
     }
 
     func finishErasure(owner: String) { erasing.remove(owner) }
 
-    /// Only the report identifier leaves the phone. The server authenticates
-    /// the owner, binds the connection snapshot and deduplicates retries.
-    func requestAnalysis(_ request: PersonalityImportWindow.Request) async -> Bool {
+    /// The server binds the first accepted photo subset to this investigation.
+    /// On renewal, null asks the server to reuse it. An empty list on the
+    /// first request means the run should proceed with zero photos.
+    func requestAnalysis(_ request: PersonalityImportWindow.Request, photosConnected: Bool) async -> Bool {
         let owner = request.owner
-        guard !erasing.contains(owner), AccountScope.current == owner,
-              await SupabaseAuth.shared.currentUserID() == owner, !Task.isCancelled else { return false }
-        let reply = try? await PostgREST.callFunction(
-            "request_personality_analysis",
-            arguments: ["p_import_id": request.importID.uuidString.lowercased()]
-        )
-        return reply?.first?["value"] as? Bool == true && !Task.isCancelled
-            && !erasing.contains(owner) && AccountScope.current == owner
+        guard await SupabaseAuth.shared.currentUserID() == owner, !Task.isCancelled,
+              !erasing.contains(owner), AccountScope.current == owner else { return false }
+        var arguments: [String: Any] = ["p_import_id": request.importID.uuidString.lowercased(),
+                                        "p_photo_manifest": NSNull()]
+        if acceptedRequest != request {
+            if photosConnected {
+                do {
+                    arguments["p_photo_manifest"] = try await LibraryPhotoUploader.readyManifest(owner: owner) {
+                        snapshotID, page, photos in
+                        try await self.checkOwner(owner)
+                        let result = try await PostgREST.callFunction("stage_personality_photo_page", arguments: [
+                            "p_import_id": request.importID.uuidString.lowercased(),
+                            "p_snapshot_id": snapshotID.uuidString.lowercased(),
+                            "p_page": page, "p_photos": photos
+                        ])
+                        guard result.first?["value"] as? Bool == true else { throw URLError(.badServerResponse) }
+                    }
+                } catch { return false }
+            } else {
+                arguments["p_photo_manifest"] = PhotoManifest.ready([])
+            }
+        }
+        guard !Task.isCancelled, AccountScope.current == owner else { return false }
+        let reply = try? await PostgREST.callFunction("request_personality_analysis", arguments: arguments)
+        guard !Task.isCancelled, !erasing.contains(owner), AccountScope.current == owner else { return false }
+        guard reply?.first?["value"] as? Bool == true else {
+            if acceptedRequest == request { acceptedRequest = nil }
+            return false
+        }
+        acceptedRequest = request
+        return true
     }
 
     private func checkOwner(_ owner: String) async throws {
         guard await SupabaseAuth.shared.currentUserID() == owner,
               !erasing.contains(owner), AccountScope.current == owner else { throw CancellationError() }
         try Task.checkCancellation()
+    }
+
+    func storyStatus(owner: String, report: PersonalityAnalysis) async throws -> (PersonalityAnalysis, StoryCheckpoint)? {
+        try await checkOwner(owner)
+        let rows = try await PostgREST.callFunction("personality_story_status", arguments: [
+            "p_import_id": report.importID.uuidString.lowercased()
+        ])
+        try await checkOwner(owner)
+        guard rows.count == 1, let row = rows.first,
+              let key = row["import_id"] as? String, UUID(uuidString: key) == report.importID,
+              row["provider"] as? String == report.provider.rawValue,
+              let revision = row["revision"] as? String, !revision.isEmpty,
+              let number = row["phase"] as? Int, let phase = StoryPhase(rawValue: number),
+              let completed = row["completed"] as? Bool else { return nil }
+        return (PersonalityAnalysis(importID: report.importID, completed: completed, provider: report.provider),
+                StoryCheckpoint(owner: owner, importID: report.importID, revision: revision, phase: phase))
     }
 
     func questions(owner: String, importID: UUID) async throws -> [PersonalityQuestion] {
@@ -75,15 +115,18 @@ actor InternalImport {
             "p_question_id": id
         ]
         let function: String
-        if let confirmation = value.confirmation {
+        if value == .favourite {
+            function = "favourite_personality_question"
+        } else if let confirmation = value.confirmation {
             function = "answer_personality_question"
             arguments["p_answer"] = confirmation
         } else {
             function = "neutral_personality_question"
         }
-        let result = try await PostgREST.callFunction(function, arguments: arguments)
+        let result = try await PostgREST.callFunction(function, arguments: arguments, expectedOwner: owner)
         try await checkOwner(owner)
         guard let accepted = result.first?["value"] as? Bool else { throw URLError(.badServerResponse) }
+        if accepted { GardenDraw(owner: owner, importID: importID).refreshAfterFeedback() }
         return accepted
     }
 
@@ -98,11 +141,43 @@ actor InternalImport {
             // Only the current server queue can supply a replacement token.
         }
         try await checkOwner(owner)
+        guard !SyncService.hasPendingDisconnect(owner: owner) else { throw CancellationError() }
         let rows = try await PostgREST.callFunction("personality_claim_review", arguments: [
             "p_import_id": importID.uuidString.lowercased()
-        ])
+        ], expectedOwner: owner)
         try await checkOwner(owner)
+        guard !SyncService.hasPendingDisconnect(owner: owner) else { throw CancellationError() }
         return try ClaimReviewPage.decode(rows)
+    }
+
+    func petSticker(owner: String, importID: UUID, action: GardenPetSticker.Action,
+                    scope: String?) async throws -> GardenPetSticker? {
+        try await checkOwner(owner)
+        guard !SyncService.hasPendingDisconnect(owner: owner) else { throw CancellationError() }
+        var arguments: [String: Any] = ["p_import_id": importID.uuidString.lowercased(), "p_action": action.rawValue]
+        if let scope { arguments["p_scope"] = scope }
+        let rows = try await PostgREST.callFunction("pet_sticker", arguments: arguments, expectedOwner: owner)
+        try await checkOwner(owner)
+        guard !SyncService.hasPendingDisconnect(owner: owner) else { throw CancellationError() }
+        return try GardenPetSticker.decode(rows, action: action, scope: scope)
+    }
+
+    /// Poll only the current print while a sticker page is visible. No city goes on the wire.
+    func originArt(owner: String, importID: UUID) async throws -> (city: String, country: String, png: String?)? {
+        try await checkOwner(owner)
+        guard !SyncService.hasPendingDisconnect(owner: owner) else { throw CancellationError() }
+        let rows = try await PostgREST.callFunction("personality_origin_art", arguments: [
+            "p_import_id": importID.uuidString.lowercased()
+        ], expectedOwner: owner)
+        try await checkOwner(owner)
+        guard !SyncService.hasPendingDisconnect(owner: owner) else { throw CancellationError() }
+        guard !rows.isEmpty else { return nil }
+        guard rows.count == 1, let body = rows.first?["payload"] as? [String: Any],
+              let city = body["originCity"] as? String, GardenOriginStamp(rawValue: city) != nil,
+              let country = body["originCountry"] as? String, GardenOriginArtwork.validCountry(country),
+              body["originArt"] is NSNull || body["originArt"] is String
+        else { throw URLError(.badServerResponse) }
+        return (city, country, body["originArt"] as? String)
     }
 
     func claimEvidence(owner: String, importID: UUID, claim: ReviewClaim) async throws -> [ClaimEvidence] {
@@ -133,15 +208,17 @@ actor InternalImport {
         try await checkOwner(owner)
         guard let accepted = result.first?["value"] as? Bool else { throw ClaimReviewError.invalidResponse }
         guard accepted else { throw ClaimReviewError.changed }
+        GardenDraw(owner: owner, importID: importID).refreshAfterFeedback()
     }
 
     private static func upload(owner: String) async -> Bool {
         guard let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
+              let root = try? await ImportStorage.root(owner: owner),
               let token = await SupabaseAuth.shared.validAccessToken(),
               await SupabaseAuth.shared.currentUserID() == owner,
               AccountScope.current == owner, !Task.isCancelled else { return false }
 
-        let path = "storage/v1/object/library-photos/\(owner)/internal-import.json"
+        let path = "storage/v1/object/library-photos/\(root)/internal-import.json"
         var request = URLRequest(url: AppConfig.supabaseURL.appendingPathComponent(path),
                                  cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
         request.httpMethod = "POST"
