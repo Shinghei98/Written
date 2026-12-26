@@ -1,3 +1,7 @@
+#if WRITTEN_CAMPUS_PROFILE && !WRITTEN_INTERNAL_RECALL
+#error("Campus profiles require the internal Written build.")
+#endif
+
 #if WRITTEN_INTERNAL_RECALL && WRITTEN_CAMPUS_PROFILE
 import Foundation
 

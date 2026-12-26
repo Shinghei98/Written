@@ -30,7 +30,7 @@ struct CampusProfileControl: View {
         case .server(.held): return "Analysis is on hold. If your sources changed, tap Personality and paste a new reply. Otherwise, contact the pilot team."
         case .server(.revoked): return "Analysis stopped. To start again, tap Personality and paste a new reply."
         case .server(.expired): return "Permission for this import expired."
-        case .server(.denied): return "This import isn’t eligible. If it’s from an earlier build, tap Personality and paste a new reply."
+        case .server(.denied): return "Cloud analysis isn’t available for this account or import. Check again when the pilot team confirms access."
         case .server(.unavailable): return "The pilot is unavailable. Check back later."
         }
     }

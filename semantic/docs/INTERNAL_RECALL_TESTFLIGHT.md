@@ -62,11 +62,27 @@ is implemented.
 
 ## Opt-in AWS profile route for internal builds
 
-The Written app has a separate compile-time route for a pre-enrolled campus
-account. It is **off by default**. Add `WRITTEN_CAMPUS_PROFILE` alongside
-`WRITTEN_INTERNAL_RECALL` only to a designated internal test build. Keep both
+The [internal uploader](../../tools/internal_testflight.sh) builds two separate
+variants. The default build 89 retains the existing pilot route. For designated
+cloud testers, `--campus` sets build 90 on the app and its extensions and adds
+`WRITTEN_CAMPUS_PROFILE` alongside `WRITTEN_INTERNAL_RECALL`. Keep both flags
 out of public releases. The dedicated Written Staging app remains a synthetic
-fixture. This change neither enrolls an account nor deploys any workers.
+fixture.
+
+From a clean checkout on a signed-in Mac, verify the selection with
+`tools/internal_testflight.sh --campus --check`. Use
+`tools/internal_testflight.sh --campus --archive` to build and verify locally.
+To build, verify and upload directly to internal TestFlight, run
+`tools/internal_testflight.sh --campus --upload`. Each archive must contain
+only its own profile route, Grow support and correctly signed extensions.
+The campus variant requires the consent, status and withdrawal calls.
+
+**Keep existing pilot testers on their previous builds.** Check TestFlight
+group distribution before uploading and keep build 90 out of groups with
+automatic distribution to existing testers. Build 90 has no desktop fallback.
+An unassigned or paused account cannot start analysis. Leave the enrollment
+list empty, budgets closed and schedules off while waiting for model access.
+Uploading a build never grants access to a worker.
 
 Install the [profile admission functions](../../aws/campus/profile/admission.sql)
 and the matching worker and route controls before enabling a test. Use a

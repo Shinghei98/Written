@@ -1,12 +1,21 @@
 #!/bin/bash
-# Internal pilot only. Without --upload this never sends a build to Apple.
+# Internal TestFlight only. Campus is a separate binary, never the default.
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")/.."
+usage() { echo "Usage: $0 [--campus] [--check|--archive|--upload]" >&2; exit 2; }
+route=legacy
+conditions='$(inherited) WRITTEN_INTERNAL_RECALL'
+if [[ "${1:-}" == --campus ]]; then
+  route=campus
+  conditions+=' WRITTEN_CAMPUS_PROFILE'
+  shift
+fi
+[[ $# -le 1 ]] || usage
 mode=${1:---check}
 case "$mode" in
   --check|--archive|--upload) ;;
-  *) echo "Usage: $0 [--check|--archive|--upload]" >&2; exit 2 ;;
+  *) usage ;;
 esac
 project=Written.xcodeproj
 plist="$project/project.pbxproj"
@@ -16,14 +25,19 @@ team=$(awk '/DEVELOPMENT_TEAM = / {gsub(";", "", $3); print $3}' "$plist" | sort
   echo "Check build numbers and signing teams across all targets." >&2
   exit 1
 }
+if [[ "$route" == campus ]]; then
+  # Pin the two identities. An older wrapper must not silently claim a new build number.
+  [[ "$version" == 89 ]] || { echo "Review the campus build number before release." >&2; exit 1; }
+  version=90
+fi
 plutil -lint "$plist" Written-Info.plist
-if [[ -n "$(git status --porcelain -- Written Written.xcodeproj Written-Info.plist Written.entitlements ShareToWritten NotificationService)" ]]; then
+echo "Written internal $route build $version from $(git rev-parse --short HEAD)"
+echo "Compilation conditions: $conditions"
+if [[ -n "$(git status --porcelain -- Written Written.xcodeproj Written-Info.plist Written.entitlements ShareToWritten NotificationService tools/internal_testflight.sh)" ]]; then
   echo "Commit or resolve pending iOS changes before archiving." >&2
   exit 1
 fi
-echo "Written internal build $version from $(git rev-parse --short HEAD)"
 [[ "$mode" != --check ]] || exit 0
-
 out=$(mktemp -d "${TMPDIR:-/tmp}/written-internal-$version.XXXXXXXX")
 archive="$out/Written.xcarchive"
 echo "Release logs and archive in $out"
@@ -31,14 +45,14 @@ echo "Archiving Written with internal recall enabled…"
 xcodebuild -project "$project" -scheme Written -configuration Release \
   -destination 'generic/platform=iOS' -onlyUsePackageVersionsFromResolvedFile \
   -allowProvisioningUpdates -archivePath "$archive" \
-  'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) WRITTEN_INTERNAL_RECALL' \
+  "CURRENT_PROJECT_VERSION=$version" "SWIFT_ACTIVE_COMPILATION_CONDITIONS=$conditions" \
   archive >"$out/archive.log" 2>&1 || { tail -25 "$out/archive.log" >&2; exit 1; }
 
-python3 - "$out" "$version" "$team" <<'PY'
+python3 - "$out" "$version" "$team" "$route" <<'PY'
 from pathlib import Path
 import plistlib, subprocess, sys
 
-root, version, team = Path(sys.argv[1]), *sys.argv[2:]
+root, version, team, route = Path(sys.argv[1]), *sys.argv[2:]
 app = root / "Written.xcarchive/Products/Applications/Written.app"
 bundle = "com.written.datingapp"
 for suffix in ("", "ShareToWritten", "NotificationService"):
@@ -52,10 +66,13 @@ for suffix in ("", "ShareToWritten", "NotificationService"):
         sys.exit("Check reviewer and X settings before distributing.")
     subprocess.run(["codesign", "--verify", "--strict", "--deep", str(target)], check=True)
 binary = (app / "Written").read_bytes()
-if b"set_grow_notification" not in binary or b"request_personality_analysis" not in binary:
-    sys.exit("Missing Grow or internal Personality support.")
-if b"request_campus_profile" in binary or b"written-photo-timing.csv" in binary:
-    sys.exit("Unexpected campus route or photo timing harness.")
+legacy = (b"request_personality_analysis",)
+campus = (b"request_campus_profile", b"campus_profile_status", b"revoke_campus_profile", b"campus-profile-us-v1")
+required, forbidden = (campus, legacy) if route == "campus" else (legacy, campus)
+if any(marker not in binary for marker in required + (b"set_grow_notification",)):
+    sys.exit(f"Missing Grow or {route} Personality support.")
+if any(marker in binary for marker in forbidden + (b"written-photo-timing.csv",)):
+    sys.exit(f"Unexpected Personality route or photo timing harness in {route} build.")
 options = dict(method="app-store-connect", destination="upload", teamID=team,
                testFlightInternalTestingOnly=True, manageAppVersionAndBuildNumber=False,
                signingStyle="automatic", uploadSymbols=True)
