@@ -1,6 +1,6 @@
 # Written — current state
 
-Updated 2026-12-26 · Branch `main` · Internal build 90 with Xcode compatibility at `91b7b0a` and closed AWS pilot at `74b26c5`. Xcode 26.6 compiled the archive. This revision checks the single embedded NotificationService. ShareToWritten was deliberately removed from the embed phase in `72cfa1b`.
+Updated 2026-12-26 · Branch `main` · Internal build 90 verified at `6305bd7` and closed AWS pilot at `74b26c5`. The [unsigned archive](https://github.com/Shinghei98/Written/actions/runs/51961696389) passed on Xcode 26.6. The check requires exactly one embedded extension, NotificationService. ShareToWritten left the embed phase in `72cfa1b`.
 
 **Cloud processing is deployed and disabled.** The existing pilot still uses the 0547 Mac supervisor. Supabase received the [one-time pilot installation](aws/campus/profile/closed_install.py) after 0550. All nine [database checks](aws/campus/profile/closed_readiness.sql) passed. Both EventBridge schedules are disabled. No dispatcher can launch tasks. No owner, budget, running task or service is configured. [Deployment evidence](aws/campus/pilot-closed.json) covers the release images and remaining checks.
 
@@ -8,7 +8,7 @@ The [hosted handoff](aws/campus/joint/routed-verified.json) passed in written-re
 
 [Build 90](semantic/docs/INTERNAL_RECALL_TESTFLIGHT.md) requires explicit consent and enrollment. The denial path cannot start the Mac worker. Before routing any account, drain the 0547 supervisor and replace it with its route-aware version. Do not stop the current pilot in advance. See the [release checklist](aws/campus/profile/PROFILE-DEPLOY.md). Bedrock access, signed iPhone testing, credential pairing, image review and concurrent load verification remain open. Both pilot artist key slots were intentionally left empty.
 
-The [database replay and semantic suite](https://github.com/Shinghei98/Written/actions/runs/51957126104) passed on `74b26c5`. Local checks cover all three iOS configurations, eight Swift-to-SQL probes and release selection. The earlier 1,000-owner accounting exercise used serial waves. It does not establish simultaneous pilot capacity.
+The [database replay and semantic suite](https://github.com/Shinghei98/Written/actions/runs/51961696421) passed on `6305bd7`. Local checks cover all three iOS configurations, eight Swift-to-SQL probes and release selection. The earlier 1,000-owner accounting exercise used serial waves. It does not establish simultaneous pilot capacity.
 
 The refreshed worker images still have three critical ECR findings for profiles and two for artwork. Review these before enabling execution. The [credential helper](aws/campus/profile/pair_workers.py) passed offline tests. This session could not connect to the admin database from the Mac. The worker roles remain passwordless with NOLOGIN. No external notifications were configured for the private AWS alarm inbox.
 
@@ -37,7 +37,7 @@ Build 86 introduced the Favourite label in Memories.
 [Photo snapshots](supabase/DEPLOY.md#personality-photo-snapshots-0544) remain live.
 Apple accepted internal TestFlight build 87 from `f1c5ce8` for processing.
 
-Build 87 was the last confirmed upload. Build 89 retains the Mac path. Neither 89 nor the separate campus build 90 has been uploaded to [internal TestFlight](https://appstoreconnect.apple.com/apps/6795311162/testflight/ios). The local archive was blocked by Xcode package-cache permissions. [The internal uploader](tools/internal_testflight.sh) requires `--campus` for 90. Check the tester groups before upload so existing users keep the legacy route. [GitHub](.github/workflows/campus-ios.yml) checks the unsigned archive only.
+Build 87 was the last confirmed upload. Build 89 retains the Mac path. Neither 89 nor the separate campus build 90 has been uploaded to [internal TestFlight](https://appstoreconnect.apple.com/apps/6795311162/testflight/ios). The local archive was blocked by Xcode package-cache permissions. Hosted CI verified build 90 on the app and notification extension, cloud-only analysis, Grow and withdrawal. It used no signing keys and retained no distributable archive. [The internal uploader](tools/internal_testflight.sh) requires `--campus` for 90. Check the tester groups before upload so existing users keep the legacy route. [GitHub](.github/workflows/campus-ios.yml) checks the unsigned archive only.
 
 ## Grow completion alerts
 
@@ -60,7 +60,7 @@ public, internal and campus configurations. [SQL checks](supabase/tests/0550_gro
 ran in PGlite with simulated pg_net. The [schema inventory](semantic/tests/test_semantic_contract.py)
 includes all four private Grow objects. Six [Edge tests](tools/test_grow_push.mjs)
 intercept APNs calls and now run in CI. Verify background delivery, foreground silence and a
-cold tap on a signed iPhone with build 89 before expanding distribution.
+cold tap on a signed iPhone with the intended build before expanding distribution.
 
 ## What a tester can do
 
