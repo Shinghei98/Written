@@ -1,0 +1,51 @@
+name: Campus iOS archive
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/campus-ios.yml
+      - tools/internal_testflight.sh
+      - tools/test_internal_testflight.py
+      - Written/Services/CampusProfile.swift
+      - Written/Views/CampusProfileControl.swift
+      - Written.xcodeproj/project.pbxproj
+
+permissions:
+  contents: read
+
+jobs:
+  campus-archive:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test the two internal release paths
+        run: |
+          python3 -B -m unittest tools/test_internal_testflight.py
+          tools/internal_testflight.sh --campus --check
+          tools/test_grow_notifications.sh
+      - name: Archive and inspect the campus client without signing or distributing it
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/Campus.xcarchive"
+          xcodebuild -quiet -project Written.xcodeproj -scheme Written -configuration Release \
+            -destination 'generic/platform=iOS' -onlyUsePackageVersionsFromResolvedFile \
+            -archivePath "$out" CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=90 \
+            'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) WRITTEN_INTERNAL_RECALL WRITTEN_CAMPUS_PROFILE' archive
+          python3 - "$out" <<'PY'
+          import pathlib, plistlib, sys
+          app = pathlib.Path(sys.argv[1]) / 'Products/Applications/Written.app'
+          for path in [app, app / 'PlugIns/NotificationService.appex', app / 'PlugIns/ShareToWritten.appex']:
+              info = plistlib.loads((path / 'Info.plist').read_bytes())
+              assert str(info['CFBundleVersion']) == '90', path.name
+              assert not info.get('WrittenReviewerPhone') and not info.get('WrittenReviewerCode')
+          image = (app / 'Written').read_bytes()
+          for marker in (b'request_campus_profile', b'campus_profile_status', b'revoke_campus_profile',
+                         b'campus-profile-us-v1', b'set_grow_notification'):
+              assert marker in image, marker
+          assert b'request_personality_analysis' not in image
+          print('Campus build 90, both extensions, Grow and cloud-only routing verified.')
+          PY
