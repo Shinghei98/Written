@@ -40,6 +40,8 @@ on:
       - 'tools/staging_art.py'
       - 'tools/test_staging_art.py'
       - 'supabase/functions/pet-archive/**'
+      - 'supabase/functions/push/**'
+      - 'tools/test_grow_push.mjs'
       - 'tools/finish_origin_art.py'
       - 'tools/pet_*.py'
       - 'tools/sticker_worker.py'
@@ -99,6 +101,8 @@ on:
       - 'tools/staging_art.py'
       - 'tools/test_staging_art.py'
       - 'supabase/functions/pet-archive/**'
+      - 'supabase/functions/push/**'
+      - 'tools/test_grow_push.mjs'
       - 'tools/finish_origin_art.py'
       - 'tools/pet_*.py'
       - 'tools/sticker_worker.py'
@@ -251,8 +255,8 @@ jobs:
           AWS_EXECUTION_ENV=AWS_ECS_FARGATE AWS_REGION=us-east-1 WRITTEN_PROFILE_MODE=campus-us-sol61 \
             python -B -m unittest discover -s aws/campus/joint
 
-      - name: Check the scoped pet archive broker
-        run: node --test tools/test_pet_archive.mjs
+      - name: Check the scoped pet archive broker and notification delivery
+        run: node --test tools/test_pet_archive.mjs tools/test_grow_push.mjs
 
       - name: Run the suite
         working-directory: semantic

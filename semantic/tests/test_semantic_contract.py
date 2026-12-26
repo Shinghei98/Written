@@ -686,6 +686,8 @@ PHYSICAL_PRIVATE_OBJECTS = frozenset({
     "pet_art", "pet_art_service", "pet_art_input", "forget_pet_art", "lease_pet_art",
     "pet_ticket_current", "finish_pet_art", "origin_ticket_current",
     "sticker_dispatch_config", "limit_pet_admission",
+    # 0550. Device-specific Grow delivery state and report notification functions.
+    "grow_notifications", "grow_report", "queue_grow_notification", "notify_grow_report",
 })
 
 PRIVATE_REFERENCE = re.compile(r"(?<![a-z_])private\.([a-z_][a-z0-9_]*)")

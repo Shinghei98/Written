@@ -1,6 +1,6 @@
 # Written — current state
 
-Updated 2026-12-26 · Branch `main` · Build 89 and Grow alerts in this revision, following `26bb8fd`.
+Updated 2026-12-26 · Branch `main` · Build 89 and Grow alerts at `d7a1dba` following `26bb8fd`, with CI coverage in this revision.
 
 **The real pilot still depends on the running 0547 Mac supervisor.** Supabase remains the system of record. Pilot 0550 is installed. Sticker dispatch is off and the new profile and artwork gates are not deployed. Bedrock access is pending. Do not stop the pilot worker until a verified replacement and rollback are ready.
 
@@ -60,8 +60,9 @@ and sent zero alerts for an unknown delivery.
 
 [Swift tests](tools/test_grow_notifications.sh) and app typechecks passed in
 public, internal and campus configurations. [SQL checks](supabase/tests/0550_grow_notifications_contract.sql)
-ran in PGlite with simulated pg_net. [Edge tests](tools/test_grow_push.mjs)
-intercepted APNs calls. Verify background delivery, foreground silence and a
+ran in PGlite with simulated pg_net. The [schema inventory](semantic/tests/test_semantic_contract.py)
+includes all four private Grow objects. Six [Edge tests](tools/test_grow_push.mjs)
+intercept APNs calls and now run in CI. Verify background delivery, foreground silence and a
 cold tap on a signed iPhone with build 89 before expanding distribution.
 
 ## What a tester can do
