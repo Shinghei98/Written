@@ -274,13 +274,16 @@ struct ChatView: View {
     /// somebody in that case.
     private func openForNotification() {
         guard isVisible, let destination = notifications.pending else { return }
-        notifications.pending = nil
         switch destination {
+        case .grow:
+            return  // AppShell owns this tap, even if Chat is visible.
         case .chatList:
-            return
+            notifications.pending = nil
         case .admirers:
+            notifications.pending = nil
             isShowingAdmirers = true
         case .conversation(let id):
+            notifications.pending = nil
             // Straight from the list when it is already there — the ordinary
             // case, and it opens with no round trip at all.
             if let thread = model.conversations.first(where: { $0.id == id }) {

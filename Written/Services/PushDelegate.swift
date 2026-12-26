@@ -107,16 +107,13 @@ final class PushDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCen
         await MainActor.run { NotificationRouter.shared.receive(userInfo: info) }
     }
 
-    /// Shows a banner even while the app is open.
-    ///
-    /// Without this, iOS suppresses foreground notifications entirely — which
-    /// during testing is indistinguishable from the notification never being
-    /// sent, and that is the failure mode this whole feature is hardest to
-    /// debug through.
+    /// Suppress local and remote Grow alerts racing a return to the app.
+    /// The existing foreground experience for social notifications stays intact.
     func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
-        [.banner, .sound, .badge]
+        if notification.request.content.userInfo["category"] as? String == "grow" { return [] }
+        return [.banner, .sound, .badge]
     }
 }

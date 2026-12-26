@@ -170,7 +170,13 @@ struct ActivityExportSheet: View {
         guard let receipt = netflixReceipt,
               (try? await RawArchive.shared.netflixDownloadIsSaved(receipt)) == true,
               selectedFile == nil else { return }
+        archiveSaved()
+    }
+
+    private func archiveSaved() {
+        if case .saved = status { return }
         status = .saved
+        PushService.finished(.archiveSaved, owner: owner)
     }
 
     private func save(_ url: URL) async {
@@ -205,7 +211,8 @@ struct ActivityExportSheet: View {
                 let queued = try await RawArchive.shared.activityExportIsQueued(receipt)
                 confirmed = !queued
             }
-            status = confirmed ? .saved : .queued
+            try Task.checkCancellation()
+            if confirmed { archiveSaved() } else { status = .queued }
         } catch is CancellationError {
             return
         } catch {

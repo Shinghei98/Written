@@ -417,6 +417,7 @@ final class SupabaseAuth: NSObject, ObservableObject {
     }
 
     func signOut() {
+        PushService.resetGrowth(owner: userID ?? AccountScope.current)
         KeychainStore.delete(Self.refreshTokenKey)
         UserDefaults.standard.removeObject(forKey: Self.onboardingStepKey)
         accessToken = nil

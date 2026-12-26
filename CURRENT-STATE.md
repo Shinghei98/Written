@@ -1,8 +1,8 @@
 # Written — current state
 
-Updated 2026-12-26 · Branch `codex/campus-cloud-handoff` · Campus handoff changes in this revision on top of `9b94da8`. Local branch only.
+Updated 2026-12-26 · Branch `main` · Build 89 and Grow alerts in this revision, following `26bb8fd`.
 
-**The real pilot still depends on the running 0547 Mac supervisor.** Build 88 has no cloud grant flow. Supabase remains the system of record. Pilot 0549 is installed, sticker dispatch is off and the new profile and artwork gates are not deployed. Bedrock access is pending. Do not stop the pilot worker until a verified replacement and rollback are ready.
+**The real pilot still depends on the running 0547 Mac supervisor.** Supabase remains the system of record. Pilot 0550 is installed. Sticker dispatch is off and the new profile and artwork gates are not deployed. Bedrock access is pending. Do not stop the pilot worker until a verified replacement and rollback are ready.
 
 The [hosted handoff](aws/campus/joint/routed-verified.json) passed in written-replay. A signed-in Fargate client exercised the campus admission RPC through a pinned synthetic wrapper. EventBridge and Lambda launched the profile, city and pet workers from zero. One profile receipt and both PNGs survived retry and owner isolation checks. Model and art replies were simulated. A short-lived reader replaced the production Edge broker. No Mac worker participated. Temporary accounts, access, files and stacks were removed. Six temporary secrets are scheduled for deletion with seven-day recovery.
 
@@ -35,15 +35,34 @@ Build 86 introduced the Favourite label in Memories.
 [Photo snapshots](supabase/DEPLOY.md#personality-photo-snapshots-0544) remain live.
 Apple accepted internal TestFlight build 87 from `f1c5ce8` for processing.
 
-The signed internal archive for **88** includes Hometown, Origin stamps,
-Music and Hobby. The release source copy is `work/written-88-internal-8021917`
-in the parent workspace. Unrelated match, prompt and global filtering edits
-are outside the release. App and notification extension signatures, all four
-stamp assets, internal X configuration and the absence of photo timing and
-sampling overrides passed verification. The [internal TestFlight](https://appstoreconnect.apple.com/apps/6795311162/testflight/ios)
-upload is blocked at Xcode account validation. Apple has not received 88.
-Binary inspection confirmed 88 lacks the live pet request. The current local
-arm64 internal executable links both sticker routes. It is unsigned.
+Build 88 stopped at Xcode account validation and lacks the live pet request.
+Build **89** includes both sticker routes and Grow notifications. It has not
+reached [internal TestFlight](https://appstoreconnect.apple.com/apps/6795311162/testflight/ios).
+This session blocked SwiftPM manifest compilation during archive. On a signed-in
+Mac, run [the internal uploader](tools/internal_testflight.sh) with `--upload`.
+It uses only `WRITTEN_INTERNAL_RECALL` and checks both extensions before upload.
+
+## Grow completion alerts
+
+The [existing notification prompt](Written/Views/NotificationPrimer.swift)
+offers Grow alerts during setup. A successful connection triggers an
+[immediate local alert](Written/Services/GrowNotifications.swift) only while
+Written is in the background. Photos finishes connecting at inventory.
+Queued, partial, failed and cancelled imports stay silent. There are no timers.
+
+For Personality, the phone registers interest in the pending import when
+backgrounded. A verified report triggers a push to that device. Coming back
+cancels the request, and the app suppresses foreground Grow alerts. Taps return
+to Grow through the usual receipt check. The [push function](supabase/functions/push/index.ts)
+version 34 and [0550](supabase/migrations/0550_grow_notifications.sql) are live.
+The [pilot check](supabase/DEPLOY.md#grow-completion-alerts-0550) returned HTTP 200
+and sent zero alerts for an unknown delivery.
+
+[Swift tests](tools/test_grow_notifications.sh) and app typechecks passed in
+public, internal and campus configurations. [SQL checks](supabase/tests/0550_grow_notifications_contract.sql)
+ran in PGlite with simulated pg_net. [Edge tests](tools/test_grow_push.mjs)
+intercepted APNs calls. Verify background delivery, foreground silence and a
+cold tap on a signed iPhone with build 89 before expanding distribution.
 
 ## What a tester can do
 

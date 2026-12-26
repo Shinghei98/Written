@@ -2,7 +2,7 @@ import Foundation
 import UIKit
 import UserNotifications
 
-/// Registering this device to be told about a like, a match or a message.
+/// Notification permission, Grow completion alerts and social pushes.
 ///
 /// **Asking is the whole design problem, not the plumbing.** iOS lets an app ask
 /// once, ever, and a refusal can only be undone in Settings, which nobody
@@ -23,11 +23,67 @@ import UserNotifications
 /// `DashboardView.task` is what stopped HealthKit's sheet drawing at all,
 /// because HealthKit hosts a remote view and cannot present over anything else.
 /// Any permission asked on `.task`/`.onAppear` here must be gated on that tab's
-/// `isVisible`; this one hangs off a tab change, and neither Explore nor Chat is
-/// where a source gets connected.
+/// `isVisible`. Grow also waits until pickers and source permissions are gone.
 actor PushService {
 
     static let shared = PushService()
+
+    @MainActor static let growth = GrowNotifications()
+
+    /// Check the whole application at completion, independent of the Grow
+    /// tab. Permission sheets and the app switcher can make it inactive.
+    @MainActor static func finished(_ event: GrowCompletion, owner: String) {
+        guard !Task.isCancelled, !ReviewerSignIn.isActive,
+              owner == AccountScope.current, owner == SupabaseAuth.shared.userID,
+              let request = growth.request(event, owner: owner,
+                                           background: UIApplication.shared.applicationState == .background)
+        else { return }
+        UNUserNotificationCenter.current().add(request) { error in
+            if let error { Task { await shared.registrationFailed(error.localizedDescription) } }
+        }
+    }
+
+    /// The remote worker can finish with the app suspended. Send only a
+    /// per-installation watch for the current import, never a growth timer.
+    @MainActor static func updateGrowWatch(_ watch: GrowWatch) {
+        guard watch.owner == AccountScope.current, let update = growth.update(watch) else { return }
+        let time = BackgroundTime.begin("grow-notification")
+        Task { @MainActor in
+            defer { time.end() }
+            for attempt in 0...1 {
+                guard growth.isCurrent(update), AccountScope.current == watch.owner else { return }
+                do {
+                    let rows = try await PostgREST.callFunction("set_grow_notification",
+                        arguments: update.arguments, expectedOwner: watch.owner)
+                    guard rows.count == 1, let armed = rows.first?["armed"] as? Bool else { return }
+                    if !armed { growth.acknowledged(update) }
+                    return
+                } catch {
+                    if attempt == 1 { await shared.registrationFailed(error.localizedDescription) }
+                }
+            }
+        }
+    }
+
+    @MainActor static func clearGrowAlerts() {
+        let center = UNUserNotificationCenter.current()
+        let cutoff = Date()
+        center.getDeliveredNotifications { notifications in
+            let ids = notifications.compactMap { notice -> String? in
+                guard notice.date <= cutoff else { return nil }
+                let request = notice.request
+                return request.content.userInfo["category"] as? String == "grow" ? request.identifier : nil
+            }
+            if !ids.isEmpty { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids) }
+        }
+    }
+
+    @MainActor static func resetGrowth(owner: String) {
+        if let device = growth.device, device.owner == owner { updateGrowWatch(device) }
+        growth.reset(owner: owner)
+        clearGrowAlerts()
+        if case .grow = NotificationRouter.shared.pending { NotificationRouter.shared.pending = nil }
+    }
 
     private(set) var lastError: String?
 
@@ -54,17 +110,20 @@ actor PushService {
 
     /// Whether the primer should be shown at all.
     ///
-    /// Only for somebody iOS has never asked. Anybody who has answered — either
-    /// way — is left alone: a yes needs nothing, and a no is a decision this app
-    /// does not re-open with a sheet it controls.
+    /// Earlier builds promised only social alerts. Existing subscribers can
+    /// opt into Grow separately. An iOS refusal is always respected.
     ///
     /// **The "not now" is deliberately cheap.** Declining the *primer* spends
     /// nothing, because the system dialog was never shown, so the question can
     /// be put again later. That is the whole reason the primer exists.
-    func shouldPrime() async -> Bool {
-        guard !hasAskedThisLaunch else { return false }
+    func shouldPrime(forGrow: Bool = false) async -> Bool {
+        guard !wasPrimerDeclinedRecently() else { return false }
         let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
-        return status == .notDetermined
+        switch status {
+        case .notDetermined: return !hasAskedThisLaunch
+        case .authorized, .provisional, .ephemeral: return forGrow
+        default: return false
+        }
     }
 
     /// Whether iOS has been asked and said no.
@@ -175,6 +234,9 @@ actor PushService {
                 // leave a dead row looking current.
                 prefer: "resolution=merge-duplicates,return=minimal"
             )
+            await MainActor.run {
+                if AccountScope.current == me { Self.growth.register(owner: me, token: token) }
+            }
             lastError = nil
 #if DEBUG
             print("[push] register: stored")
@@ -201,9 +263,13 @@ actor PushService {
     /// and the app is never told, so somebody who granted months ago is only
     /// reachable if every launch says where they are.
     func registerIfAlreadyAllowed() async {
-        let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
-        guard status == .authorized || status == .provisional || status == .ephemeral else { return }
+        guard await isAllowed() else { return }
         await MainActor.run { UIApplication.shared.registerForRemoteNotifications() }
+    }
+
+    func isAllowed() async -> Bool {
+        let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        return status == .authorized || status == .provisional || status == .ephemeral
     }
 
     /// Puts the unread count on the app icon.

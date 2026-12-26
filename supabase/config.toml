@@ -435,3 +435,7 @@ verify_jwt = false
 # The worker holds a short-lived database lease for one opted-in pet capture.
 [functions.pet-archive]
 verify_jwt = false
+
+# Database webhooks authenticate with the existing x-push-secret header.
+[functions.push]
+verify_jwt = false

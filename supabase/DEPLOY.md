@@ -712,3 +712,18 @@ The pilot configuration is empty. The [AWS scheduler](../aws/campus/dispatch/REA
 has no pilot dispatch window. Provision and check the pilot workers and
 review queued work before enabling one. A written-replay test uses its own
 credentials, jobs and schedules.
+
+## Grow completion alerts (0550)
+
+On 26 December 2026 the Written pilot received [push](functions/push/index.ts)
+version 34, then [0550](migrations/0550_grow_notifications.sql). The deployed
+function matched the checked-in source. Database webhooks still authenticate
+with the existing push secret. The recorded migration matched the local SQL
+SHA-256 before its version was aligned to `0550`.
+
+The report trigger is enabled. RLS is on and the three API roles have no direct
+table access. Only authenticated callers can set a device's interest and only
+the service role can claim a delivery. A pg_net call through the configured
+webhook with a nonexistent delivery returned HTTP 200 and zero sends. This
+checked the database and Edge path without contacting a phone. Build 89 and
+real-device checks are still required for delivery and foreground suppression.

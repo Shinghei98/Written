@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 
 /// Where a tapped notification wants to go.
@@ -19,6 +20,8 @@ final class NotificationRouter: ObservableObject {
     static let shared = NotificationRouter()
 
     enum Destination: Equatable {
+        /// An opaque, account-scoped token. The shell checks it before routing.
+        case grow(String)
         /// A match. The conversation exists but its id is not in the payload —
         /// the like row has no conversation on it — so this lands on the list,
         /// where it will be at the top.
@@ -42,6 +45,9 @@ final class NotificationRouter: ObservableObject {
     /// left reads as the tap having missed.
     func receive(userInfo: [AnyHashable: Any]) {
         switch userInfo["category"] as? String {
+        case "grow":
+            guard let token = userInfo["token"] as? String, !token.isEmpty else { return }
+            pending = .grow(token)
         case "message":
             if let thread = userInfo["thread"] as? String, !thread.isEmpty {
                 pending = .conversation(thread)

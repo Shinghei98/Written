@@ -1,9 +1,8 @@
-// Sends one notification to one person's devices.
+// Social pushes go to the recipient's devices. A Grow completion goes
+// only to the phone that requested an alert while away.
 //
-// Called by database triggers rather than by the app — a like, a match and a
-// message all happen *to* somebody who is by definition not the one making the
-// request, so nothing on the sender's phone can be trusted to tell the
-// recipient's phone about it.
+// Called by database triggers. The server decides who can be notified about
+// a like, a match, a message or a completed Personality import.
 //
 // No imports, matching `delete-account`: plain `fetch` plus Web Crypto, which
 // means this pastes into the dashboard editor and runs on any version of the
@@ -280,10 +279,12 @@ async function send(
   device: Device,
   payload: Payload,
   imageURL: string | null,
+  growToken?: string,
 ): Promise<string> {
   const host = HOSTS[device.environment] ?? HOSTS.production;
   const response = await fetch(`${host}/3/device/${device.token}`, {
     method: "POST",
+    redirect: "error",
     headers: {
       authorization: `bearer ${await providerToken()}`,
       "apns-topic": APNS_TOPIC,
@@ -291,16 +292,18 @@ async function send(
       // 10 is "deliver now". A 5 would let iOS hold it back for battery, which
       // for a message is the wrong trade.
       "apns-priority": "10",
-      // **Absent, this defaults to 0 — deliver once, now, and discard if the
-      // device cannot be reached.** Somebody in a lift or on a plane loses the
-      // notification outright rather than getting it late, and nothing anywhere
-      // reports that it happened. Four hours: long enough to survive a flight,
-      // short enough that "Marco likes you" is not delivered the following
-      // afternoon as though it had just happened.
-      "apns-expiration": String(Math.floor(Date.now() / 1000) + 4 * 3600),
+      // Keep the four-hour window for social alerts. A Grow alert is useful
+      // only on this departure. Discard it if the phone is unavailable and
+      // coalesce any previous Personality banner.
+      "apns-expiration": growToken ? "0" : String(Math.floor(Date.now() / 1000) + 4 * 3600),
+      ...(growToken ? { "apns-collapse-id": "written.grow.personality" } : {}),
       "content-type": "application/json",
     },
-    body: JSON.stringify({
+    body: JSON.stringify(growToken ? {
+      aps: { alert: { title: payload.title, body: payload.body }, sound: "default" },
+      category: "grow",
+      token: growToken,
+    } : {
       aps: {
         alert: {
           title: payload.title,
@@ -351,6 +354,50 @@ async function send(
   return `${response.status} ${await response.text()}`;
 }
 
+const uuid = (value: unknown): value is string =>
+  typeof value === "string" &&
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+
+// The trigger supplies only a one-use delivery ID. Resolve it as late as
+// possible so returning to Grow, changing accounts or replacing a report
+// before the webhook runs can still cancel delivery.
+async function sendGrow(deliveryID: string): Promise<Response> {
+  try {
+    await providerToken(); // Prepare the cached signing token before consuming the claim.
+    const claim = await fetch(`${SUPABASE_URL}/rest/v1/rpc/claim_grow_notification`, {
+      method: "POST",
+      redirect: "error",
+      headers: {
+        apikey: SECRET_KEY,
+        Authorization: `Bearer ${SECRET_KEY}`,
+        "Content-Type": "application/json",
+        "Content-Profile": "public",
+      },
+      body: JSON.stringify({ p_delivery_id: deliveryID }),
+    });
+    if (!claim.ok) return json({ error: "Grow claim failed" }, 502);
+    const rows = await claim.json();
+    if (Array.isArray(rows) && rows.length === 0) return json({ sent: 0 }, 200);
+    const target = Array.isArray(rows) && rows.length === 1 ? rows[0] : null;
+    if (!uuid(target?.user_id) || !uuid(target.route_token) ||
+        typeof target.token !== "string" || !/^[0-9a-f]{64}$/.test(target.token) ||
+        !["production", "sandbox"].includes(target.environment)) {
+      return json({ error: "Invalid Grow claim" }, 502);
+    }
+    const result = await send(target, {
+      user_id: target.user_id,
+      title: "Your profile is ready",
+      body: "Open Grow to see what’s next.",
+    }, null, target.route_token);
+    if (result === "ok") return json({ sent: 1 }, 200);
+    if (result === "gone") return json({ sent: 0, note: "gone" }, 200);
+  } catch {
+    // A transport error can contain the device URL. Keep it out of both
+    // function logs and pg_net responses. Never retry an ambiguous send.
+  }
+  return json({ error: "Grow delivery failed" }, 502);
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
 
@@ -375,13 +422,22 @@ Deno.serve(async (req: Request) => {
     return json({ error: "APNs is not configured" }, 500);
   }
 
-  let payload: Payload;
+  let payload: Payload | { category: "grow"; delivery_id: unknown };
   try {
     payload = await req.json();
   } catch {
     return json({ error: "Bad JSON" }, 400);
   }
-  if (!payload?.user_id || !payload?.title) {
+  if (!payload || typeof payload !== "object") return json({ error: "Invalid payload" }, 400);
+  // A malformed Grow request must never fall through to account-wide fan-out.
+  if ("delivery_id" in payload) {
+    if (payload.category !== "grow" || !uuid(payload.delivery_id) || Object.keys(payload).length !== 2) {
+      return json({ error: "Invalid Grow delivery" }, 400);
+    }
+    return await sendGrow(payload.delivery_id);
+  }
+  if (payload.category === "grow") return json({ error: "Missing Grow delivery" }, 400);
+  if (!payload.user_id || !payload.title) {
     return json({ error: "user_id and title are required" }, 400);
   }
 

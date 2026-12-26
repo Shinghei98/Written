@@ -288,11 +288,23 @@ final class DistillViewModel: ObservableObject {
     /// Only the current task may release that connector's slot.
     private func runImport(_ source: String, operation: @escaping @MainActor () async -> Void) {
         sourceTasks[source]?.cancel()
+        // Scheduled refreshes run silently, without entering .running.
+        let connecting = status(for: source).isRunning
+        let owner = AccountScope.current
         sourceTasks[source] = Task {
             guard !Task.isCancelled else { return }
             await operation()
-            if !Task.isCancelled { sourceTasks[source] = nil }
+            guard !Task.isCancelled else { return }
+            sourceTasks[source] = nil
+            if connecting { notifyConnection(source, owner: owner) }
         }
+    }
+
+    private func notifyConnection(_ source: String, owner: String) {
+        guard !isDisconnectingAll,
+              let event = GrowCompletion.connection(source: source, status: status(for: source), tree: treeState)
+        else { return }
+        PushService.finished(event, owner: owner)
     }
 
     @discardableResult
@@ -1799,6 +1811,7 @@ final class DistillViewModel: ObservableObject {
                     replaceRecords(from: "photos", with: [PhotosDistiller.inventoryRecord(count: images.count)])
                 }
                 photosStatus = .done(count: images.count)
+                if !resuming { notifyConnection("photos", owner: owner) }
                 #if !WRITTEN_INTERNAL_RECALL
                 let newRecords = try await PhotosDistiller().distill(owner: owner, images: images)
                 guard !Task.isCancelled, AccountScope.current == owner, !isDisconnectingAll,
@@ -2061,7 +2074,14 @@ final class DistillViewModel: ObservableObject {
                 if !archive.saved { missing.append("cloud archive upload") }
                 let status: SourceStatus = missing.isEmpty
                     ? .done(count: archive.count) : .partial(count: archive.count, missing: missing)
-                if self.status(for: source.rawValue) != status { setStreamingStatus(source.rawValue, status) }
+                if self.status(for: source.rawValue) != status {
+                    setStreamingStatus(source.rawValue, status)
+                    // Match the current run, including a queued upload that
+                    // just finished. Restoring an older archive stays silent.
+                    if activeOrderSource == source, currentOrderArchive == archive, archive.saved {
+                        notifyConnection(source.rawValue, owner: owner)
+                    }
+                }
             }
         }
     }
@@ -2183,7 +2203,9 @@ final class DistillViewModel: ObservableObject {
         let result = await XReplayStore.shared.flush(owner: owner, expecting: entry?.capture.runID)
         guard result == .saved, let entry, AccountScope.current == owner,
               !isDisconnectingAll, !twitterStatus.isRunning, disconnects == distillationCleared else { return }
+        let finishing = twitterStatus.count != nil
         applyXArchiveStatus(entry, uploaded: true)
+        if finishing { notifyConnection("twitter", owner: owner) }
     }
 
     private func applyXArchiveStatus(_ entry: XReplaySnapshot.Entry, uploaded: Bool) {

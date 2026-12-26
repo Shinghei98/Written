@@ -26,9 +26,11 @@ struct AppShell: View {
     /// preview, or the bar.
     @State private var tab: MainTab = .distill
 
+    @ObservedObject private var gardenAuth = SupabaseAuth.shared
+    @ObservedObject private var growth = PushService.growth
+
     #if WRITTEN_INTERNAL_RECALL
     @State private var draw: GardenDraw?
-    @ObservedObject private var gardenAuth = SupabaseAuth.shared
 
     private var activeDraw: GardenDraw? {
         guard let draw, tab == .distill, draw.owner == (gardenAuth.userID ?? SupabaseAuth.storedUserID),
@@ -126,8 +128,8 @@ struct AppShell: View {
     /// `PushDelegate` writes to it from outside the view tree entirely.
     @ObservedObject private var notifications = NotificationRouter.shared
 
-    /// Whether the notification primer is on screen. See `NotificationPrimer`.
-    @State private var isPrimingNotifications = false
+    /// A background upload can launch the process without a visit to Grow.
+    @State private var hasBeenActive = false
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -412,17 +414,11 @@ struct AppShell: View {
             // something they just did, and it is worth telling them it did not
             // land. The next departure they perform says so either way.
             await viewModel.flushPhotos(announcing: isOnboarding)
-
-            // Nothing is *asked* here — see `registerIfAlreadyAllowed`. Somebody
-            // who granted months ago is reachable only if every launch says
-            // where they are, because a token can change without the app ever
-            // being told.
+        }
+        // Register in parallel with photo restoration. A short visit to Grow
+        // may end while the photo grid is still downloading.
+        .task {
             await PushService.shared.registerIfAlreadyAllowed()
-
-            // A tap that launched the app arrives before this view exists, so
-            // the destination is already waiting by the time we get here. Later
-            // taps come through `onChange` below.
-            openTabForNotification()
 
 #if DEBUG
             // `-push ask`; see `DebugLaunch`. After the line above, so a device
@@ -434,34 +430,24 @@ struct AppShell: View {
             }
 #endif
         }
-        // One placement for every tab, rather than five that can disagree — the
-        // same argument `isOnboarding` makes for owning the bar here.
-        //
-        // An overlay, so it costs no layout height and the garden underneath
-        // does not move when it appears. `safeAreaInset` reads more naturally
-        // and is precisely the modifier that would break `promptsReserve`.
-        //
-        // Offline first when both apply: "you're offline" explains the refusal
-        // that follows it, and a PostgREST message underneath would only be the
-        // same fact in worse words.
-        // Over every tab, not inside one: it is raised by a tab *change*, so a
-        // sheet owned by the arriving page would be racing its own appearance.
+        // A notification can launch the app before the shell exists. Do
+        // not hold the destination behind the photo download loop.
+        .onAppear {
+            openTabForNotification()
+            if scenePhase == .active { returnedToApp() }
+        }
+        .onChange(of: viewModel.isDisconnectingAll) { disconnecting in
+            if disconnecting { PushService.resetGrowth(owner: AccountScope.current) }
+        }
+        .onChange(of: growWatch) { watch in
+            if let watch { PushService.updateGrowWatch(watch) }
+        }
         .overlay {
-            if isPrimingNotifications {
-                NotificationPrimer(
-                    onAllow: {
-                        isPrimingNotifications = false
-                        Task { await PushService.shared.askIfNeeded() }
-                    },
-                    onDismiss: {
-                        isPrimingNotifications = false
-                        Task { await PushService.shared.declinePrimer() }
-                    }
-                )
+            if tab == .explore || tab == .chat {
+                NotificationPrimer(forGrow: false)
             }
         }
         .onChange(of: notifications.pending) { _ in openTabForNotification() }
-        .onChange(of: tab) { moved in askForNotificationsIfDue(arrivingAt: moved) }
         .sheet(item: $viewModel.activityExportSource) { source in
             ActivityExportSheet(source: source, owner: AccountScope.current)
         }
@@ -499,6 +485,7 @@ struct AppShell: View {
             // weekly, silently, when the app comes back — see
             // `StreamingConnector`.
             if phase == .active {
+                returnedToApp()
                 viewModel.resumeDisconnectIfNeeded()
                 viewModel.refreshStreamingIfDue()
                 viewModel.importSafariIfDelivered()
@@ -698,56 +685,29 @@ struct AppShell: View {
 
     @ObservedObject private var reachability = Reachability.shared
 
-    /// "Explore" on the profile preview: the one moment onboarding ends.
-    ///
-    /// Asks for notification permission on arriving at Explore or Chat.
-    ///
-    /// **It used to be asked on somebody's first admirer, and that was the
-    /// wrong moment by exactly one event.** The question was put *after* the
-    /// like or message that would have used it, so the first one anybody
-    /// received could never notify them — reported as being asked only when the
-    /// first message arrived, which is the feature working as built. Reaching
-    /// Explore is the end of onboarding and the first moment somebody is
-    /// discoverable, so it is the last point before a like is possible.
-    ///
-    /// **Keyed on the tab moving, not on a `.task`.** Every tab is mounted at
-    /// once, so any `.task` here fires during start-up for everybody — which is
-    /// the shape that stopped HealthKit's sheet drawing at all. A tab change is
-    /// a deliberate move by somebody already looking at the app, and neither
-    /// Explore nor Chat is where a source gets connected.
-    ///
-    /// One site rather than two: `PushService.askIfNeeded` handles asking once
-    /// per launch and never re-asking somebody who has answered.
-    ///
-    /// **No `isOnboarding` guard, deliberately.** Neither tab is reachable
-    /// during onboarding — there is no bar, and `finishOnboarding` is the only
-    /// route to `.explore` — so the flag would add nothing except a race with
-    /// itself: it and `tab` are set in the same transaction, and testing both
-    /// makes the correct behaviour depend on which SwiftUI applies first.
-    private func askForNotificationsIfDue(arrivingAt destination: MainTab) {
-        guard destination == .explore || destination == .chat else { return }
-        Task {
-            // **The primer first, and iOS only for somebody who said yes.** The
-            // system dialog is the one attempt this app will ever have, and
-            // spending it cold means one distracted tap on "Don't Allow" ends
-            // notifications for that account permanently.
-            //
-            // Anybody who has already answered iOS — either way — skips both:
-            // a yes needs nothing, and a no is a decision this app does not
-            // re-open with a sheet of its own.
-            guard await PushService.shared.shouldPrime(),
-                  await !PushService.shared.wasPrimerDeclinedRecently()
-            else { return }
-            // **After the transition, not during it.** `finishOnboarding`
-            // animates for 0.45s, and a sheet arriving mid-slide covers the
-            // discovery feed at the exact moment somebody tapped to see it.
-            // This lets the page land first and then asks.
-            try? await Task.sleep(for: .milliseconds(900))
-            isPrimingNotifications = true
-        }
+    private func returnedToApp() {
+        hasBeenActive = true
+        growth.returned()
+        PushService.clearGrowAlerts()
     }
 
-    /// Moves to Chat when a notification was tapped.
+    /// The watch follows the scene, even if the user moved to another
+    /// tab during analysis. A sheet or a brief inactive phase never arms it.
+    private var growWatch: GrowWatch? {
+        guard hasBeenActive, !ReviewerSignIn.isActive,
+              let device = growth.device, device.owner == gardenAuth.userID else { return nil }
+        guard let id = GrowCompletion.pendingImport(viewModel.personality, background: scenePhase == .background,
+            hydrating: viewModel.isHydrating, disconnecting: viewModel.isDisconnectingAll) else { return device }
+        #if WRITTEN_INTERNAL_RECALL && WRITTEN_CAMPUS_PROFILE
+        guard let scope = viewModel.campusScope, scope.supported, !scope.stopping,
+              GrowCompletion.canWatch(viewModel.campusProfile.progress(for: scope)) else { return device }
+        #endif
+        return GrowWatch(owner: device.owner, deviceToken: device.deviceToken,
+                         routeToken: device.routeToken, importID: id)
+    }
+
+    /// Grow is accessible during onboarding. Social destinations must wait
+    /// for the tab bar.
     ///
     /// **Only the tab.** Which admirer or which thread is `ChatView`'s to open,
     /// because it owns that navigation state and — more to the point — it may
@@ -761,7 +721,15 @@ struct AppShell: View {
     /// that point either, so the destination is left pending and honoured the
     /// moment the shell becomes a tab bar.
     private func openTabForNotification() {
-        guard notifications.pending != nil, !isOnboarding else { return }
+        guard let destination = notifications.pending else { return }
+        if case .grow(let token) = destination {
+            notifications.pending = nil
+            guard let owner = SupabaseAuth.storedUserID,
+                  growth.accepts(token, owner: owner) else { return }
+            tab = .distill
+            return
+        }
+        guard !isOnboarding else { return }
         withAnimation(.easeInOut(duration: 0.25)) { tab = .chat }
     }
 

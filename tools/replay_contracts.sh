@@ -299,6 +299,7 @@ run_contract 0546_origin_art_contract
 apply_twice 0547_memory_hometown.sql && run_contract 0547_memory_hometown_contract
 apply_twice 0548_sticker_art.sql && run_contract 0548_sticker_art_contract
 apply_after "0548_z"
+run_contract 0550_grow_notifications_contract
 
 # **The calibration and erasure lifecycle, once the whole chain exists.** It
 # seeds its own users and candidates, exercises the three client verbs through

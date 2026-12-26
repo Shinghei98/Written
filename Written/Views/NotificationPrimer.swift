@@ -10,39 +10,77 @@ import SwiftUI
 /// So this comes first and the system dialog is shown only to somebody who has
 /// already said yes here. A "not now" costs nothing: nothing is spent, and the
 /// question can be put again on another day.
-///
-/// **It says what arrives rather than asking to be allowed.** "Enable
-/// notifications" describes a switch; three lines naming a like, a match and a
-/// message describe what somebody would miss — which is the actual argument,
-/// and the only one available in the seconds before iOS takes the screen.
-///
-/// `BiographicsSheet` again, as `ReportSheet` and `LikeMessageSheet` do: a
-/// title, a subtitle, some content and two named buttons is exactly its shape,
-/// and a fourth hand-rolled sheet would be a fourth place for this app's idea of
-/// a decision to drift.
 struct NotificationPrimer: View {
-    let onAllow: () -> Void
-    let onDismiss: () -> Void
+    let forGrow: Bool
+    var onVisibilityChange: (Bool) -> Void = { _ in }
+    var canOffer: (String) -> Bool = { _ in true }
+    @Environment(\.scenePhase) private var scenePhase
+    @ObservedObject private var auth = SupabaseAuth.shared
+    @State private var offeredTo: String?
+    @State private var answeredBy: String?
 
     var body: some View {
+        ZStack {
+            if let owner = offeredTo, owner == auth.userID {
+                sheet(owner: owner)
+                    .onAppear { onVisibilityChange(true) }
+                    .onDisappear { onVisibilityChange(false) }
+            } else {
+                Color.clear.allowsHitTesting(false)
+            }
+        }
+        .task(id: scenePhase == .active ? auth.userID : nil) {
+            guard scenePhase == .active, !ReviewerSignIn.isActive,
+                  let owner = auth.userID, owner == AccountScope.current, answeredBy != owner,
+                  !forGrow || !PushService.growth.isEnabled(for: owner), canOffer(owner),
+                  await PushService.shared.shouldPrime(forGrow: forGrow) else { return }
+            // Let the Explore/Chat transition finish. Leaving the tab or
+            // opening a picker unmounts this view and cancels the offer.
+            if !forGrow {
+                do { try await Task.sleep(for: .milliseconds(900)) } catch { return }
+            }
+            guard !Task.isCancelled, auth.userID == owner, answeredBy != owner,
+                  !forGrow || !PushService.growth.isEnabled(for: owner) else { return }
+            offeredTo = owner
+        }
+    }
+
+    private func dismiss() {
+        answeredBy = offeredTo
+        offeredTo = nil
+        Task { await PushService.shared.declinePrimer() }
+    }
+
+    private func allow(_ owner: String) {
+        answeredBy = owner
+        offeredTo = nil
+        Task {
+            await PushService.shared.askIfNeeded()
+            guard await PushService.shared.isAllowed(), owner == auth.userID,
+                  owner == AccountScope.current, canOffer(owner) else { return }
+            PushService.growth.enable(for: owner)
+        }
+    }
+
+    private func sheet(owner: String) -> some View {
         BiographicsSheet(
-            title: "Know when someone answers",
-            subtitle: "Written can tell you the moment it happens. Nothing else.",
-            // Matching `ProfileActionsSheet` and `LikeMessageSheet`: this arrives
-            // over the feed, and it should sit at the same distance from it as
-            // everything else that interrupts it.
+            title: forGrow ? "Want to know when it’s ready?" : "Stay in the loop",
+            subtitle: "You can change notifications in iPhone Settings.",
             dim: 0.42,
             confirmTitle: "Turn on",
-            onConfirm: onAllow,
-            onCancel: onDismiss
+            onConfirm: { allow(owner) },
+            onCancel: dismiss
         ) {
             VStack(alignment: .leading, spacing: 14) {
-                line("heart.fill", "Someone likes you")
-                line("sparkles", "Someone you invited says yes")
-                line("envelope.fill", "A new message")
+                line("leaf.fill", "When a Grow step finishes while you’re away")
+                line("heart.fill", "New likes and matches")
+                line("envelope.fill", "New messages")
+                Button("Not now", action: dismiss)
+                    .font(BrandFont.body(15))
+                    .foregroundStyle(GardenPalette.softInk)
+                    .frame(maxWidth: .infinity, minHeight: 44)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 2)
         }
     }
 

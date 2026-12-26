@@ -436,6 +436,7 @@ struct GrowProfileView: View {
     /// card somebody is on depends on what they have already dismissed, not on
     /// what the tree currently looks like.
     @State private var tutorialStep: Tutorial.Step?
+    @State private var showingNotificationPrimer = false
 
     /// A step that has been earned but is waiting for its subject to finish
     /// arriving. See `openPendingTutorialIfReady`.
@@ -656,7 +657,26 @@ struct GrowProfileView: View {
         // rather than inside `prompts` so the dim covers the plant and the
         // header too — the point of the step is that one thing is lit and the
         // rest of the screen is not.
-        .tutorial(tutorialStep)
+        .tutorial(showingNotificationPrimer ? nil : tutorialStep)
+        .overlay {
+            // Offer the same permission before the first app switch, never
+            // over a provider, a connection permission or the review deck.
+            if isVisible, !viewModel.isHydrating, !viewModel.isDisconnectingAll,
+               !viewModel.treeState.isSeedling || (isOnboarding && !Tutorial.Progress.hasSeen(.firstConnection)),
+               viewModel.personality?.completed != true, !viewModel.isDistilling,
+               pickedModality == nil, chosenSource == nil, !isAskingFitnessPurpose,
+               viewModel.activityExportSource == nil, viewModel.orderImportSheet == nil {
+                NotificationPrimer(forGrow: true, onVisibilityChange: { showingNotificationPrimer = $0 }) { _ in
+                    guard !viewModel.isDisconnectingAll else { return false }
+                    #if WRITTEN_INTERNAL_RECALL
+                    if let report = viewModel.personality, PersonalityAnalysis.bloomedImportID == report.importID {
+                        return false
+                    }
+                    #endif
+                    return true
+                }
+            }
+        }
         .onAppear { startTutorialIfNeeded() }
         // **The retry the guard above makes necessary.** `onAppear` fires
         // before `restoreSession` has answered on a cold launch, so gating the
