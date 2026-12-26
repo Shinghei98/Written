@@ -174,7 +174,11 @@ enum GardenHobbySticker {
             return await withTaskGroup(of: String?.self) { tasks in
                 tasks.addTask {
                     let session = LanguageModelSession(instructions: instructions)
+                    #if compiler(>=6.4)
                     let options = GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 28)
+                    #else
+                    let options = GenerationOptions(sampling: .greedy, maximumResponseTokens: 28)
+                    #endif
                     return try? await session.respond(to: prompt, options: options).content
                 }
                 tasks.addTask {

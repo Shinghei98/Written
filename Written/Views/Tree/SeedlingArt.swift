@@ -1229,13 +1229,15 @@ enum SeedlingArt {
 /// line thins as the pen lifts.
 enum InkStroke {
     static func quadPoints(from a: CGPoint, control c: CGPoint, to b: CGPoint, steps: Int = 12) -> [CGPoint] {
-        (0...steps).map { index in
+        (0...steps).map { index -> CGPoint in
             let t = CGFloat(index) / CGFloat(steps)
-            let mt = 1 - t
-            return CGPoint(
-                x: mt * mt * a.x + 2 * mt * t * c.x + t * t * b.x,
-                y: mt * mt * a.y + 2 * mt * t * c.y + t * t * b.y
-            )
+            let mt: CGFloat = 1 - t
+            let start = mt * mt
+            let control: CGFloat = 2 * mt * t
+            let end = t * t
+            let x = start * a.x + control * c.x + end * b.x
+            let y = start * a.y + control * c.y + end * b.y
+            return CGPoint(x: x, y: y)
         }
     }
 

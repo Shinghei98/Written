@@ -3,10 +3,10 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        description: Hosted Mac with Xcode 26.3
+        description: Hosted Mac with Xcode 26.6
         type: choice
         default: macos-26-intel
-        options: [macos-26-intel, macos-15, macos-26]
+        options: [macos-26-intel, macos-26]
   push:
     branches: [main]
     paths:
@@ -15,6 +15,9 @@ on:
       - tools/test_internal_testflight.py
       - Written/Services/CampusProfile.swift
       - Written/Views/CampusProfileControl.swift
+      - Written/Services/GardenHobbySticker.swift
+      - Written/Views/Tree/SeedlingArt.swift
+      - Written/Views/PersonalitySwipe.swift
       - Written.xcodeproj/project.pbxproj
 
 permissions:
@@ -24,7 +27,7 @@ jobs:
   campus-archive:
     runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     env:
-      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4

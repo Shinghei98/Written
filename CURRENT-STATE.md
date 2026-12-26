@@ -1,6 +1,6 @@
 # Written — current state
 
-Updated 2026-12-26 · Branch `main` · Internal build 90 at `c88cdcd` and closed AWS pilot at `74b26c5`. Archive CI pins Xcode 26.3 in this revision.
+Updated 2026-12-26 · Branch `main` · Internal build 90 at `c88cdcd` and closed AWS pilot at `74b26c5`. Archive CI pins Xcode 26.6 in this revision for Safari's iOS 26.4 APIs. Hobby selection uses the same greedy settings on Xcode 26 and 27.
 
 **Cloud processing is deployed and disabled.** The existing pilot still uses the 0547 Mac supervisor. Supabase received the [one-time pilot installation](aws/campus/profile/closed_install.py) after 0550. All nine [database checks](aws/campus/profile/closed_readiness.sql) passed. Both EventBridge schedules are disabled. No dispatcher can launch tasks. No owner, budget, running task or service is configured. [Deployment evidence](aws/campus/pilot-closed.json) covers the release images and remaining checks.
 

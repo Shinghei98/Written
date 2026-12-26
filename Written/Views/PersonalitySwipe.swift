@@ -140,6 +140,7 @@ struct PersonalitySwipeView: View {
             let departure = practicing ? nil : review.departing
             let direction = departure ?? swipe.direction(translation)
             let offset = practicing ? CGSize.zero : movement(size: size, direction: direction)
+            let rotation = max(-13.0, min(13.0, Double(offset.width / swipe.width) * 17.0))
             let distance = direction?.isVertical == true ? abs(translation.height) : abs(translation.width)
             let progress: CGFloat = departure == nil ? min(1, distance / swipe.threshold) : 1
             let bottomInset = min(48, max(12, size.height * 0.05))
@@ -161,7 +162,7 @@ struct PersonalitySwipeView: View {
                         GardenPalette.parchment.ignoresSafeArea()
                             .shadow(color: GardenPalette.ink.opacity(progress * 0.20), radius: 14)
                     }
-                    .rotationEffect(.degrees(reduceMotion ? 0 : max(-13, min(13, offset.width / swipe.width * 17))))
+                    .rotationEffect(.degrees(reduceMotion ? 0 : rotation))
                     .offset(reduceMotion ? .zero : offset)
                     .opacity(reduceMotion && departure != nil ? 0 : 1)
                 // One stationary set of controls, shared by the moving card and its successor.
