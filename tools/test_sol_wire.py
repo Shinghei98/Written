@@ -80,6 +80,58 @@ class Wire(TestCase):
             self.assertEqual(sha256(sol._json(signed).encode()).hexdigest(), key)
             self.assertEqual(sol.recall.load(self.cache/(key+".json"))["response"], raw)
 
+    def test_blank_original_matches_omission_for_every_claim(self):
+        job, raw = self.direct()
+        title = raw["findings"][-1]
+        raw["findings"].append(dict(title, name="Mountain Trail", original="山道",
+                                    franchise=dict(english=title["name"], original="")))
+        packed = self.check(job, raw)
+        self.assertEqual(len(packed["terms"][-1]["c"]), 2)
+        expected = sol._validate(job, raw)
+        self.assertEqual(expected["rejected"], {})
+        for blank in ("", " \t "):
+            with self.subTest(blank=blank):
+                packet = deepcopy(packed)
+                for term in packet["terms"]:
+                    if len(term["n"]) == 1:
+                        term["n"].append(blank)
+                expanded = wire.decode(job, packet)
+                self.assertEqual(expanded, raw)
+                self.assertEqual(sol._validate(job, expanded), expected)
+                self.assertEqual(wire.encode(job, expanded), packed)
+
+    def test_blank_original_does_not_relax_name_or_citation_checks(self):
+        job, raw = self.direct()
+        first, second, third = wire.encode(job, raw)["terms"]
+        invalid = [[], [""], ["  ", "暁"], ["", ""], [None, ""], ["Aube", None],
+                   ["Aube", 1], ["Aube", "", ""], "Aube"]
+        child, = first["c"]
+        bad_id = dict(child, r=[["targeted", 99]])
+        malformed = dict(child, r=[["targeted"]])
+        packet = dict(terms=[dict(second, n=n) for n in invalid] + [
+            dict(first, n=[first["n"][0], ""], c=[bad_id, child, malformed]), second, third])
+        result = sol._validate(job, wire.decode(job, packet))
+        self.assertEqual(result["claims"], sol._validate(job, raw)["claims"])
+        self.assertEqual(result["rejected"], {"finding-shape": len(invalid) + 1, "unknown-id": 1})
+
+    def test_pre_fix_rejection_cannot_shadow_a_new_response(self):
+        job, raw = self.direct()
+        packet = wire.encode(job, raw)
+        first = packet["terms"][0]
+        first["n"].append("")
+        legacy = dict(findings=[{"_wire_term": first}, *raw["findings"][1:]])
+        with patch.object(wire, "TERM_VERSION", "written-sol-terms-1"), \
+                patch.object(sol, "_codex", return_value=legacy):
+            self.assertEqual(sol._read(job, self.cache)["rejected"], {"finding-shape": 1})
+            previous = self.cache / (sol._request_key(job)[0] + ".json")
+            saved = previous.read_bytes()
+        with patch.object(sol, "_run_codex", return_value=packet) as send:
+            expected = sol._validate(job, raw)
+            self.assertEqual(sol._read(job, self.cache), expected)
+            self.assertEqual(sol._read(job, self.cache), expected)
+            send.assert_called_once()
+        self.assertEqual(previous.read_bytes(), saved)
+
     def test_no_fallback_to_older_or_malformed_envelope(self):
         job, raw = self.direct()
         for wrong in (raw, None, {"f": []}, {"terms": {}}, {"c": []}, {"f": {}, "o": []}, {"f": [], "o": []}, {"f": None},

@@ -77,6 +77,10 @@ enum DebugLaunch {
         UserDefaults.standard.string(forKey: "stages") == "all"
     }
 
+    static var showsMusicPrompts: Bool {
+        UserDefaults.standard.string(forKey: "music-prompts") == "1"
+    }
+
     /// `-tab explore` / `-tab wish` / `-tab chat` / `-tab dashboard` → open the
     /// shell on that tab. The bar can only be reached by tapping, and `simctl`
     /// cannot tap, so without this every tab but Distill is unscreenshottable.

@@ -1,0 +1,116 @@
+{
+  "date": "2026-12-26",
+  "stage": "original regional worker implementation before US routing",
+  "region": "us-east-1",
+  "pilotChanged": false,
+  "liveProviderCalls": 0,
+  "aws": {
+    "accountPlan": "PAID",
+    "planStatus": "ACTIVE",
+    "agreements": "Both available and authorized",
+    "regionMantleTPM": {
+      "luna6": {
+        "input": 0,
+        "output": 0
+      },
+      "sol6_2": {
+        "input": 0,
+        "output": 0
+      }
+    },
+    "crossRegionTPM": {
+      "us.openai.gpt-6-luna": 4000000,
+      "us.openai.gpt-6.2-sol": 0,
+      "us.openai.gpt-6.1-sol": 2000000
+    },
+    "modelOrRouteChanged": false,
+    "templateValidation": {
+      "Description": "Written staged AWS profile worker for explicitly authorized synthetic imports.",
+      "Capabilities": [
+        "CAPABILITY_IAM"
+      ]
+    },
+    "stackCreated": false
+  },
+  "source": {
+    "files": 111,
+    "sha256": "8391b56dc5fbb316bef7320718ce5fe7b5448db298b42d3f21a4934f71e8fac2"
+  },
+  "tests": {
+    "profilePython": 53,
+    "includedPGliteContracts": 8,
+    "otherPythonChecks": 316,
+    "edgeBroker": "Node with PGlite and simulated storage passed",
+    "synthetic500Photos": {
+      "distinct": 500,
+      "lunaBatches": 20,
+      "solInvestigations": 1,
+      "ledgerPhotoCount": 500,
+      "ocr": "disabled for generated squares",
+      "modelTransport": "simulated"
+    }
+  },
+  "hostedReplay": {
+    "database": "written-replay",
+    "postgres": "17.6",
+    "transaction": "rolled back",
+    "syntheticReportCount": 1,
+    "passed": [
+      "claim",
+      "single active ticket",
+      "lease renewal",
+      "call ceiling",
+      "partial publication rollback",
+      "atomic completion",
+      "duplicate rejection",
+      "authenticated role owner read",
+      "other owner denial"
+    ],
+    "afterRollback": {
+      "testSchemas": 0,
+      "testRoles": 0,
+      "testUsers": 0
+    }
+  },
+  "open": [
+    "Linux image build and OCR",
+    "Fargate to hosted worker API and broker",
+    "Live quota admission and responses",
+    "Exclusive routing, crash recovery and cohort controls",
+    "Physical device and scale tests"
+  ],
+  "usStaging": {
+    "date": "2026-12-26",
+    "pipeline": "campus-us-sol61",
+    "source": {
+      "files": 111,
+      "sha256": "07aa35f8ad3ddf01bcba8e7d0022889e8bc28b2b8fb91f4af7ab06663a3993eb"
+    },
+    "templateValidation": {
+      "Description": "Written staged AWS profile worker for explicitly authorized synthetic imports.",
+      "Capabilities": [
+        "CAPABILITY_IAM"
+      ]
+    },
+    "workerDeployed": false,
+    "tests": {
+      "profilePython": 63,
+      "inferencePython": 10,
+      "relatedRegressionSuite": 316,
+      "countsOverlap": true,
+      "edgeBroker": "Node and PGlite passed",
+      "usRoute": "Fresh Python process, simulated readers, model-bound SQL publication and review, frozen photo, wrong model refusal",
+      "usProcessRerun": 34,
+      "usSynthetic500Photos": {
+        "transport": "simulated",
+        "lunaBatches": 20,
+        "sol61Investigations": 1,
+        "photoEvidenceRows": 500,
+        "claimModel": "gpt-6.1-sol"
+      }
+    },
+    "liveCheck": "../inference/us-access.json",
+    "liveResult": "Both HTTP 403 on the final attempt. The separate synthetic access check ran in Fargate. No model output.",
+    "hostedReplay": "Earlier hosted SQL record above predates these route checks. Updated SQL tested locally with PGlite only."
+  }
+}

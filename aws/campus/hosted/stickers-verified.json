@@ -1,0 +1,95 @@
+{
+  "date": "2026-12-25",
+  "verifiedAt": "2026-12-25T15:25:16Z",
+  "region": "us-east-1",
+  "target": "written-replay / written_campus.sticker_jobs",
+  "image": "sha256:8070cacfa8eb73e7e1eee3b0616c107a271cf51102f515750a281de16a04f2a4",
+  "commandSHA256": "f43dc282867eb6e535f3618f7ea4c98305361e495741db22dfa68fdc60cd1032",
+  "providerMode": "fixture",
+  "jobs": [
+    {
+      "started": "2026-12-25T15:23:21.666000+00:00",
+      "stopped": "2026-12-25T15:23:37.030000+00:00",
+      "exitCode": 0,
+      "status": "ok",
+      "step": "verify",
+      "lane": "pet",
+      "mode": "fixture",
+      "calls": [],
+      "optIn": true,
+      "removed": true,
+      "readback": true,
+      "crossAccountDenied": true,
+      "duplicateSuppressed": true,
+      "replayRejected": true,
+      "bytes": 2386,
+      "sha256": "02940b98ff0ec8fe34d58e533f4d965c60179f06acfeea11e2bbf450e1c00217",
+      "size": [
+        512,
+        512
+      ],
+      "elapsedMs": 2862
+    },
+    {
+      "started": "2026-12-25T15:23:31.139000+00:00",
+      "stopped": "2026-12-25T15:23:48.658000+00:00",
+      "exitCode": 0,
+      "status": "ok",
+      "step": "verify",
+      "lane": "origin",
+      "mode": "fixture",
+      "calls": [],
+      "reused": true,
+      "cleared": true,
+      "readback": true,
+      "crossAccountDenied": true,
+      "duplicateSuppressed": true,
+      "replayRejected": true,
+      "bytes": 302266,
+      "sha256": "f7a5cf2a5be1e9261e2fa3c28532ccc07c9aaef0b1b9b17e1be574fd792e720a",
+      "size": [
+        384,
+        576
+      ],
+      "elapsedMs": 4010
+    }
+  ],
+  "supabase": [
+    {
+      "lane": "origin",
+      "mode": "fixture",
+      "claimed": true,
+      "published": true,
+      "cleared": true,
+      "bytes": 302266,
+      "digest": "f7a5cf2a5be1e9261e2fa3c28532ccc07c9aaef0b1b9b17e1be574fd792e720a",
+      "ihdr": "00000180000002400806"
+    },
+    {
+      "lane": "pet",
+      "mode": "fixture",
+      "claimed": true,
+      "published": true,
+      "cleared": true,
+      "bytes": 2386,
+      "digest": "02940b98ff0ec8fe34d58e533f4d965c60179f06acfeea11e2bbf450e1c00217",
+      "ihdr": "00000200000002000806"
+    }
+  ],
+  "cleanup": {
+    "stacks": [
+      "DELETE_COMPLETE",
+      "DELETE_COMPLETE"
+    ],
+    "tasks": 0,
+    "services": 0,
+    "temporarySecretsScheduledForDeletion": 2,
+    "loginRolesEnabled": 0,
+    "remainingWorkerSessions": 0
+  },
+  "limits": [
+    "No real image, web search, review or Bedrock request. The pet fixture is a synthetic rectangle and the city fixture reuses a sample print.",
+    "The hosted database stores independent job leases and final PNGs. App RPCs ran on Fargate with temporary PostgreSQL 17 and simulated identities.",
+    "The pet input is a description. No uploaded portrait, phone, production account, live queue trigger or pilot change."
+  ]
+}

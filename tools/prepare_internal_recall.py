@@ -283,6 +283,9 @@ def _personality(row, key):
         # A pasted transcript has already been split at the end of the prompt.
         # Its first remaining line can be part of the actual response.
         echoed = body != original
+        # The full private reply remains available for first-person drafting.
+        # Neither writing notes nor invented examples are observations for Sol.
+        body, _ = personality_reply.split_voice(body)
         lines = body.splitlines()
         if echoed and not lines[0].lstrip().startswith("#"):
             lines.insert(0, "AI report")

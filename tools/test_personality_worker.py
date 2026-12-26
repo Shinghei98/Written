@@ -601,6 +601,23 @@ class WorkerTests(unittest.TestCase):
                 patch.object(worker,"_publish",self.publish):
             worker.finish(self.project,self.folder,self.job)
 
+    def test_origin_attaches_only_to_exact_completed_private_review(self):
+        self.publish = MagicMock()
+        self.db.execute.return_value.rowcount = 1
+        self.db.execute.return_value.fetchone.return_value = (True,)
+        place = worker.origin_match.Origin("Córdoba", "AR")
+        with patch.object(worker.origin_match, "agreed_city", return_value=place) as match:
+            self.finish()
+        evidence, guard = match.call_args.args
+        self.assertEqual([r["id"] for r in evidence], ["secret0"])
+        self.assertTrue(callable(guard))
+        calls = [call.args for call in self.db.execute.call_args_list]
+        self.assertIn("private.publish_personality_claims", calls[-2][0])
+        statement, args = calls[-1]
+        self.assertIn("private.personality_claim_reports set origin_city", statement)
+        self.assertEqual(args, ("Córdoba", "AR", self.owner, self.job["import_id"], self.job["revision"], calls[-2][1][3]))
+        self.assertTrue(self.committed)
+
     def test_question_queue_is_private_ordered_and_bound_to_the_final_revision(self):
         self.publish = MagicMock()
         self.db.execute.return_value.rowcount = 1

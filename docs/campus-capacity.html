@@ -1,0 +1,391 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Written · Campus capacity</title>
+<style>
+:root{--paper:#f6f3ee;--card:#fffefa;--ink:#22281f;--muted:#62665b;--line:#d7d7cc;--green:#235747;--warn:#9c4022}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--ink);background:var(--paper);font-variant-numeric:tabular-nums}
+main{max-width:1240px;margin:auto;padding:30px clamp(14px,3.5vw,48px) 60px}
+header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #aaa99d;padding-bottom:14px}
+.brand{font:italic bold 28px Georgia,serif;letter-spacing:-1px}
+.eyebrow{font-weight:650;text-transform:uppercase;color:var(--green);letter-spacing:.12em;font-size:11px}
+h1,h2,p{margin:0} h1,h2{font-family:Georgia,serif;font-weight:normal}
+h1{font-size:clamp(33px,4.4vw,56px);line-height:1.05;letter-spacing:-.035em;margin:25px 0 12px}
+h2{font-size:25px;letter-spacing:-.025em;line-height:1.2;margin:0 0 12px}
+.intro{max-width:850px;color:var(--muted)}
+nav{display:flex;gap:7px;flex-wrap:wrap;margin:20px 0 22px}
+button,input{font:inherit;color:inherit}
+button{background:var(--card);border:1px solid #b8b9ae;padding:8px 14px;border-radius:7px;font-weight:550;font-size:14px;cursor:pointer}
+button[aria-pressed=true]{background:var(--green);border-color:var(--green);color:white}
+button:hover{border-color:var(--green)} :focus-visible{outline:3px solid #b58637;outline-offset:2px}
+.columns{display:grid;grid-template-columns:minmax(260px,320px) minmax(0,1fr);gap:22px;align-items:start}
+.panel,form{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:clamp(15px,2vw,24px)}
+.panel+.panel{margin-top:16px}
+form{padding:18px 19px}summary{cursor:pointer;color:var(--green);font-weight:650;padding:12px 0}
+details{border-top:1px solid var(--line);margin-top:8px}
+label{display:grid;grid-template-columns:1fr 89px;align-items:center;gap:8px;margin-bottom:8px;font-size:13px}
+input{border:1px solid #c5c6bb;border-radius:5px;text-align:right;background:#fcfbf7;width:100%;padding:6px 4px 6px 2px;font-size:14px}
+input:invalid{border-color:var(--warn)}
+.sub,small{font-size:13px;color:var(--muted);line-height:1.5;display:block}
+.metrics{background:#1b453a;color:#fffef5;display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:18px;border:none}
+.metrics small{color:#dbebe0}.metrics strong{display:block;font:normal clamp(24px,3.2vw,40px) Georgia,serif;letter-spacing:-.025em;margin:5px 0}
+#notice{background:#f8e7d9;color:#733315;border-radius:8px;margin-top:14px;padding:10px 14px;font-size:14px}
+.bar{display:flex;height:15px;border-radius:4px;overflow:hidden;gap:2px;margin:18px 0 16px;background:var(--paper)}
+.dot{display:inline-block;height:10px;width:10px;border-radius:2px;margin-right:9px}
+.ledger{display:grid;grid-template-columns:1fr auto;gap:6px 14px;font-size:14px;margin-bottom:14px}
+.ledger b{text-align:right;font-weight:600}
+table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0 12px}
+td,th{border-bottom:1px solid var(--line);padding:9px 5px;text-align:right}
+th{font-size:12px;color:var(--muted);font-weight:550;line-height:1.2}
+td:first-child,th:first-child{text-align:left;padding-left:0}
+td:last-child,th:last-child{padding-right:0}
+tr.focus{background:#eff5ee;color:#224c3e;font-weight:600}
+.tablescroll{overflow:auto} .warn{color:var(--warn)}
+a{color:var(--green)}footer{margin-top:24px;border-top:1px solid var(--line);padding-top:14px}
+#bad{margin-bottom:12px;color:var(--warn)}
+@media(max-width:800px){.columns{grid-template-columns:1fr}form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 20px}form h2,form details,form small{grid-column:1/-1}h2{font-size:23px}.metrics{gap:10px}.metrics strong{font-size:29px}header .eyebrow{letter-spacing:.05em}}
+@media(max-width:550px){form{display:block}.metrics{grid-template-columns:1fr 1fr}.metrics div:first-child{grid-column:1/-1;border-bottom:1px solid #729389;padding-bottom:10px}.metrics div:first-child strong{font-size:40px}table,.ledger{font-size:13px}.eyebrow{font-size:10px}label{font-size:14px}input{font-size:16px}}
+@media print{nav,form,#bad{display:none}main{padding:0}.columns{display:block}.metrics{background:white;color:var(--ink);border:1px solid var(--line)}.metrics small{color:var(--muted)}.panel{break-inside:avoid}body{background:white}.dot,.bar{print-color-adjust:exact}}
+</style>
+</head>
+<body><main>
+<header><span class="brand">Written</span><span class="eyebrow">WashU pilot &nbsp; / &nbsp; Dec 2026</span></header>
+<h1>How much can we handle?</h1>
+<p class="intro">Plan a month of student signups and rehearse one busy event. Profiles can finish while sticker art is still in progress. Estimates use local pilot measurements and adjustable assumptions. No live services are contacted.</p>
+<nav id="presets" aria-label="Scenarios">
+<button type="button" data-mode="base" aria-pressed="true">Four-week rollout</button>
+<button type="button" data-mode="custom" aria-pressed="false">One custom image each</button>
+<button type="button" data-mode="heavy" aria-pressed="false">Large libraries</button>
+<button type="button" data-mode="crowd" aria-pressed="false">Everyone at once</button>
+</nav>
+<div id="bad" role="alert" hidden>Correct the highlighted inputs to recalculate. Results are hidden until every entry is valid.</div>
+<div class="columns">
+<form id="inputs" autocomplete="off"><h2>Launch assumptions</h2>
+<label>Students<input type="number" name="students" min="1" max="100000" value="1000" required></label>
+<label>Weeks to enroll<input type="number" name="weeks" min="1" max="52" value="4" required></label>
+<label>Run a profile (%)<input type="number" name="activation" min="0" max="100" value="100" required></label>
+<label>Extra runs per 100 profiles<input type="number" name="repeat" min="0" max="2000" value="20" required></label>
+<label>Photos uploaded per profile<input type="number" name="uploaded" min="0" max="100000" value="1000" required></label>
+<label>Photos analyzed per run<input type="number" name="photos" min="0" max="10000" value="500" required></label>
+<small>Use the average across all profiles, including those with zero photos. A snapshot may be smaller than the upload.</small>
+<details open><summary>Sticker demand</summary>
+<label>New city images per 100 profiles<input type="number" name="cities" min="0" max="300" value="25" required></label>
+<label>Private renders per 100 profiles<input type="number" name="personal" min="0" max="1000" value="10" required></label>
+<label>Cost per new image ($)<input type="number" name="imagePrice" min="0" max="20" step="0.01" value="0.40" required></label>
+<label>Seconds per image job<input type="number" name="imageSeconds" min="1" max="3600" value="120" required></label>
+<small>Count each missing home city once and each requested pet watercolor separately. Prices include estimated generation and review.</small>
+</details>
+<details open><summary>Worker costs</summary>
+<label>Startup seconds per job<input type="number" name="startup" min="0" max="3600" value="60" required></label>
+<small>Illustrative time to start a fresh worker. This affects only the cost comparison. The event assumes warm workers.</small>
+</details>
+<details open><summary>Event rehearsal</summary>
+<label>Ready profiles<input type="number" name="event" min="1" max="1000" value="50" required></label>
+<label>Arrival window (minutes)<input type="number" name="window" min="0" max="1440" value="30" required></label>
+<label>Profile workers<input type="number" name="workers" min="1" max="1000" value="22" required></label>
+<label>City workers<input type="number" name="cityWorkers" min="1" max="300" value="2" required></label>
+<label>Private art workers<input type="number" name="privateWorkers" min="1" max="300" value="1" required></label>
+<small>The event is an independent stress test. Set the window to zero for simultaneous requests.</small>
+</details>
+<details><summary>Model and budget assumptions</summary>
+<label>Typical Sol input tokens<input type="number" name="input" min="1" max="900000" value="243000" required></label>
+<label>Typical Sol output tokens<input type="number" name="output" min="1" max="100000" value="11000" required></label>
+<label>Large requests (%)<input type="number" name="largePct" min="0" max="100" value="15" required></label>
+<label>Large Sol input tokens<input type="number" name="largeInput" min="1" max="900000" value="300000" required></label>
+<label>Large Sol output tokens<input type="number" name="largeOutput" min="1" max="100000" value="20000" required></label>
+<label>Typical Sol seconds<input type="number" name="sol" min="1" max="1800" value="300" required></label>
+<label>Large Sol seconds<input type="number" name="slow" min="1" max="3600" value="480" required></label>
+<label>Seconds per photo batch<input type="number" name="vision" min="1" max="360" value="30" required></label>
+<label>Average JPEG (decimal kB)<input type="number" name="kb" min="1" max="5000" value="175" required></label>
+<label>Model reserve (%)<input type="number" name="reserve" min="0" max="200" value="20" required></label>
+<label>Operating allowance ($)<input type="number" name="fixed" min="0" max="100000" value="500" required></label>
+<label>Budget reference ($)<input type="number" name="budget" min="0" max="5000000" value="3000" required></label>
+</details>
+</form>
+<div id="results" aria-live="polite">
+<section class="panel metrics">
+<div><small>Launch budget</small><strong id="total"></strong><small id="balance"></small></div>
+<div><small>Profile runs</small><strong id="runs"></strong><small id="pace"></small></div>
+<div><small>New images</small><strong id="art"></strong><small id="split"></small></div>
+</section>
+<div id="notice" hidden></div>
+<section class="panel">
+<h2>Where the money goes</h2>
+<div class="bar" id="bar" aria-hidden="true"></div>
+<div class="ledger" id="costs"></div>
+<p class="sub" id="economics"></p>
+</section>
+<section class="panel">
+<h2>What does idle time cost?</h2>
+<p>On-demand models charge for usage. A running worker still costs money while it waits for a model or sits between jobs.</p>
+<div class="tablescroll"><table>
+<thead><tr><th>Fargate example</th><th>Always on</th><th>Start per job</th><th>Change vs always on</th></tr></thead>
+<tbody id="workerComparison"></tbody></table></div>
+<p class="sub" id="workerNote"></p>
+<p class="sub" style="margin-top:9px">Always on keeps two profile workers and one per sticker type running for 730 hours. Each new task bills for at least 60 seconds, including startup and model waits. Both estimates use Linux x86 and public IPv4 rates in Northern Virginia. Workers fall within the operating allowance, so this illustration leaves the launch budget unchanged.</p>
+</section>
+<section class="panel">
+<h2>How long students wait</h2>
+<p id="load"></p>
+<div class="tablescroll"><table>
+<thead><tr><th>Profile queue</th><th>Workers</th><th>p95 wait</th><th>p95 ready</th><th>Last finish</th></tr></thead>
+<tbody id="waves"></tbody></table></div>
+<p id="artTime"></p><p id="scale" class="sub" style="margin-top:9px"></p>
+<p class="sub" style="margin-top:9px">Wait starts after import acceptance. Ready includes all modeled processing. Last finish is measured from event start. Art times begin after a profile is ready. The model assumes healthy, prewarmed workers, evenly spaced arrivals, sufficient tokens, and no failures. Actual waits can be longer.</p>
+</section>
+<section class="panel">
+<h2>What to request from AWS</h2>
+<p id="quotaIntro"></p>
+<div class="tablescroll"><table>
+<thead><tr><th>Bedrock Mantle</th><th>Admission tokens/min</th><th>Output tokens/min</th></tr></thead>
+<tbody id="tokens"></tbody></table></div>
+<p class="sub">Rolling 60-second peaks for the selected event, plus the model reserve. Each admission includes an output reservation of at least 32k for Sol, 4k for Luna or 2k for the hometown check. Output is modeled at completion. Check real streaming peaks and limits. The image API has separate limits.</p>
+</section>
+<section class="panel"><h2>What stays in Supabase</h2><p id="storage"></p><p class="sub" style="margin-top:10px">Auth, source files, profile data, sticker records, progress and checkout stay in place. Storage uses the ending footprint for a full month. The egress scenario assumes one complete read of the analyzed images per run. Other app traffic is extra.</p></section>
+</div></div>
+<footer class="sub">All amounts are USD. One enrollment cohort is charged to one planning month, regardless of enrollment pace. The operating allowance includes the warm fleet and base Supabase plan. Photo overages and model spend are additional. Printing, postage, taxes and labor are excluded. See the <a href="CAMPUS-AWS.md">migration plan</a> for sources, safeguards and release tests.</footer>
+</main>
+<script id="model">
+"use strict";
+function solPrice(input, output) {
+  const long = input > 272000;
+  return (input * (long ? 4.40 : 2.20) + output * (long ? 16.50 : 11)) / 1e6;
+}
+function lunaPrice(photos) {
+  return Math.ceil(photos / 25) * (33500 * 0.11 + 625 * 0.55) / 1e6;
+}
+// Linux x86 in us-east-1. Profile tasks request 1 vCPU and 2 GiB, art tasks half.
+const computeHour = 3600 * (0.000011244 + 2 * 0.000001235);
+const ipv4Hour = 0.005;
+const profileHour = computeHour + ipv4Hour;
+const artHour = computeHour / 2 + ipv4Hour;
+function profileSeconds(p, large) {
+  return 15 + Math.ceil(p.photos / 100) * p.vision + (large ? p.slow : p.sol) + 45;
+}
+function workerCosts(p, runs, large, city, personal) {
+  const billed = seconds => Math.max(60, Math.ceil(p.startup + seconds)) / 3600;
+  const profileHours = (runs-large)*billed(profileSeconds(p,false)) + large*billed(profileSeconds(p,true));
+  const artHours = (city + personal) * billed(p.imageSeconds);
+  const perJob = profileHours * profileHour + artHours * artHour;
+  const always = 730 * (2 * profileHour + 2 * artHour);
+  // A warm worker pays for no per-job startup or per-job minimum.
+  const overflow = (runs-large)*profileSeconds(p,false) + large*profileSeconds(p,true) > 2*730*3600 ||
+    Math.max(city, personal)*p.imageSeconds > 730*3600;
+  return {always, perJob, difference:always-perJob, overflow};
+}
+function month(p) {
+  const active = Math.round(p.students * p.activation / 100);
+  const runs = active + Math.round(active * p.repeat / 100);
+  const city = Math.round(active * p.cities / 100);
+  const personal = Math.round(active * p.personal / 100);
+  const large = Math.round(runs * p.largePct / 100);
+  const fusion = (runs - large) * solPrice(p.input, p.output) +
+    large * solPrice(p.largeInput, p.largeOutput);
+  const blind = runs * solPrice(10000, 500);
+  const vision = runs * lunaPrice(p.photos);
+  const art = (city + personal) * p.imagePrice;
+  const reserve = (fusion + blind + vision + art) * p.reserve / 100;
+  const gb = active * p.uploaded * p.kb / 1e6;
+  const read = runs * p.photos * p.kb / 1e6;
+  const extra = Math.max(0, gb - 100) * 0.0213 + Math.max(0, read - 250) * 0.09;
+  const workers = workerCosts(p, runs, large, city, personal);
+  const floor = 25 + workers.always;
+  const total = p.fixed + extra + fusion + blind + vision + art + reserve;
+  return {active, runs, city, personal, fusion, blind, vision, art, reserve, gb, read, extra, workers, floor, total};
+}
+function p95(values) {
+  return values.length ? values.slice().sort((a,b) => a-b)[Math.ceil(values.length * .95) - 1] : 0;
+}
+function peakMinute(series) {
+  const entries = [...series].sort((a,b) => a[0] - b[0]);
+  let left = 0, sum = 0, peak = 0;
+  for (const [ms, tokens] of entries) {
+    sum += tokens;
+    while (ms - entries[left][0] >= 60000) sum -= entries[left++][1];
+    peak = Math.max(peak, sum);
+  }
+  return peak;
+}
+function add(series, seconds, count) {
+  const ms = Math.round(seconds * 1000);
+  series.set(ms, (series.get(ms) || 0) + count);
+}
+function reserveSlot(slots, arrival, duration) {
+  let first = 0;
+  for (let i = 1; i < slots.length; i++) if (slots[i] < slots[first]) first = i;
+  const start = Math.max(slots[first], arrival);
+  slots[first] = start + duration;
+  return start;
+}
+function profiles(p, workers, minutes, measure = false) {
+  const slots = Array(workers).fill(0);
+  const waits = [], latencies = [], finished = [];
+  const series = Array.from({length:4}, () => new Map());
+  const batches = Math.ceil(p.photos / 25);
+  const waves = Math.ceil(batches / 4);
+  for (let i = 0; i < p.event; i++) {
+    const arrival = i * minutes * 60 / p.event;
+    const large = Math.round((i+1)*p.largePct/100) > Math.round(i*p.largePct/100);
+    const duration = profileSeconds(p,large);
+    const start = reserveSlot(slots, arrival, duration);
+    waits.push(start - arrival);
+    latencies.push(start + duration - arrival);
+    finished.push(start + duration);
+    if (!measure) continue;
+    for (let w = 0; w < waves; w++) {
+      const n = Math.min(4, batches - 4*w);
+      add(series[2], start + 15 + w*p.vision, n * (33500 + 4000));
+      add(series[3], start + 15 + (w+1)*p.vision, n * 625);
+    }
+    const fusionEnd = start + duration - 45;
+    const limit = Math.max(32000, large ? p.largeOutput : p.output);
+    add(series[0], start + 15 + waves*p.vision, (large ? p.largeInput : p.input) + limit);
+    add(series[1], fusionEnd, large ? p.largeOutput : p.output);
+    add(series[0], fusionEnd, 10000 + 2000);
+    add(series[1], start + duration, 500);
+  }
+  finished.sort((a,b) => a-b);
+  return {workers, wait:p95(waits), ready:p95(latencies), last:finished[finished.length-1],
+    finished, peaks:series.map(peakMinute)};
+}
+function artwork(profilesDone, rate, workers, seconds) {
+  const slots = Array(workers).fill(0), latencies = [], starts = new Map();
+  let count = 0;
+  profilesDone.forEach((time,i) => {
+    while (count < Math.round((i+1)*rate/100)) {
+      const start = reserveSlot(slots, time, seconds);
+      add(starts, start, 1);
+      latencies.push(start + seconds - time);
+      count++;
+    }
+  });
+  return {count, ready:p95(latencies), last:Math.max(...slots), peak:peakMinute(starts)};
+}
+function forecast(p) {
+  const cost = month(p);
+  const mean = profileSeconds(p,false) + (p.slow-p.sol)*p.largePct/100;
+  const lineup = profiles(p, p.workers, p.window, true);
+  const shared = artwork(lineup.finished, p.cities, p.cityWorkers, p.imageSeconds);
+  const personal = artwork(lineup.finished, p.personal, p.privateWorkers, p.imageSeconds);
+  const quotas = lineup.peaks.map(n => Math.ceil(n * (100 + p.reserve) / 100));
+  const steady = p.window ? Math.ceil(p.event * mean / (60 * p.window * .70)) : null;
+  const vcpu = Math.max(2, p.workers) + .5 * (p.cityWorkers + p.privateWorkers);
+  const additionalPerHour = (vcpu - 3) * computeHour
+    + (Math.max(2, p.workers) + p.cityWorkers + p.privateWorkers - 4) * ipv4Hour;
+  return {cost, mean, steady, lineup, shared, personal, quotas, vcpu, additionalPerHour,
+    warm:profiles(p, 2, p.window), instant:profiles(p, p.workers, 0)};
+}
+const modes = {
+  base:{},
+  custom:{personal:100, privateWorkers:5},
+  heavy:{uploaded:5000, photos:2000, repeat:50, largePct:100, cities:40, personal:100,
+    imagePrice:.70, privateWorkers:5},
+  crowd:{event:1000, window:0}
+};
+</script>
+<script id="view">
+"use strict";
+const el = id => document.getElementById(id);
+const set = (id, value) => { el(id).textContent = value; };
+const num = (n, digits=0) => n.toLocaleString('en-US', {maximumFractionDigits:digits});
+const usd = n => '$' + num(n);
+const cents = n => n.toLocaleString('en-US',{style:'currency',currency:'USD'});
+function duration(seconds) {
+  if (seconds < .001) return '0';
+  if (seconds < 60) return num(seconds, 1) + ' s';
+  if (seconds < 3600) return num(seconds / 60, 1) + ' min';
+  return num(seconds / 3600, 2) + ' h';
+}
+const form = el('inputs');
+const fields = [...form.querySelectorAll('input')];
+const buttons = [...el('presets').querySelectorAll('button')];
+function highlight(mode) {
+  for (const b of buttons) b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
+}
+function render() {
+  const p = Object.fromEntries(fields.map(field => [field.name, field.valueAsNumber]));
+  const invalid = !form.checkValidity() || p.photos > p.uploaded;
+  el('bad').hidden = !invalid;
+  el('results').hidden = invalid;
+  if (invalid) {
+    set('bad', p.photos > p.uploaded ? 'Photos analyzed per run must fit within the uploaded library.' :
+      'Enter a valid value in every field. Open the sections to check the highlighted fields.');
+    return;
+  }
+  const {cost:c, mean, steady, lineup, shared, personal, quotas, vcpu, additionalPerHour, warm, instant} = forecast(p);
+  set('total',usd(c.total));
+  set('balance', usd(Math.abs(c.total-p.budget)) + (c.total > p.budget ? ' over' : ' below') + ' the reference');
+  set('runs',num(c.runs));
+  set('pace',num(c.runs/(7*p.weeks),1) + ' runs per day');
+  set('art',num(c.city+c.personal));
+  set('split',num(c.city)+' shared · '+num(c.personal)+' private');
+  const warnings = [];
+  if (c.total > p.budget) warnings.push('The forecast exceeds the reference budget.');
+  if (p.fixed < c.floor) warnings.push('The allowance is below the estimated '+usd(c.floor)+' basic monthly footprint.');
+  if (lineup.ready > 900) warnings.push('The selected event exceeds the 15-minute profile target.');
+  if (Math.max(shared.ready,personal.ready) > 480) warnings.push('Art may still be pending when the phone stops polling.');
+  if (p.imageSeconds >= 900 && p.cities) warnings.push('City art risks exceeding the current 15-minute lease.');
+  if (p.input > 272000 || (p.largePct > 0 && p.largeInput > 272000))
+    warnings.push('Requests above 272,000 Sol input tokens use higher rates for the whole call.');
+  el('notice').hidden = !warnings.length;
+  set('notice',warnings.join(' '));
+  const ledger = [
+    ['Sol profile analysis',c.fusion,'#1c5142'],
+    ['Sol hometown check',c.blind,'#759f8c'],
+    ['Luna photo batches',c.vision,'#a9b880'],
+    ['New sticker artwork',c.art,'#c48139'],
+    ['Model reserve',c.reserve,'#a86356'],
+    ['Photo storage and egress overages',c.extra,'#807891'],
+    ['Operating allowance',p.fixed,'#879cac']
+  ];
+  el('bar').innerHTML = ledger.filter(([,cost]) => cost > 0).map(([,cost,color]) =>
+    '<div style="background:'+color+';flex:'+cost+'"></div>').join('');
+  el('costs').innerHTML = ledger.map(([label,cost,color]) =>
+    '<div><span class="dot" style="background:'+color+'"></span>'+label+'</div><b>'+cents(cost)+'</b>').join('');
+  set('economics','About $'+(c.total/p.students).toFixed(2)+' per registration. Each additional profile run costs $'+
+    ((1-p.largePct/100)*solPrice(p.input,p.output) + p.largePct/100*solPrice(p.largeInput,p.largeOutput) +
+    solPrice(10000,500) + lunaPrice(p.photos)).toFixed(2)+
+    ' at this mix before reserve, image jobs and storage. The 730-hour warm fleet and one base Pro project total about '+usd(c.floor)+'.');
+  const {always, perJob, difference, overflow} = c.workers;
+  const comparison = (label,amount,delta) => '<tr><td>'+label+'</td><td>'+cents(always)+
+    '</td><td>'+cents(amount)+'</td><td>'+cents(Math.abs(delta))+(delta < 0 ? ' more' : delta > 0 ? ' less' : '')+'</td></tr>';
+  el('workerComparison').innerHTML = comparison('No jobs',0,always) + comparison('Your cohort',perJob,difference);
+  set('workerNote',num(c.runs)+' profile runs and '+num(c.city+c.personal)+' image jobs with '+num(p.startup)+
+    ' seconds of startup each. '+(overflow ? 'This exceeds the four workers’ monthly capacity. Extra workers would increase the always-on cost.' :
+    'The comparison excludes burst capacity, model fees and storage.'));
+  set('load','Mean processing time is '+duration(mean)+'. Two warm workers support about '+num(2*.70*3600/mean,1)+
+    ' runs per hour at 70% utilization. '+(steady ?
+    'Sustaining the event arrival rate at that utilization takes '+num(steady)+' workers.' :
+    'A simultaneous burst must queue. The arrival rate has no finite steady state.'));
+  const rows = [['Warm fleet',warm],['Selected event',lineup],['Same group at once',instant]];
+  el('waves').innerHTML = rows.map(([label,row],i) =>
+    '<tr'+(i===1?' class="focus"':'')+'><td>'+label+'</td><td>'+row.workers+'</td><td>'+duration(row.wait)+
+    '</td><td>'+duration(row.ready)+'</td><td>'+duration(row.last)+'</td></tr>').join('');
+  const describe = (label,row) => label+' · '+num(row.count)+' jobs'+(row.count ?
+    ', p95 '+duration(row.ready)+' extra, last finish '+duration(row.last)+' from start, peak '+row.peak+' starts/min.' : '.');
+  set('artTime',describe('City art',shared)+' '+describe('Private art',personal));
+  set('scale','The selected fleet needs about $'+additionalPerHour.toFixed(2)+
+    ' per hour beyond the warm fleet. Cover burst hours with the operating allowance.');
+  set('quotaIntro','Plan for '+num(vcpu,1)+' concurrent Fargate vCPUs, plus deployment and other workload headroom. '+
+    'Compare the estimates below with the provider limits for this event.');
+  el('tokens').innerHTML = ['Sol','Luna'].map((name,i) =>
+    '<tr><td>'+name+'</td><td>'+num(quotas[2*i])+'</td><td>'+num(quotas[2*i+1])+'</td></tr>').join('');
+  set('storage',num(c.active)+' activated students upload '+num(c.gb,2)+' GB. Workers read '+num(c.read,2)+
+    ' GB. The Pro assumptions include 100 GB stored and 250 GB of uncached egress. At a six-second interval, '+
+    num(p.event)+' simultaneous waiting phones would poll '+num(p.event/6,1)+' times per second.');
+}
+for (const button of buttons) button.addEventListener('click', () => {
+  const mode = button.dataset.mode;
+  for (const field of fields) field.value = modes[mode][field.name] ?? field.defaultValue;
+  highlight(mode);
+  render();
+});
+form.addEventListener('input', () => { highlight(''); render(); });
+form.addEventListener('submit', e => e.preventDefault());
+render();
+</script>
+</body>
+</html>

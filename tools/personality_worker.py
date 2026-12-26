@@ -34,6 +34,7 @@ from psycopg.types.json import Jsonb
 import export_internal_recall as ex
 import claim_review
 import card_delivery
+import origin_match
 import personality_reply
 from source_verification import SourceGuard, Changed as SourcesChanged
 import swipe_receipts
@@ -95,6 +96,11 @@ def confirmed_swipes(db, owner, sources):
             on (d.user_id,d.import_id,d.question_id,d.receipt)=(h.user_id,h.import_id,h.question_id,f.receipt)
          order by f.question_id,f.import_id
     """, (owner, owner)).fetchall()
+    return verified_confirmations(rows, owner, sources)
+
+
+def verified_confirmations(rows, owner, sources):
+    """Only verified, in-scope owner responses may reach either reader."""
     confirmed = []
     for batch, qid, question, favourite, trace in rows:
         try:
@@ -692,10 +698,14 @@ def finish(project, folder, job, *, verification=None):
     if verification is None:
         current(project, folder, job)
 
+    guard = verification or send_guard(project, job)
     with workload.selection(project, "sealed"):
-        cards, review = focused_deck(folder, digest, verification or send_guard(project, job),
+        cards, review = focused_deck(folder, digest, guard,
                                      owner=owner,
                                      directory=getattr(project, "name_directory", None))
+    # This is the same filtered inventory used for the exact review. Never
+    # consult previous imports, the general investigator's guesses or swipes.
+    origin = origin_match.agreed_city(review[1].values(), guard) if review else None
     if verification is None:
         _, files = current(project, folder, job)
     else:
@@ -713,6 +723,14 @@ def finish(project, folder, job, *, verification=None):
         check(done.rowcount == 1, "Job changed before completion")
         check(_replace_questions(db, owner, job["import_id"], job["revision"], cards, digest, review),
               "Question queue changed before completion")
+        if origin:
+            # Replacing a review recreates this private header. An abstention
+            # therefore clears the previous choice, even for the same digest.
+            saved = db.execute("""
+                update private.personality_claim_reports set origin_city=%s, origin_country=%s
+                where user_id=%s and import_id=%s and revision=%s and prediction_sha256=%s
+            """, (origin.city, origin.country, owner, job["import_id"], job["revision"], digest))
+            check(saved.rowcount == 1, "Origin review changed before completion")
     workload.delivered(project, "seal_committed", job["import_id"], cards)
     with tempfile.TemporaryDirectory(dir=project.root) as tmp:
         latest = Path(tmp)/"latest.json"
@@ -887,7 +905,17 @@ def main():
         if args.launch_agent:
             sys.stdout.buffer.write(launch_agent(project))
         elif args.watch:
-            watch(project)
+            import origin_art_worker
+            import sticker_worker
+            def connect():
+                return database(project.project)
+            art = origin_art_worker.start(connect, log)
+            pet = sticker_worker.start_pet(connect, project.project, log)
+            try:
+                watch(project)
+            finally:
+                art.set()
+                pet.set()
         else:
             drain(project, check_only=args.check)
     except BlockingIOError:

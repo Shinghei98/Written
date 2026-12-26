@@ -1,0 +1,4 @@
+interface:
+  display_name: "Written Term Blacklist"
+  short_description: "Apply owner-reviewed Written term exclusions"
+  default_prompt: "Use $written-term-blacklist to apply the manually approved Written term changes and verify each affected surface."

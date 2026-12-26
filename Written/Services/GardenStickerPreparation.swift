@@ -24,37 +24,5 @@ struct GardenStickerPreparation: Codable {
         let portrait = preparation.hasPetWatercolor == true ? try? Data(contentsOf: base.appendingPathExtension("png")) : nil
         return (preparation, portrait)
     }
-
-    static func hobbyWord(_ declared: String?, claims: [ReviewClaim]) -> String? {
-        let labels = ["cooking": "COOK", "baking": "BAKE", "reading novels": "READ NOVELS",
-                      "playing basketball": "BASKETBALL", "playing soccer": "SOCCER", "gaming": "GAME",
-                      "dancing": "DANCE", "clubbing": "CLUB", "raving": "RAVE", "partying": "PARTY",
-                      "skiing": "SKI", "snowboarding": "SNOWBOARD", "playing violin": "PLAY VIOLIN",
-                      "running": "RUN", "swimming": "SWIM", "hiking": "HIKE", "cycling": "CYCLE"]
-        func word(_ label: String) -> String? {
-            var text = label.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".? "))
-            for prefix in ["do you like ", "are you interested in ", "do you enjoy ", "have you ever tried ", "i enjoy ", "i love "] where text.hasPrefix(prefix) {
-                text = String(text.dropFirst(prefix.count)); break
-            }
-            return labels[text]
-        }
-        let valid = Set(labels.values)
-        let choice = declared?.uppercased()
-        var excluded = Set<String>(), supported = Set<String>()
-        for row in claims {
-            let current = word(row.displayLabel)
-            let original = word(row.termLabel ?? row.label)
-            if row.correction != nil, original != current, let original { excluded.insert(original) }
-            if row.hidden || row.answer == "neutral" || row.answer == "no" {
-                excluded.formUnion([current, original].compactMap { $0 })
-            } else if row.answer == "yes" || row.correction != nil || row.added {
-                let label = row.displayLabel.lowercased()
-                if row.kind == "interest" || ["do you like ", "do you enjoy ", "i enjoy ", "i love "].contains(where: label.hasPrefix),
-                   let candidate = current ?? original { supported.insert(candidate) }
-            }
-        }
-        if let choice, valid.contains(choice), !excluded.contains(choice) { return choice }
-        return supported.subtracting(excluded).sorted().first
-    }
 }
 #endif

@@ -28,7 +28,8 @@ actor ImportStorage {
         guard UUID(uuidString: owner) != nil, AccountScope.current == owner, !Task.isCancelled,
               !Self.hasPendingReset(owner: owner) else { throw CancellationError() }
         if let root = roots[owner] { return root }
-        let rows = try await PostgREST.callFunction("import_storage_root", arguments: ["p_expected_owner": owner])
+        let rows = try await PostgREST.callFunction("import_storage_root", arguments: ["p_expected_owner": owner],
+                                                   expectedOwner: owner)
         guard AccountScope.current == owner, !Task.isCancelled, !Self.hasPendingReset(owner: owner),
               let root = rows.first?["value"] as? String, Self.valid(root, owner: owner),
               roots[owner] == nil || roots[owner] == root else { throw URLError(.badServerResponse) }

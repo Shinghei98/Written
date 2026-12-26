@@ -1,0 +1,53 @@
+{
+  "date": "2026-12-25",
+  "region": "us-east-1",
+  "kind": "synthetic-offline",
+  "sourceSHA256": "1dc355f1aa46ae288eac8d342efb1765695948267f8d28d34dceb3094fe5ddba",
+  "tag": "stage-1dc355f1aa46ae28",
+  "images": {
+    "inference": "sha256:3e96e38c2b69047a6079a28af6c3fc24f11d2a1b3f48d50c5b6ec3975ef06a72",
+    "art": "sha256:038381020400a0cc80e2c4de6e9025523e148535c6b6df70849fd4cbac44bfa6"
+  },
+  "checks": [
+    {
+      "task": "inference",
+      "exitCode": 0,
+      "cloudWatch": "PASS synthetic inference offline Luna and Sol"
+    },
+    {
+      "task": "pet",
+      "exitCode": 0,
+      "cloudWatch": {
+        "task": "pet",
+        "mode": "offline",
+        "status": "ok",
+        "calls": [],
+        "bytes": 2386,
+        "size": [
+          512,
+          512
+        ],
+        "elapsed_ms": 237
+      }
+    },
+    {
+      "task": "origin",
+      "exitCode": 0,
+      "cloudWatch": {
+        "task": "origin",
+        "mode": "offline",
+        "status": "ok",
+        "calls": [],
+        "bytes": 302266,
+        "size": [
+          384,
+          576
+        ],
+        "elapsed_ms": 910
+      }
+    }
+  ],
+  "temporaryBuildStack": "DELETE_COMPLETE",
+  "runningTasks": 0,
+  "services": 0
+}

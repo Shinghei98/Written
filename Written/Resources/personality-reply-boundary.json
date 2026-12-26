@@ -1,4 +1,5 @@
 {
+  "voiceStart": "(?im)(?<!\\S)[ \\t>#*_•-]*(?:3[.)][ \\t*_]*my everyday writing voice\\b|my everyday writing voice[ \\t*_:]*\\r?$|4[.)][ \\t*_]*in my own words\\b|(?:voice basis|moment[ \\t]+[0-9]+|original words|private context)[ \\t*_]*[—–:-])|^[ \\t>#*_•-]*in my own words[ \\t*_:]*\\r?$",
   "prefix": "^[\\W_]*(?:(?:ai[\\W_]+report|you[\\W_]+said|user|my[\\W_]+prompt|prompt|instructions|copy[\\W_]+code|text)\\b[\\W_]*)*",
   "families": [
     ["extract evidence about me for a private personal profile", "omit personality labels confidence scores interpretations and summaries"],

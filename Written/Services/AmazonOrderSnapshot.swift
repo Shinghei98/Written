@@ -1,4 +1,6 @@
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 
 enum OrderHistorySource: String, CaseIterable, Identifiable, Sendable {
     case amazon, chewy, petsmart
@@ -47,6 +49,28 @@ struct SavedPetProfile: Codable, Sendable {
 struct SavedPetPortrait: Codable, Sendable {
     let contentType: String
     let bytes: Data
+
+    // Keep retailer captures within the archive reader and watercolor artist's limits.
+    // Failed validation is recorded as a failed photo download, never as "no photo".
+    static let byteLimit = 8 * 1024 * 1024
+    private static let mediaTypes = [UTType.jpeg.identifier: "image/jpeg", UTType.png.identifier: "image/png",
+                                     UTType.webP.identifier: "image/webp"]
+
+    static func validated(_ data: Data) -> Self? {
+        guard !data.isEmpty, data.count <= byteLimit,
+              let image = CGImageSourceCreateWithData(data as CFData, nil),
+              CGImageSourceGetCount(image) == 1, CGImageSourceGetStatus(image) == .statusComplete,
+              let type = CGImageSourceGetType(image),
+              let contentType = mediaTypes[type as String],
+              let properties = CGImageSourceCopyPropertiesAtIndex(image, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight] as? Int,
+              (64...8192).contains(width), (64...8192).contains(height), width * height <= 20_000_000,
+              CGImageSourceCreateImageAtIndex(image, 0, [kCGImageSourceShouldCache: false] as CFDictionary) != nil,
+              CGImageSourceGetStatusAtIndex(image, 0) == .statusComplete
+        else { return nil }
+        return Self(contentType: contentType, bytes: data)
+    }
 }
 
 /// The purchase fields available on Amazon.com's order listings.

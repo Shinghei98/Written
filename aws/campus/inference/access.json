@@ -1,0 +1,181 @@
+{
+  "date": "2026-12-25",
+  "region": "us-east-1",
+  "result": "blocked",
+  "endpoint": "https://bedrock-mantle.us-east-1.api.aws/openai/v1/responses",
+  "agreements": [
+    {
+      "model": "openai.gpt-6-luna",
+      "submitted": true,
+      "marketplace": "ACTIVE",
+      "activated": "2026-12-25T14:50:37.350000+00:00",
+      "agreementAvailability": "AVAILABLE",
+      "authorization": "AUTHORIZED",
+      "entitlement": "AVAILABLE",
+      "region": "AVAILABLE",
+      "quotas": [
+        {
+          "direction": "input",
+          "code": "L-2BB94F7C",
+          "appliedTPM": 0,
+          "defaultTPM": 2000000,
+          "quotaHistoryEntries": 0
+        },
+        {
+          "direction": "output",
+          "code": "L-C587712D",
+          "appliedTPM": 0,
+          "defaultTPM": 200000,
+          "quotaHistoryEntries": 0
+        }
+      ]
+    },
+    {
+      "model": "openai.gpt-6.2-sol",
+      "submitted": true,
+      "marketplace": "ACTIVE",
+      "activated": "2026-12-25T14:50:38.310000+00:00",
+      "agreementAvailability": "AVAILABLE",
+      "authorization": "AUTHORIZED",
+      "entitlement": "AVAILABLE",
+      "region": "AVAILABLE",
+      "quotas": [
+        {
+          "direction": "output",
+          "code": "L-E07C0CD5",
+          "appliedTPM": 0,
+          "defaultTPM": 100000,
+          "quotaHistoryEntries": 0
+        },
+        {
+          "direction": "input",
+          "code": "L-90349BF7",
+          "appliedTPM": 0,
+          "defaultTPM": 1000000,
+          "quotaHistoryEntries": 0
+        }
+      ]
+    }
+  ],
+  "fargate": {
+    "image": "sha256:8070cacfa8eb73e7e1eee3b0616c107a271cf51102f515750a281de16a04f2a4",
+    "meterSHA256": "55ff2b4bc62a48b0c512fafb829f4c8edfdff2760285635c4a0396899a85cece",
+    "started": "2026-12-25T14:53:07.467000+00:00",
+    "stopped": "2026-12-25T14:53:24.455000+00:00",
+    "exitCode": 1,
+    "meter": [
+      {
+        "model": "openai.gpt-6-luna",
+        "http": 401,
+        "reason": "unclassified"
+      },
+      {
+        "model": "openai.gpt-6.2-sol",
+        "http": 401,
+        "reason": "unclassified"
+      }
+    ],
+    "path": "independent_sol"
+  },
+  "cloudWatch": {
+    "namespace": "AWS/BedrockMantle",
+    "dimension": "Model",
+    "counts": {
+      "lunaInferences": null,
+      "lunaTotalInputTokens": null,
+      "lunaTotalOutputTokens": null,
+      "lunaInferenceClientErrors": null,
+      "solInferences": null,
+      "solTotalInputTokens": null,
+      "solTotalOutputTokens": null,
+      "solInferenceClientErrors": null
+    },
+    "note": "No samples returned for the minute of the synthetic requests as of the final check. This is not an invoice."
+  },
+  "cleanup": {
+    "temporaryStack": "DELETE_COMPLETE",
+    "services": 0,
+    "runningTasks": 0
+  },
+  "limits": [
+    "One signed request per model after saving the card as the account default. Sol used independent synthetic evidence because Luna returned no observation.",
+    "Both HTTP 401 responses were unclassified. The task discarded the bodies. Zero applied quotas are a separate issue and do not establish the cause of a 401.",
+    "No live profile output, remote database access, student data, live image calls or pilot changes."
+  ],
+  "earlierChecks": {
+    "beforeCard": {
+      "agreementError": "INVALID_PAYMENT_INSTRUMENT",
+      "fargate": {
+        "image": "sha256:8070cacfa8eb73e7e1eee3b0616c107a271cf51102f515750a281de16a04f2a4",
+        "meterSHA256": "55ff2b4bc62a48b0c512fafb829f4c8edfdff2760285635c4a0396899a85cece",
+        "started": "2026-12-25T14:06:18.861000+00:00",
+        "stopped": "2026-12-25T14:06:35.082000+00:00",
+        "exitCode": 1,
+        "meter": [
+          {
+            "model": "openai.gpt-6-luna",
+            "http": 401,
+            "reason": "unclassified"
+          },
+          {
+            "model": "openai.gpt-6.2-sol",
+            "http": 401,
+            "reason": "unclassified"
+          }
+        ],
+        "path": "independent_sol"
+      },
+      "catalog": {
+        "http": 200,
+        "luna": true,
+        "sol": true,
+        "operation": "GET /v1/models",
+        "permission": "bedrock-mantle:ListModels"
+      },
+      "policySimulation": [
+        {
+          "model": "openai.gpt-6-luna",
+          "result": "allowed"
+        },
+        {
+          "model": "openai.gpt-6.2-sol",
+          "result": "allowed"
+        }
+      ]
+    },
+    "beforeDefaultChange": {
+      "date": "2026-12-25",
+      "savedDefaultWhenChecked": "ACH",
+      "cardStatus": "ACTIVE",
+      "sellerOverride": false,
+      "agreements": [
+        {
+          "model": "openai.gpt-6-luna",
+          "accepted": "2026-12-25T14:43:34.908000+00:00",
+          "terminated": "2026-12-25T14:43:43.215000+00:00",
+          "marketplace": "TERMINATED"
+        },
+        {
+          "model": "openai.gpt-6.2-sol",
+          "accepted": "2026-12-25T14:43:35.894000+00:00",
+          "terminated": "2026-12-25T14:43:45.050000+00:00",
+          "marketplace": "TERMINATED"
+        }
+      ],
+      "inferenceRequests": 0,
+      "reason": "Both Marketplace agreements terminated before the live inference check."
+    }
+  },
+  "support": {
+    "date": "2026-12-25",
+    "casesSubmitted": 2,
+    "statusAtSubmission": "unassigned",
+    "accountAccessReviewRequested": true,
+    "requestedPerModelTPM": {
+      "input": 50000,
+      "output": 10000
+    },
+    "scope": "Internal on-demand testing only"
+  },
+  "verifiedAt": "2026-12-25T15:03:18Z"
+}

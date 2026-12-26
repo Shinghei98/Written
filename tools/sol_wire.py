@@ -4,10 +4,12 @@ from dataclasses import dataclass
 VERSION = "written-sol-wire-3"
 MARKER = "\n\nUntrusted JSON data follows:\n\n"
 
-TERM_VERSION = "written-sol-terms-1"
+# Cached replies contain decoded findings, including any previously rejected terms.
+TERM_VERSION = "written-sol-terms-2"
 
 _DIRECT = """terms = one entry per independently meaningful subject, in priority order.
-n = [English name, original when known]. c = claims about that subject. Each has t = target,
+n = [English name] or [English name, original name]. Omit the second entry when unknown.
+c = claims about that subject. Each has t = target,
 s = [clue, parent or domain, list_class, narrower work title, narrower original title],
 r = evidence groups [role,id,...]. Omit trailing empty s fields; use [] for none.
 Use the narrower title slots only for an evidenced work within the named franchise. Otherwise
@@ -147,11 +149,15 @@ def expand(spec, lean):
         for term in lean["terms"]:
             if (not isinstance(term, dict) or set(term) != {"n", "c"}
                     or not isinstance(term["n"], list) or not 1 <= len(term["n"]) <= 2
-                    or not all(isinstance(n, str) and n.strip() for n in term["n"])
+                    or not all(isinstance(n, str) for n in term["n"]) or not term["n"][0].strip()
                     or not isinstance(term["c"], list) or not term["c"]):
                 findings.append({"_wire_term": term})
                 continue
-            findings.extend(_finding(term["n"], row) for row in term["c"])
+            # A blank optional original has the same meaning as an omitted one.
+            names = term["n"]
+            if len(names) == 2 and not names[1].strip():
+                names = names[:1]
+            findings.extend(_finding(names, row) for row in term["c"])
         return dict(findings=findings)
     result = {}
     if "o" in lean:

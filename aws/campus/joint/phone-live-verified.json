@@ -1,0 +1,196 @@
+{
+  "date": "2026-12-26",
+  "revision": "Uncommitted over 8021917",
+  "pilot": {
+    "version": "0549",
+    "name": "sticker_dispatch",
+    "checksum": "a54b2d439bd04ba9703451587e81012e9bd4ff90c7e973a36b4d3d1703d61689",
+    "active_config_rows": 0,
+    "enabledHeartbeatTrigger": true,
+    "unknownTokenDenied": true,
+    "appTableGrants": 0,
+    "dispatchActive": false
+  },
+  "scope": "Two isolated synthetic admissions under the same deadline. No personal data or photo inference. Nomad is a bundled sticker.",
+  "device": {
+    "stagingBuildLaunched": true,
+    "physicalIPhone": "Tester confirmed the orange and teal St. Louis stamp only.",
+    "simulator": "Submitted the shared profile, sample hometown and fictional corgi. Showed Nomad and the finished Gateway Arch stamp on the notebook page and laptop cover. Showed a painting failure message.",
+    "disclosure": "The simulator used the previous simulated-art label. The physical build reads the live mode from admission."
+  },
+  "preflight": {
+    "workersPassed": 3,
+    "swiftOffline": true,
+    "jointTests": 27,
+    "bundleCheck": true
+  },
+  "backend": {
+    "region": "us-east-1",
+    "automaticDispatch": true,
+    "uploads": 2,
+    "profile": {
+      "responses": "simulated",
+      "liveBedrockCalls": 0,
+      "request": "2026-12-26 07:38:38.476676+00",
+      "completed": "2026-12-26 07:39:50.948068+00",
+      "seconds": 72.47,
+      "matchingReceipt": true,
+      "reports": 1,
+      "claims": 1
+    },
+    "artwork": {
+      "responses": "live",
+      "previewCounts": [
+        {
+          "lane": "origin",
+          "bytes": 2510403,
+          "dimensions": [
+            1024,
+            1536
+          ]
+        },
+        {
+          "lane": "pet",
+          "bytes": 1602245,
+          "dimensions": [
+            1024,
+            1024
+          ]
+        }
+      ],
+      "origin": {
+        "attempts": 1,
+        "busy": false,
+        "hasLandmark": true,
+        "bytes": 345524,
+        "dimensions": [
+          384,
+          576
+        ],
+        "reviewPassed": true,
+        "leases": 1
+      },
+      "pet": {
+        "attempts": 1,
+        "busy": false,
+        "outcome": "failed",
+        "bytes": null,
+        "dimensions": null,
+        "leases": 1,
+        "failedStep": "review",
+        "diagnosis": "Review was reached after generation. The worker did not record individual checks or the failure class. No pet sticker was published."
+      }
+    },
+    "scheduledWorkers": [
+      {
+        "lane": "pet",
+        "status": "STOPPED",
+        "exit": 1,
+        "created": "2026-12-26T07:42:10.541000+00:00",
+        "stopped": "2026-12-26T07:43:32.704000+00:00"
+      },
+      {
+        "lane": "profile",
+        "status": "STOPPED",
+        "exit": 0,
+        "created": "2026-12-26T07:39:27.652000+00:00",
+        "stopped": "2026-12-26T07:40:03.743000+00:00"
+      },
+      {
+        "lane": "origin",
+        "status": "STOPPED",
+        "exit": 0,
+        "created": "2026-12-26T07:41:10.900000+00:00",
+        "stopped": "2026-12-26T07:42:20.016000+00:00"
+      }
+    ]
+  },
+  "cleanup": {
+    "roles": 0,
+    "schemas": 0,
+    "rpcs": 0,
+    "policies": 0,
+    "users": 0,
+    "sessions": 0,
+    "identities": 0,
+    "uploads": 0,
+    "previous_preserved": true,
+    "stacksDeleted": true,
+    "tempSecrets": 5,
+    "invitationRemoved": true,
+    "archiveBrokerRemoved": true,
+    "secretDisposition": "Scheduled for deletion on 2027-01-02"
+  },
+  "petRetest": {
+    "scope": "One additional paid corgi after the first cleanup. The physical iPhone requested the sample and painting. The operator launched one profile worker and one pet worker on demand. No city jobs or schedules.",
+    "physicalIPhone": true,
+    "profile": {
+      "responses": "simulated",
+      "request": "2026-12-26 08:26:09.318893+00",
+      "completed": "2026-12-26 08:26:51.962332+00",
+      "seconds": 42.64,
+      "matchingReceipt": true,
+      "reports": 1,
+      "claims": 1
+    },
+    "artwork": {
+      "responses": "live",
+      "originRequests": 0,
+      "pet": {
+        "attempts": 1,
+        "busy": false,
+        "outcome": "failed",
+        "bytes": null,
+        "dimensions": null,
+        "draft": {
+          "lane": "pet",
+          "created": "2026-12-26T08:28:47.9846+00:00",
+          "bytes": 1581022,
+          "dimensions": [
+            1024,
+            1024
+          ]
+        },
+        "leases": 1,
+        "failedStep": "review",
+        "reviewChecks": {
+          "likeness": true,
+          "watercolor": true,
+          "clean_cutout": false,
+          "abstract_style": true,
+          "readable_at_small_size": true
+        },
+        "draftInspection": "One connected component at alpha >= 16 and at >= 32 in the raw PNG, with clear margins. The reviewer judged the finished PNG. The precise reason for clean_cutout=false is unknown.",
+        "published": false
+      }
+    },
+    "observation": "Tester reported an empty sticker page. No pet image was available. Whether the bundled character appeared was not independently verified.",
+    "hometown": {
+      "disabled": true,
+      "blockedSaves": 2,
+      "status": 403,
+      "expiredAtAttempt": false
+    },
+    "postRun": {
+      "stagingBuildLaunchedOnIPhone": true,
+      "checks": "28 joint tests, Swift integration including denied saves and a resumed failed pet response, signed staging bundle verification. No further paid request.",
+      "change": "Staging distinguishes a denied action from an expired login and shows pet failure across screens without blocking other artwork."
+    },
+    "cleanup": {
+      "roles": 0,
+      "schemas": 0,
+      "rpcs": 0,
+      "policies": 0,
+      "users": 0,
+      "sessions": 0,
+      "identities": 0,
+      "uploads": 0,
+      "previous_preserved": true,
+      "stacksDeleted": true,
+      "tempSecrets": 2,
+      "archiveBrokerRemoved": true,
+      "invitationRemoved": true,
+      "secretDisposition": "Scheduled for deletion on 2027-01-02"
+    }
+  }
+}

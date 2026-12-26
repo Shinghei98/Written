@@ -335,12 +335,7 @@ actor RawArchive {
         var portraitFailures: Int? = nil
     }
 
-    private struct OrderPortrait: Codable {
-        let filename: String
-        let petRecordID: [String]
-        let petName: String
-        let contentType: String
-    }
+    private typealias OrderPortrait = ActivityArchive.Portrait
 
     private struct OrderCaptureKey: Hashable {
         let owner: String
@@ -665,92 +660,20 @@ actor RawArchive {
 
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        let file = try FileHandle(forReadingFrom: url)
-        defer { try? file.close() }
-        var digest = SHA256()
-        var byteCount: Int64 = 0
-        var pageCount = 0
-        while let part = try file.read(upToCount: 1024 * 1024), !part.isEmpty {
-            try Task.checkCancellation()
-            pageCount += 1
-            let page: [String: Any] = [
-                "kind": "activity_csv_part",
-                "source": source.rawValue,
-                "capture_run_id": run.id.uuidString,
-                "page_number": pageCount,
-                "offset": byteCount,
-                "body_bytes": part.count,
-                "body_sha256": Self.activityChecksum(SHA256.hash(data: part)),
-                "body_base64": part.base64EncodedString(),
-            ]
-            guard stageReplay(page, filename: ReplayArchiveFormat.pageName(runKey: run.key, number: pageCount),
-                              source: source, owner: owner) else { throw ActivityExportError.unavailable }
-            digest.update(data: part)
-            byteCount += Int64(part.count)
-        }
-        guard byteCount > 0 else { throw ActivityExportError.emptyFile }
-        try Task.checkCancellation()
-        var manifest: [String: Any] = [
-            "schema": "written-activity-csv-v1",
-            "capture_status": "complete",
-            "source": source.rawValue,
-            "capture_run_id": run.id.uuidString,
-            "finished_at": ISO8601DateFormatter().string(from: Date()),
-            "page_count": pageCount,
-            "original_file": [
-                "content_type": "text/csv", "bytes": byteCount, "sha256": Self.activityChecksum(digest.finalize()),
-            ],
-        ]
-        if let orderSource = OrderHistorySource.allCases.first(where: { $0.archiveSource == source }) {
-            manifest["provenance"] = orderSource.archiveProvenance
-            manifest["history_coverage"] = coverage
-            if orderSource.includesPetProfiles {
-                var portraitMetadata: [[String: Any]] = []
-                for (portrait, url) in portraits {
-                    portraitMetadata.append(try stagePortrait(portrait, file: url, run: run, pageCount: &pageCount))
+        do {
+            try ActivityArchive.stage(csv: url, source: source, runID: runID, coverage: coverage,
+                                      portraits: portraits, portraitFailures: portraitFailures) { page, filename in
+                guard stageReplay(page, filename: filename, source: source, owner: owner) else {
+                    throw ActivityExportError.unavailable
                 }
-                manifest["pet_portraits"] = portraitMetadata
-                manifest["pet_portrait_failures"] = portraitFailures
             }
-        }
-        guard stageReplay(manifest, filename: manifestName, source: source, owner: owner) else {
+        } catch ActivityArchive.Failure.emptyCSV {
+            throw ActivityExportError.emptyFile
+        } catch ActivityArchive.Failure.emptyPortrait {
             throw ActivityExportError.unavailable
         }
         complete = true
         return ActivityReceipt(owner: owner, manifest: manifestName)
-    }
-
-    private func stagePortrait(_ portrait: OrderPortrait, file url: URL, run: CaptureRun,
-                               pageCount: inout Int) throws -> [String: Any] {
-        let file = try FileHandle(forReadingFrom: url)
-        defer { try? file.close() }
-        let firstPage = pageCount + 1
-        var bytes: Int64 = 0
-        var digest = SHA256()
-        while let part = try file.read(upToCount: 1024 * 1024), !part.isEmpty {
-            try Task.checkCancellation()
-            pageCount += 1
-            let page: [String: Any] = [
-                "kind": "pet_portrait_part", "source": run.source.rawValue,
-                "capture_run_id": run.id.uuidString, "page_number": pageCount, "offset": bytes,
-                "body_bytes": part.count, "body_sha256": Self.activityChecksum(SHA256.hash(data: part)),
-                "body_base64": part.base64EncodedString(),
-            ]
-            guard stageReplay(page, filename: ReplayArchiveFormat.pageName(runKey: run.key, number: pageCount),
-                              source: run.source, owner: run.owner) else { throw ActivityExportError.unavailable }
-            digest.update(data: part)
-            bytes += Int64(part.count)
-        }
-        guard bytes > 0 else { throw ActivityExportError.unavailable }
-        return [
-            "pet_record_id": portrait.petRecordID, "pet_name": portrait.petName, "content_type": portrait.contentType,
-            "first_page": firstPage, "page_count": pageCount - firstPage + 1,
-            "bytes": bytes, "sha256": Self.activityChecksum(digest.finalize()),
-        ]
-    }
-
-    private static func activityChecksum(_ digest: SHA256.Digest) -> String {
-        digest.map { String(format: "%02x", $0) }.joined()
     }
 
     private func removeActivityRun(_ run: CaptureRun) {
@@ -1038,8 +961,13 @@ actor RawArchive {
             let pending = Set(files.map(\.lastPathComponent))
             guard let file = files.first(where: {
                 let name = $0.lastPathComponent
-                return !attempted.contains(name) && permittedReplaySource(for: $0) != nil
-                    && ReplayArchiveFormat.canUpload(name, withPending: pending)
+                guard !attempted.contains(name), let source = permittedReplaySource(for: $0) else { return false }
+                var latest: String?
+                if name.hasSuffix("__manifest.json.gz"),
+                   let retailer = OrderHistorySource.allCases.first(where: { $0.includesPetProfiles && $0.archiveSource == source }) {
+                    latest = orderArchiveStatus(for: owner, source: retailer)?.manifest
+                }
+                return ReplayArchiveFormat.canUpload(name, withPending: pending, latestPetManifest: latest)
             }), let source = permittedReplaySource(for: file) else { return }
             let name = file.lastPathComponent
             attempted.insert(name)

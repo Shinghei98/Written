@@ -5,6 +5,17 @@ import Foundation
 @main
 struct ChatGPTImportChecks {
     static func main() throws {
+        if CommandLine.arguments.dropFirst().first == "--prompt" {
+            print(ChatGPTImport.prompt)
+            return
+        }
+        precondition(ChatGPTImport.prompt.contains("Write three sections."))
+        let portraitPrompt = ChatGPTImport.prompt.components(separatedBy: "## 2.").first!
+        precondition(portraitPrompt.contains("Hometown: [city | CC | stated]"))
+        precondition(portraitPrompt.contains("Hometown: [city | CC | educated guess]") && portraitPrompt.contains("omit the line"))
+        precondition(ChatGPTImport.prompt.contains(ChatGPTImport.voicePrompt))
+        precondition(ChatGPTImport.voicePrompt.contains("Voice basis — insufficient"))
+        precondition(ChatGPTImport.voicePrompt.contains("first-person introduction"))
         let rows = [
             #"["e01","s01","g01","2024-02-29","said","I like the colors of the tide pools."]"#,
             #"["e02","s01","g01","2024-02","did","Visited the tidal pools twice."]"#,
@@ -66,6 +77,41 @@ struct ChatGPTImportChecks {
             } catch ChatGPTImport.ImportError.promptOnly { }
         }
         let expected = try ChatGPTImport.parse(untitled)
+        let guide = """
+        ## 3. My everyday writing voice
+        Voice basis — casual chats
+        Voice notes — Short questions, very little punctuation.
+        Reaction — that was surprisingly good
+        Invitation — I'd do that again, wanna come?
+        """
+        let withGuide = untitled + "\n\n" + guide
+        let combined = try ChatGPTImport.parse(ChatGPTImport.prompt + "\nChatGPT said:\n" + withGuide)
+        precondition(combined.isAIReport && combined.rows[0].text == "AI report\n" + withGuide)
+        let hometown = "Hometown: [São João del-Rei | BR | educated guess]"
+        let portrait = "## 1. Portrait\n" + untitled + "\n" + hometown + "\n\n" + guide
+        let pasted = try ChatGPTImport.parse(ChatGPTImport.prompt + "\nClaude said:\n" + portrait)
+        precondition(pasted.isAIReport && pasted.rows[0].text == portrait)
+        let fieldsWithGuide = try JSONDecoder().decode([String?].self, from: Data(combined.jsonLines.utf8))
+        precondition(fieldsWithGuide.count == 6 && fieldsWithGuide.last! == combined.rows[0].text)
+        try reject(guide)
+        try reject(guide.replacingOccurrences(of: "\n", with: " "))
+        try reject("## 1. Portrait\n" + guide)
+        try reject("**Voice basis:** casual chats\n" + guide)
+        let excerpt = """
+        ## 4. In my own words
+        Moment 1 — funny
+        Original words — Is the lighthouse supposed to have legs
+        Original words — I may have drawn a flamingo
+        Setup — My first sketch
+        Private context — A drawing exercise in a chat.
+        """
+        for suffix in [excerpt, guide + "\n" + excerpt, excerpt.replacingOccurrences(of: "\n", with: " "),
+                       "Original words — " + String(repeating: "A private string. ", count: 10)] {
+            try reject(suffix)
+            try reject("## 1. Portrait\n" + suffix)
+            let full = try ChatGPTImport.parse(untitled + "\n\n" + suffix)
+            precondition(full.isAIReport && full.rows[0].text.hasSuffix(suffix.trimmingCharacters(in: .whitespacesAndNewlines)))
+        }
         let echoed = try ChatGPTImport.parse(legacy + "\n" + rewrapped + "\nChatGPT said:\n" + untitled)
         precondition(echoed == expected)
         for copy in [plain, fence + "\n" + plain + "\n" + fence, fence + "jsonl\n" + plain + "\n" + fence] {

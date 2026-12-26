@@ -1,0 +1,5 @@
+**
+!aws/ingestion/supabase-ca.pem
+!aws/campus/hosted/bridge.py
+!aws/campus/integration/rehearse.py
+!aws/campus/artflow/check.py

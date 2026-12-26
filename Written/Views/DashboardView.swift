@@ -8,8 +8,8 @@ import UIKit
 /// labelled with a small icon beside its name. The palette stays Written's own
 /// parchment and ink; only the structure is borrowed.
 ///
-/// Profile fields come from the device. Pilot Memories come from the signed-in
-/// owner’s current claim review.
+/// Hometown comes from the signed-in owner's private Biographics record.
+/// Pilot Memories come from that owner's current claim review.
 struct DashboardView: View {
     @ObservedObject var viewModel: DistillViewModel
 
@@ -43,9 +43,7 @@ struct DashboardView: View {
     var isOnboarding = false
     /// Whether this tab is the one being looked at.
     ///
-    /// Only used to send the page back to the top on returning to it —
-    /// `DashboardTab` already tracks this for the location fix, so it is
-    /// passed down rather than worked out again.
+    /// Returning scrolls to the top and refreshes the owner's Memories.
     var isVisible = true
 
     @State private var isShowingSettings = false
@@ -57,6 +55,30 @@ struct DashboardView: View {
 
     /// Which biographics row is being corrected, if any.
     @State private var editor: BiographicsEditor?
+    @StateObject private var hometown = HometownStore()
+    @Environment(\.scenePhase) private var scenePhase
+    @ObservedObject private var network = Reachability.shared
+    @State private var hometownRetry = 0
+
+    private struct HometownRefresh: Equatable {
+        let owner: String
+        let analysis: PersonalityAnalysis?
+        let retry: Int
+    }
+
+    private var hometownOwner: String? {
+        guard let owner = auth.userID, owner == AccountScope.current, !viewModel.isDisconnectingAll
+        else { return nil }
+        return owner
+    }
+
+    private var hometownRefresh: HometownRefresh? {
+        // The private hometown read needs only the signed-in account. Restoring
+        // a large library can take many pages and never writes this field.
+        guard let owner = hometownOwner, isVisible, scenePhase == .active, network.isOnline,
+              editor != .hometown else { return nil }
+        return HometownRefresh(owner: owner, analysis: viewModel.personality, retry: hometownRetry)
+    }
 
     /// The header's width, measured, so the icon rows and the height they
     /// need are known before they are drawn.
@@ -94,6 +116,7 @@ struct DashboardView: View {
                         photosSection
                             .id("photos")
                         identitySection
+                            .id("biographics")
                         // Straight after the biographics, because it is one:
                         // the sliders say how to approach this person, which
                         // belongs beside their age and where they are rather
@@ -190,6 +213,7 @@ struct DashboardView: View {
                         case "birthday": withAnimation { editor = .birthday }
                         case "gender": withAnimation { editor = .gender }
                         case "place": withAnimation { editor = .place }
+                        case "hometown" where hometown.canEdit: withAnimation { editor = .hometown }
                         case "education": withAnimation { editor = .education }
                         case "occupation": withAnimation { editor = .occupation }
                         default: break
@@ -230,6 +254,13 @@ struct DashboardView: View {
             })
         }
         .overlay { biographicsSheet }
+        .onChange(of: hometownOwner) { owner in
+            if editor == .hometown { closeEditor() }
+            if hometown.owner != owner { hometown.reset() }
+        }
+        .task(id: hometownRefresh) {
+            if let refresh = hometownRefresh { await hometown.refresh(owner: refresh.owner) }
+        }
         // Full screen rather than a sheet: settings is a place, not a decision,
         // and the sub-pages need a navigation stack of their own. The cross
         // inside dismisses the whole cover from any depth.
@@ -589,11 +620,7 @@ struct DashboardView: View {
 
     // MARK: - Identity
 
-    /// Age, sex and district — the three facts a profile leads with, and the
-    /// only ones here the user didn't have to connect an app for.
-    ///
-    /// Slim rows, no charts: these are single values, and giving them a bar
-    /// each would imply a comparison that doesn't exist.
+    /// The hometown is independent of where the person wants to date.
     @ViewBuilder
     private var identitySection: some View {
         let identity = viewModel.identity
@@ -663,6 +690,10 @@ struct DashboardView: View {
 
                 identityDivider
 
+                hometownRow
+
+                identityDivider
+
                 Button { withAnimation(.easeOut(duration: 0.18)) { editor = .education } } label: {
                     identityRow(
                         icon: "graduationcap.fill",
@@ -704,6 +735,79 @@ struct DashboardView: View {
         }
     }
 
+
+    private var hometownRow: some View {
+        let owner = hometownOwner
+        let value = owner == hometown.owner ? hometown.value : nil
+        let online = owner != nil && network.isOnline
+        let canEdit = online && owner == hometown.owner && hometown.canEdit
+        let canRetry = online && owner == hometown.owner && hometown.failed
+        let title = Text("Hometown").foregroundStyle(GardenPalette.ink)
+        return Button {
+            if canEdit {
+                withAnimation(.easeOut(duration: 0.18)) { editor = .hometown }
+            } else {
+                hometownRetry += 1
+            }
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "house.fill")
+                    .font(.system(size: 15))
+                    .foregroundStyle(GardenPalette.gold.opacity(value?.place == nil ? 0.5 : 1))
+                    .frame(width: 24)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        title
+                        Spacer(minLength: 0)
+                        hometownDetail(value, alignment: .trailing)
+                            .multilineTextAlignment(.trailing)
+                    }
+                    VStack(alignment: .leading, spacing: 3) {
+                        title
+                        hometownDetail(value, alignment: .leading)
+                            .multilineTextAlignment(.leading)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .font(.system(size: 16))
+                if canEdit || canRetry {
+                    Image(systemName: canRetry ? "arrow.clockwise" : "chevron.right")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(GardenPalette.muted.opacity(0.6))
+                        .frame(width: 16)
+                } else if online {
+                    ProgressView().controlSize(.small).frame(width: 16)
+                }
+            }
+            .padding(.vertical, 9)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!canEdit && !canRetry)
+        .privacySensitive()
+        .accessibilityIdentifier("memories.hometown")
+    }
+
+    private func hometownDetail(_ value: MemoryHometown?, alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: alignment, spacing: 2) {
+            if let place = value?.place {
+                Text(place.label).foregroundStyle(GardenPalette.ink)
+            }
+            if hometownOwner == nil {
+                Text("—")
+            } else if !network.isOnline {
+                Text("Offline")
+            } else if hometown.failed {
+                Text("Try again")
+            } else if value?.source == .inferred {
+                Text("Suggested").font(.footnote)
+            } else if value != nil && value?.place == nil {
+                Text("Add")
+            }
+        }
+        .foregroundStyle(GardenPalette.muted)
+    }
 
     /// Whichever row is being corrected. Closing always goes through here, so
     /// the number pad can't be left holding first responder and eating the next
@@ -766,6 +870,11 @@ struct DashboardView: View {
                 },
                 onCancel: closeEditor
             )
+        case .hometown:
+            if let owner = hometownOwner, owner == hometown.owner, hometown.value != nil {
+                HometownSheet(store: hometown, owner: owner, onClose: closeEditor)
+                    .id(owner)
+            }
         case .education:
             FreeTextSheet(
                 title: "Where did you study?",

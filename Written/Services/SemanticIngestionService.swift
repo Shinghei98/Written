@@ -1,25 +1,16 @@
 import CryptoKit
 import Foundation
 
-/// Sends typed envelopes to the private ingestion endpoint.
-///
-/// **Phase 1 of the v0.3.1 integration, and it is inert until switched on.**
-/// `AppConfig.semanticIngestionEnabled` is `false`, so `submit` returns having
-/// done nothing. Phase 1 is *dual*-write: the legacy `SyncService` path is
-/// untouched and remains the one the product depends on.
-///
-/// **Independent of that path in every direction, which is the safety
-/// property.** Its own queue, its own errors, its own retry. Nothing here can
-/// make a distillation fail, and nothing here reads `SyncService.lastError` or
-/// writes to it. A shadow path that can break the live one is not a shadow.
-///
-/// The endpoint is `aws/ingestion` — API Gateway in front of a Lambda that
-/// verifies the caller's Supabase access token against the published JWKS,
-/// encrypts each payload under a data key only KMS can unwrap, and writes both
-/// through `semantic_private.ingest_source_records_v031`.
+/// The retired semantic vault transport is disabled independently of Supabase.
+/// Submission and replay return before queue access or token lookup. Only
+/// explicit disconnect or sign-out can discard previously staged batches.
 actor SemanticIngestionService {
 
     static let shared = SemanticIngestionService()
+
+    private static var destination: URL? {
+        AppConfig.semanticIngestionEnabled ? AppConfig.semanticIngestionURL : nil
+    }
 
     /// Serialize the purge with staging so the last cancelled write cannot
     /// race the directory removal and leave a batch for the next connection.
@@ -113,7 +104,7 @@ actor SemanticIngestionService {
         truncated: [TruncatedScope] = [],
         coverage: Coverage? = nil
     ) async -> Summary {
-        guard AppConfig.semanticIngestionEnabled, !envelopes.isEmpty, !Task.isCancelled,
+        guard Self.destination != nil, !envelopes.isEmpty, !Task.isCancelled,
               !SyncService.hasPendingDisconnect(owner: AccountScope.current) else { return Summary() }
 
         let encoder = JSONEncoder()
@@ -217,9 +208,9 @@ actor SemanticIngestionService {
     /// stores nothing the second time and says so in its receipt.
     @discardableResult
     func flush() async -> Summary {
+        guard Self.destination != nil, !Task.isCancelled else { return Summary() }
         let owner = AccountScope.current
-        guard AppConfig.semanticIngestionEnabled, !Task.isCancelled,
-              !SyncService.hasPendingDisconnect(owner: owner) else { return Summary() }
+        guard !SyncService.hasPendingDisconnect(owner: owner) else { return Summary() }
 
         var summary = Summary()
         let pending = PendingEnvelopeStore.load()
@@ -279,8 +270,9 @@ actor SemanticIngestionService {
     }
 
     private func send(_ body: Data, token: String) async -> SendResult {
-        guard let url = AppConfig.semanticIngestionURL else {
-            return .permanent("no ingestion endpoint configured")
+        guard let url = Self.destination else {
+            // A disabled destination must never acknowledge or discard a pending batch.
+            return .transient("Legacy ingestion is disabled.")
         }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
@@ -334,80 +326,9 @@ actor SemanticIngestionService {
 #if DEBUG
 extension SemanticIngestionService {
 
-    /// `-probe-ingest` → send one envelope through the real endpoint and say
-    /// what came back.
-    ///
-    /// **This settles the last premise in the chain rather than showing a
-    /// screen**, which is why it is here and not in a test. Everything from the
-    /// device to Postgres has been proven in pieces — the token verifier
-    /// against generated ECDSA keys, the Postgres function against a real
-    /// migration chain, the role by connecting — and the one link nobody can
-    /// exercise without a signed-in device is the whole of it at once. In
-    /// particular `SUPABASE_ISSUER` on the Lambda has never been checked
-    /// against a token Supabase actually minted, and a wrong one refuses every
-    /// request identically.
-    ///
-    /// ```
-    /// xcrun simctl launch <device> com.written.datingapp -probe-ingest 1
-    /// ```
-    ///
-    /// **It writes a real row** — encrypted, in the prober's own vault, filed
-    /// under `user`/`probe`. That is the point: a probe that avoided writing
-    /// would leave the write path exactly as unproven as before. Running it
-    /// twice is the more interesting result: the second receipt should read
-    /// `stored 0, duplicates 1`, which is the fingerprint idempotency working.
-    ///
-    /// Deliberately bypasses `AppConfig.semanticIngestionEnabled` — the flag
-    /// exists to keep dual-write off, and this is the thing that has to happen
-    /// before turning it on. It also bypasses the queue, so a failed probe
-    /// leaves nothing behind to be retried later by something that was not
-    /// asked to.
+    /// Old launch arguments must never fetch credentials or send a test record.
     func probe() async -> String {
-        let ingestionID = UUID()
-        let envelope = SourceEnvelope(
-            ingestionID: ingestionID,
-            connectorSource: .user,
-            recordSource: .user,
-            dataType: "probe",
-            action: nil,
-            unweightedAction: nil,
-            providerItemID: "ingestion-probe",
-            providerRevisionOrETag: nil,
-            observedAt: Date(),
-            sourceEventAt: nil,
-            lifecycleState: .active,
-            dataUsePurpose: .sourceDistillation,
-            typedPayload: .profile(
-                ProfilePayload(field: "probe", value: "ingestion probe", detail: nil)
-            ),
-            legacyCorrelationID: "user/probe/ingestion-probe"
-        )
-
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        guard let body = encode(
-            [envelope], connector: .user, ingestionID: ingestionID,
-            isFinal: true, coverage: nil, using: encoder
-        ) else {
-            return "could not encode the envelope"
-        }
-        guard let token = await SupabaseAuth.shared.validAccessToken() else {
-            return "no access token: "
-                + (await SupabaseAuth.shared.lastTokenFailure?.message ?? "not signed in")
-        }
-
-        switch await send(body, token: token) {
-        case .success(let receipt):
-            return """
-                run \(receipt.ingestionRunID)
-                received \(receipt.received), stored \(receipt.stored), duplicates \(receipt.duplicates)
-                key recorded: \(receipt.keyRecorded)
-                """
-        case .permanent(let reason):
-            return "refused: \(reason)"
-        case .transient(let reason):
-            return "not now: \(reason)"
-        }
+        "Legacy ingestion is disabled."
     }
 }
 #endif

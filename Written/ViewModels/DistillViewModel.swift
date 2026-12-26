@@ -1201,6 +1201,11 @@ final class DistillViewModel: ObservableObject {
                   !isDisconnectingAll else { return }
             if let (result, checkpoint) = status, result.importID == id, result.provider == pending.provider {
                 if result.completed {
+                    #if WRITTEN_INTERNAL_RECALL
+                    if let checkpoint, checkpoint.owner == owner, checkpoint.importID == id {
+                        GardenDraw(owner: owner, importID: id).refreshAfterAnalysis(revision: checkpoint.revision)
+                    }
+                    #endif
                     setPersonality(result)
                     return
                 }

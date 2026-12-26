@@ -8,6 +8,7 @@ enum BiographicsEditor: Identifiable {
     case birthday
     case gender
     case place
+    case hometown
     case education
     case occupation
     case bio

@@ -1,0 +1,75 @@
+{
+  "date": "2026-12-26",
+  "source": "Uncommitted workspace over 8021917",
+  "scope": "One physical iPhone running the separate Written Staging Debug app, one synthetic owner and one import in written-replay",
+  "client": {
+    "bundle": "com.written.datingapp.staging",
+    "signedAndLaunchedWithXcode": true,
+    "coexistsWithWritten": true,
+    "simulatorAuthReachable": true,
+    "personalInputs": 0,
+    "pilotChanged": false
+  },
+  "backend": {
+    "region": "us-east-1",
+    "supabaseAuth": true,
+    "privateFilesVerified": 2,
+    "lambdaSchedules": 2,
+    "fargateWorkers": 3,
+    "macWorker": false,
+    "modelResponses": "simulated",
+    "artResponses": "simulated",
+    "liveModelCalls": 0,
+    "liveImageCalls": 0
+  },
+  "profile": {
+    "requestedUTC": "2026-12-26 06:22:52.643292+00",
+    "dispatchUTC": "2026-12-26 06:22:54.723678+00",
+    "completedUTC": "2026-12-26 06:23:22.107778+00",
+    "secondsToCommit": 29.46,
+    "matchingReceipts": 1,
+    "claims": 1,
+    "questions": 1,
+    "phoneConfirmed": "playing chess"
+  },
+  "art": {
+    "origin": {
+      "leaseUTC": "2026-12-26T06:28:21.119748+00:00",
+      "workerCompletionLogUTC": "2026-12-26T06:28:21.628Z",
+      "pngBytes": 38816,
+      "attempts": 1
+    },
+    "pet": {
+      "consentUTC": "2026-12-26 06:27:34.304851+00",
+      "leaseUTC": "2026-12-26T06:28:54.706847+00:00",
+      "workerCompletionLogUTC": "2026-12-26T06:28:55.048Z",
+      "pngBytes": 41701,
+      "attempts": 1
+    },
+    "bothVisibleOnPhoneConfirmed": true
+  },
+  "verification": {
+    "jointTests": 26,
+    "swiftIntegration": "passed",
+    "termPolicy": "passed"
+  },
+  "cleanup": {
+    "phoneFinished": true,
+    "uploads": 0,
+    "sessions": 0,
+    "testUsers": 0,
+    "roles": 0,
+    "rpcs": 0,
+    "storagePolicies": 0,
+    "schemas": 0,
+    "brokerRemoved": true,
+    "stacksDeleted": 5,
+    "runningTasks": 0,
+    "pendingTasks": 0,
+    "activeServices": 0,
+    "temporarySecretsScheduledForDeletion": 5,
+    "recoveryEndsUTC": "2027-01-02",
+    "invitationRemoved": true
+  },
+  "remaining": "Release-matched phone build with ordinary RPCs, real data sources, live Bedrock, image quality, latency at load and pilot rollout are untested here."
+}

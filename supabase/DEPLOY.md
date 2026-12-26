@@ -604,3 +604,111 @@ Run the [cutoff contract](tests/0544_personality_photo_cutoff_contract.sql)
 in a disposable database. Verify zero, partial and multi-page snapshots,
 then add more files and retry the same import. Its evidence and job should
 stay unchanged. See the [pilot runbook](../semantic/docs/INTERNAL_RECALL_TESTFLIGHT.md).
+
+## Origin stamp (0545)
+
+Apply [0545](migrations/0545_origin_stamp.sql) followed by 0546 before updating
+the private worker. The current writer saves city and country together.
+Include `tools/origin_evidence.py`, `tools/origin_match.py`, the updated
+observation reader and the artwork files below.
+The worker uses the system ISO country codes in `/usr/share/zoneinfo/iso3166.tab`.
+If the file is unavailable, it skips the optional inference. Existing apps
+ignore the optional city on the owner’s review.
+
+Run the [rollback contract](tests/0545_origin_stamp_contract.sql) in an
+isolated test database. Use a fresh Personality reply with the updated app to
+test agreement, disagreement and a missing city. Reopen the notebook after
+a correction and verify that it no longer shows a withdrawn suggestion.
+
+## Landmark artwork (0546)
+
+Apply [0546](migrations/0546_origin_art.sql) after 0545. Run the
+[rollback contract](tests/0546_origin_art_contract.sql) in a disposable
+database and run `tools/test_finish_origin_art.sh` from the repo root on
+the Mac. The 0546 Mac watcher uses Swift and the existing private database connection.
+The updated standalone workers require 0548 and can also use the portable finisher.
+Only the privileged worker can lease, finish or fail an artwork job. The
+app can read the edition for its owner's current review.
+
+Keep the directory layout when copying the worker. Include
+`tools/origin_art.py`, `tools/origin_art_worker.py`, `tools/origin_print.txt`,
+`tools/finish_origin_art.swift`, `Written/Resources/origin-art.json` and the
+referenced `Written/Assets.xcassets/GardenStamp*.imageset` directories.
+The manifest identifies the approved style reference and optional offline
+editions. Unlisted cities need no app update.
+
+For the campus rollout, leave the Mac artwork consumers off. Supply
+`WRITTEN_ORIGIN_API_KEY` only to the dedicated AWS city worker as described
+in the [staging instructions](../aws/stickers/README.md#prepare-staging).
+The reader needs web search, vision and structured output. The default
+models are `gpt-5.4` and `gpt-image-2.5-sunburst`. Override them with
+`WRITTEN_ORIGIN_READER` and `WRITTEN_ORIGIN_ARTIST` in the worker environment.
+
+Test a fresh agreement for an unbundled city. Verify the skyline gives way
+to a correctly lettered local landmark and a second agreement reuses it.
+The private cache groups NFC-normalized, lowercased city names by country
+and style. Each edition gets up to three 15-minute leases with delays of
+5 and 30 minutes after failure or expiry. Rejected renders can still incur
+charges. Investigate the cause before resetting an exhausted edition.
+For a new style, change `STYLE` in the worker and `private.origin_art_style()`
+together and refresh the bundled artwork.
+
+## Memories hometown (0547)
+
+Apply [0547](migrations/0547_memory_hometown.sql) after 0546 and before
+shipping the new Memories screen. It seeds only valid, current agreements
+and fills a missing row when the worker publishes an agreed place. Old
+replies without a hometown still need a new analysis for suggestions.
+An owner can set a city and country without a new analysis. A new artwork
+job requires a current report and can incur generation costs.
+
+The authenticated app reads `api.memory_hometown()` when Memories opens.
+The response includes the supported ISO codes for the country picker.
+`api.save_memory_hometown(p_city,p_country)` returns the saved choice.
+Sending two explicit nulls records a clear that survives future analysis.
+Neither RPC takes an owner ID. A disconnect deletes only inferred values.
+Deleting the account removes the field.
+
+Run the [rollback contract](tests/0547_memory_hometown_contract.sql) in a
+disposable database. The [offline checks](../tools/test_memory_hometown.swift)
+include failed writes and an account switch during token renewal. Before
+release, confirm a suggested city on one device and reopen Memories and
+the Origin sticker on another. Edit the city and then clear it. Check that
+the dating location does not move and another analysis respects the clear.
+
+## Pet watercolors and portable city stamps (0548)
+
+Apply [0548](migrations/0548_sticker_art.sql) after 0547 before switching the
+art workers. Keep 0537–0539 separate from this change. The [runbook](../aws/stickers/README.md)
+covers role grants, the [pet-archive function](functions/pet-archive/index.ts),
+environment, ECS startup, tests and rollback. The [database test](tests/0548_sticker_art_contract.sql)
+requires a disposable database. Check both the mobile `api` schema and the
+service-only RPC in `public` on the staging project. Never expose `private`.
+
+The internal client calls `api.pet_sticker` to check availability, approve
+the current inputs or remove the result. It needs a fresh build after 88.
+Keep the pet consumer off until the broker is deployed and the permission
+flow is verified. The city consumer checks continuing demand before each
+external call. The two workers can be enabled separately.
+
+**Written pilot, 25 December 2026.** Applied only 0548 over 0547 in one
+guarded transaction. The ledger returned 0548 with the owner and broker
+RPCs present and zero pet jobs. Privileges, row-level security and both
+cleanup triggers passed checks before commit. Deployed `pet-archive` with
+its own ticket authorization. A well-formed synthetic ticket with no lease
+returned HTTP 403. A valid live download still needs a consented test.
+No background art service was started.
+
+## Scheduled sticker dispatch (0549)
+
+On 26 December 2026 the Written pilot received only
+[0549](migrations/0549_sticker_dispatch.sql) over 0548. The recorded SQL
+matched the local SHA-256. Its migration version was aligned to `0549`.
+The configuration table has RLS and zero grants to app roles. Only `anon`
+among the three API roles can call the dispatch function. A well-formed
+unrecognized token was denied. The heartbeat trigger is installed.
+
+The pilot configuration is empty. The [AWS scheduler](../aws/campus/dispatch/README.md)
+has no pilot dispatch window. Provision and check the pilot workers and
+review queued work before enabling one. A written-replay test uses its own
+credentials, jobs and schedules.

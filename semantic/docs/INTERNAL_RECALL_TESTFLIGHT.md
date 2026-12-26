@@ -8,6 +8,50 @@ Open **Grow** and choose the category for the app. X is under **Interests** and 
 
 After connecting Games or Pets, open **Personality**. Send the prompt to the selected assistant, copy its reply and paste that reply into Written. Pasting the instructions alone leaves the sheet open for another paste. A paragraph report counts as one unverified interpretation. Structured replies keep their individual observations. The rosebud means the import was saved. Written waits for all connected imports to finish, then investigates them and delivers one complete deck. A True answer can unlock a follow-up already in that deck. The rose opens when the round ends or when the completed deck is too short to open.
 
+## First-person writing test
+
+This is local work after build 86. Ship the worker update before distributing the new prompt.
+The [shared prompt](../../Written/Services/ChatGPTImport.swift) keeps the private portrait and
+friend's observations. Section 3 asks for a guide to informal writing, including two invented
+rewrites. The participant can leave it out. The private `ai_report_v1` record preserves what
+they paste. [Preparation](../../tools/prepare_internal_recall.py) strips section 3 before
+creating the evidence card. Never attribute the examples to the participant or use them as
+facts, preferences, ranking signals or training labels.
+
+For a paired private evaluation, use one supported, shareable fact common to both test
+profiles. Keep the language, fact, strength of the statement and length comparable.
+
+1. Have each participant run the prompt independently in their own account. A previous
+   assistant portrait cannot establish their writing habits. Keep the two replies separate.
+2. Compare third person, plain first person and first person guided by the individual's
+   section 3. Use the same fact in every condition. Reject new details and exaggerations.
+   With insufficient evidence, skip the personalized condition. Record whether the guide
+   came from personal messages or casual assistant chats.
+3. In research only, shuffle the variants. Record the writer's judgment of voice
+   resemblance separately from an independent reader's interest in replying. To test
+   memorability, show each reader one version per topic, then check unaided recall
+   after a fixed delay. A writer may prefer a line for its humor. A wording choice or
+   rewrite alone cannot confirm a personal detail. Keep this test out of onboarding.
+   Two people can expose problems but cannot establish lift.
+
+### Private excerpt pilot
+
+The separate four-section prompt is a research draft. The app still sends three
+sections. The draft keeps the portrait and observations, asks for narrative voice
+in section 3 and adds `## 4. In my own words`. It asks for up to 15 candidate
+moments. Each has a category, one to three `Original words` lines from the same
+exchange, a generated `Setup` and a `Private context` note. No eligible excerpts
+is a valid result. Never use a generated example to fill a missing quote.
+
+The [shared boundary](../../Written/Resources/personality-reply-boundary.json)
+recognizes section 4 even if section 3 is missing. Only the private report keeps
+that material. Neither the excerpt nor its framing supplies a profile claim.
+The worker cannot authenticate pasted words against the original conversation.
+Before enabling selection, test how many accounts yield three distinct, accurate,
+shareable excerpts. Check the setup preserves meaning and keep each candidate
+private until the owner approves it for display. No picker or publication path
+is implemented.
+
 ## How imports work
 
 - Migration 0496 accepts an account-specific `internal-import.json` from build 76. Written writes it once a connection is present and retries on launch, foreground and network recovery. It records the build, owner and private evaluation purpose. It contains no answers or simulated user decisions.

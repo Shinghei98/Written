@@ -1,0 +1,35 @@
+{
+  "date": "2026-12-26",
+  "revision": "Uncommitted over 8021917",
+  "scope": "Local troubleshooting and read-only pilot checks. Live results are in phone-live-verified.json.",
+  "simulator": {
+    "os": "iOS 27.0",
+    "surface": "StagingNotebook with offline snapshots, the shared paper and laptop views, and no network login",
+    "artwork": "Both approved synthetic PNGs matched the SHA-256 values in verified.json. Neither was from the failed phone paintings.",
+    "failedPetNoCity": "Nomad on both surfaces, visible warning, no city control",
+    "failedPetWithCity": "Nomad and St. Louis on the sticker page with the warning",
+    "approved": "Nomad, St. Louis and the corgi visible on both surfaces. All three accessible again after returning to the note and reopening stickers.",
+    "fullyBlankReproduced": false
+  },
+  "offline": {
+    "workerAndArtworkTestsPassed": 77,
+    "jointTestsPassed": 30,
+    "dispatcherTestsPassed": 15,
+    "archiveBrokerTest": "passed",
+    "swift": "Tagged PostgreSQL phone flow, denied and disabled city actions, failed and approved pet snapshots, notebook, permission and cache checks passed.",
+    "database": "Both release probes accepted correct grants and rejected missing grants and grants to the other queue in disposable PostgreSQL with stub functions.",
+    "build88": "Signed archive lacks the live pet request.",
+    "internal": "Unsigned arm64 link with WRITTEN_INTERNAL_RECALL includes both sticker request paths and direct navigation.",
+    "staging": "Device typecheck passed. The updated UI was exercised only in the simulator.",
+    "review": "Two gray-background views tested offline. Published PNG stays transparent. The live effect on cutout review remains unknown."
+  },
+  "pilot": {
+    "checkedUtc": "2026-12-26T09:19:29Z",
+    "migration": "0549",
+    "dispatchConfigurations": 0,
+    "petServiceRows": 0,
+    "eligibleDedicatedWorkerLogins": 0,
+    "dispatcherObservedInUsEast1": false,
+    "activation": "Pending signed app, pinned Linux worker image, dedicated credentials, hosted probes and isolated end-to-end verification."
+  }
+}

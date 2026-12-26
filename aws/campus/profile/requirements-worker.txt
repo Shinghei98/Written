@@ -1,0 +1,6 @@
+# Reuse the exact profile and signing dependency versions of the staging image.
+# The worker installs without dependency resolution. Keep all transitive wheels
+# pinned and require pip check before any application source enters the build.
+-r requirements.txt
+psycopg-binary==3.3.10
+six==1.17.0

@@ -1,0 +1,17 @@
+# Keep the build context as small as the runtime image.
+**
+!aws/ingestion/supabase-ca.pem
+!aws/stickers/requirements.txt
+!Written/Resources/origin-art.json
+!Written/Assets.xcassets/GardenStampHongKong.imageset/stamp.png
+!Written/Assets.xcassets/GardenStampTokyo.imageset/stamp.png
+!Written/Assets.xcassets/GardenStampTexas.imageset/stamp.png
+!Written/Assets.xcassets/GardenStamp_CN_changzhou.imageset/stamp.png
+!tools/origin_art_worker.py
+!tools/origin_art.py
+!tools/finish_origin_art.py
+!tools/origin_print.txt
+!tools/pet_reference.py
+!tools/pet_artist.py
+!tools/sticker_worker.py
+!tools/staging_art.py

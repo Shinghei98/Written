@@ -2,9 +2,14 @@
 from __future__ import annotations
 import hashlib
 import json
+import os
 from .sol_evidence import CALENDARS, PERSONAL, SOURCES
 
-MODEL = "gpt-6.2-sol"
+# Select once before the readers, request keys and signed evidence import MODEL.
+# Only the isolated US staging task opts into the earlier Sol release.
+MODEL = ("gpt-6.1-sol" if os.environ.get("WRITTEN_PROFILE_MODE") == "campus-us-sol61"
+         and os.environ.get("AWS_EXECUTION_ENV") == "AWS_ECS_FARGATE"
+         and os.environ.get("AWS_REGION") == "us-east-1" else "gpt-6.2-sol")
 
 
 def _json(obj):

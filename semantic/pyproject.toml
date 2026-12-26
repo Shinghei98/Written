@@ -41,6 +41,7 @@ package-dir = {"" = "src"}
 where = ["src"]
 
 [tool.setuptools.package-data]
+"written_ontology" = ["term_policy.json"]
 "written_ontology.model_v0" = ["*.html", "weights-v0.1.json"]
 "written_ontology.research_v02" = ["*.html"]
 

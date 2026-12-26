@@ -667,6 +667,25 @@ PHYSICAL_PRIVATE_OBJECTS = frozenset({
     "personality_preview_refreshes", "personality_preview_revision",
     "personality_source_generations", "personality_source_version",
     "forget_staged_personality_source", "invalidate_personality_source",
+    # 0534–0536. Notebook checkout, story progress and the owner's Favourite swipes.
+    "sticker_share_checkouts", "reset_personality_story_phase",
+    "personality_effective_responses_with_strength", "personality_confirmed_swipes",
+    # 0542–0543. Disconnect rotates the owner's upload folder and schedules cleanup.
+    "import_storage_generations", "import_cleanup_jobs", "import_storage_root",
+    "current_import_objects", "can_write_import", "check_import_write", "disconnect_all",
+    "import_cleanup_config", "schedule_import_cleanup",
+    # 0544. Freeze the visible photo set for one Personality request and its retries.
+    "personality_photo_inputs", "personality_photo_items", "current_personality_photos",
+    "personality_photo_cutoffs", "active_personality_reply", "personality_photo_pages",
+    "discard_superseded_photo_pages",
+    # 0546–0547. Shared city artwork and the owner's editable Hometown in Memories.
+    "origin_art_style", "origin_art", "requested_origin_art", "lease_origin_art",
+    "fail_origin_art", "finish_origin_art", "hometown_countries", "valid_hometown",
+    "memory_hometowns", "agreed_hometowns", "fill_memory_hometown", "report_hometowns",
+    # 0548–0549. Opt-in pet artwork, sticker worker tickets and dispatch controls.
+    "pet_art", "pet_art_service", "pet_art_input", "forget_pet_art", "lease_pet_art",
+    "pet_ticket_current", "finish_pet_art", "origin_ticket_current",
+    "sticker_dispatch_config", "limit_pet_admission",
 })
 
 PRIVATE_REFERENCE = re.compile(r"(?<![a-z_])private\.([a-z_][a-z0-9_]*)")

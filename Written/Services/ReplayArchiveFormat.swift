@@ -93,10 +93,20 @@ enum ReplayArchiveFormat {
         return manifestName(runKey: String(filename[..<separator.lowerBound]))
     }
 
-    static func canUpload(_ filename: String, withPending pending: Set<String>) -> Bool {
+    static func canUpload(_ filename: String, withPending pending: Set<String>, latestPetManifest: String? = nil) -> Bool {
         if let manifest = activityManifest(for: filename) { return pending.contains(manifest) }
         guard filename.hasSuffix("__manifest.json.gz") else { return true }
         let prefix = filename.dropLast("manifest.json.gz".count) + "page-"
-        return !pending.contains { $0.hasPrefix(prefix) }
+        guard !pending.contains(where: { $0.hasPrefix(prefix) }) else { return false }
+        // Supabase selects the most recently acknowledged retailer manifest.
+        // If two offline imports reconnect together, UUID order cannot decide
+        // which portrait is current. Publish the latest capture last.
+        if filename == latestPetManifest, let source = ReplayArchiveSource(filename: filename),
+           source == .chewyOrders || source == .petSmartOrders {
+            return !pending.contains {
+                $0 != filename && $0.hasSuffix("__manifest.json.gz") && isRunObject($0, source: source)
+            }
+        }
+        return true
     }
 }

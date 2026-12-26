@@ -87,11 +87,12 @@ enum PostgREST {
     /// it would not be diagnosed from inside the app.
     static func callFunction(
         _ name: String,
-        arguments: [String: Any] = [:]
+        arguments: [String: Any] = [:],
+        expectedOwner: String? = nil
     ) async throws -> [[String: Any]] {
         let data = try await send(
             "POST", path: "rest/v1/rpc/\(name)", query: [:],
-            body: arguments, prefer: nil, schema: "api"
+            body: arguments, prefer: nil, schema: "api", expectedOwner: expectedOwner
         )
         // A set-returning function answers an array; a scalar one answers a
         // bare value. Both are wrapped so a caller reads one shape.
@@ -143,17 +144,30 @@ enum PostgREST {
         return (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] ?? []
     }
 
+    /// A session can change during token renewal. Check the account on the
+    /// same actor as the token before sending a private edit.
+    @MainActor private static func accessToken(for expectedOwner: String?) async throws -> String {
+        guard let token = await SupabaseAuth.shared.validAccessToken() else {
+            throw Failure.notSignedIn
+        }
+        if let expectedOwner {
+            try Task.checkCancellation()
+            guard SupabaseAuth.shared.userID == expectedOwner, AccountScope.current == expectedOwner
+            else { throw CancellationError() }
+        }
+        return token
+    }
+
     private static func send(
         _ method: String,
         path: String,
         query: [String: String],
         body: Any?,
         prefer: String?,
-        schema: String? = nil
+        schema: String? = nil,
+        expectedOwner: String? = nil
     ) async throws -> Data {
-        guard let token = await SupabaseAuth.shared.validAccessToken() else {
-            throw Failure.notSignedIn
-        }
+        let token = try await accessToken(for: expectedOwner)
 
         var components = URLComponents(
             url: AppConfig.supabaseURL.appendingPathComponent(path),

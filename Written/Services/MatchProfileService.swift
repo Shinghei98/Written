@@ -1,17 +1,7 @@
 import Foundation
 
-/// The dynamic profile: everything one match may see about another.
-///
-/// **Two reads, split by how identifying the field is.** The card carries the
-/// name, age, district, photographs, subjects and the ontology mix, and is
-/// readable by any signed-in account. The school and the bio are not on it and
-/// never will be — those come from `match_profile()`, a `security definer`
-/// function that answers only somebody holding an invitation from this person
-/// or a conversation with them. See `0037`.
-///
-/// So the access rule lives in Postgres rather than in which buttons exist. A
-/// page reachable from two places is a drawing; a function that returns no rows
-/// is a rule.
+/// Each RPC checks the current match. Only the card is required to render the grid.
+/// A slower school/bio read or a cold interest cache can finish independently.
 actor MatchProfileService {
 
     static let shared = MatchProfileService()
@@ -32,164 +22,97 @@ actor MatchProfileService {
         let personID: String
         let name: String
         let age: Int?
-        let school: String?
+        var school: String?
         let district: String?
-        let bio: String?
+        var bio: String?
         let photoPaths: [String]
-        /// Ranked. Read by the caption fallback rather than drawn — see
-        /// `topSubjects` for what the three figures actually show.
         let domains: [Ontology.Weight]
-        /// The three named things the page draws where posts / followers /
-        /// following sit. Fewer than three when somebody has fewer; padding it
-        /// out would invent breadth.
-        let topSubjects: [Ontology.SubjectWeight]
-        /// One per photograph, positionally. `nil` where there was nothing true
-        /// to say — see `captions(theirs:viewer:count:)`.
-        let captions: [String?]
-        /// The same gated ingredients the feed composes from — served by
-        /// `match_card` out of `matching_terms`, so this page and the
-        /// discovery card cannot drift apart.
-        let terms: [DiscoveryService.BioTerm]
+        let subjects: [String]
+        var highlights: [MatchHighlights.Share] = []
+        var captions: [String?] = []
+        // nil means the cache needs filling. An empty array is a cache hit.
+        let terms: [DiscoveryService.BioTerm]?
     }
 
-    private(set) var lastError: String?
+    struct Details {
+        let school: String?
+        let bio: String?
+    }
 
-    /// **Returns nil for "could not ask", never an empty profile.** A page that
-    /// drew a blank name and no photographs would read as the person having
-    /// deleted themselves.
-    func profile(for personID: String, viewer: Viewer) async -> Profile? {
+    func details(for personID: String) async -> Details? {
+        guard let row = try? await PostgREST.insert(
+            "rest/v1/rpc/match_profile", body: ["target": personID],
+            prefer: "return=representation"
+        ).first else { return nil }
+        return Details(school: (row["school"] as? String)?.nonEmptyValue,
+                       bio: (row["bio"] as? String)?.nonEmptyValue)
+    }
+
+    /// No published card or no current permission both yield an empty result.
+    func profile(for personID: String) async throws -> Profile? {
         guard let me = await SupabaseAuth.shared.currentUserID(), me != personID else {
-            lastError = "You're not signed in."
-            return nil
+            throw PostgREST.Failure.notSignedIn
         }
+        guard let card = try await PostgREST.insert(
+            "rest/v1/rpc/match_card", body: ["target": personID],
+            prefer: "return=representation"
+        ).first, let name = (card["display_name"] as? String)?.nonEmptyValue else { return nil }
 
-        do {
-            // The card and the gated half together — they are independent, and
-            // waiting for one before asking for the other is a round trip on
-            // the screen somebody is already staring at.
-            // **`match_card`, not a direct read of `discovery_cards`.** That
-            // table's policy is *any signed-in user may read it*, so the card
-            // half of this page consulted nothing: `0123` hid a blocked
-            // person's school and bio and left their name and face. `0126`
-            // puts both halves behind one condition — `private.may_see_match`
-            // — so the two cannot disagree about who may see this profile.
-            //
-            // Unconditional, with no feature flag: the discovery flag decides
-            // whether the *feed* is server-owned, while this is an
-            // authorisation hole that exists today, and gating the fix on a
-            // rollout would be choosing to leave it open.
-            async let cardRows = PostgREST.insert(
-                "rest/v1/rpc/match_card",
-                body: ["target": personID],
-                prefer: "return=representation"
-            )
-            async let gatedRows = PostgREST.insert(
-                "rest/v1/rpc/match_profile",
-                body: ["target": personID],
-                prefer: "return=representation"
-            )
-
-            guard let card = try await cardRows.first,
-                  let name = (card["display_name"] as? String)?
-                      .trimmingCharacters(in: .whitespacesAndNewlines),
-                  !name.isEmpty
-            else {
-                // No card is a real answer: somebody with no photographs is
-                // never published. Nothing to draw, and nothing went wrong.
-                lastError = nil
-                return nil
+        let theirSubjects = (card["interests"] as? [[String: Any]] ?? [])
+            .compactMap { $0["subject"] as? String }
+        let theirDomains: [Ontology.Weight] = (card["domains"] as? [[String: Any]] ?? [])
+            .compactMap { row in
+                guard let raw = row["domain"] as? String,
+                      let domain = Ontology.Domain(rawValue: raw)
+                else { return nil }
+                return Ontology.Weight(
+                    domain: domain,
+                    share: (row["share"] as? NSNumber)?.doubleValue ?? 0
+                )
             }
 
-            // **A refusal here is not a failure.** `match_profile` returns zero
-            // rows both for "you may not ask" and for "they filled in neither
-            // field", deliberately — see the migration. Either way the page
-            // simply omits those two lines.
-            let gated = (try? await gatedRows.first) ?? [:]
+        return Profile(
+            personID: personID, name: name, age: (card["age"] as? NSNumber)?.intValue,
+            district: (card["district"] as? String)?.nonEmptyValue,
+            photoPaths: card["photo_paths"] as? [String] ?? [],
+            domains: theirDomains, subjects: theirSubjects, terms: Self.decodeTerms(card)
+        )
+    }
 
-            let theirSubjects = (card["interests"] as? [[String: Any]] ?? [])
-                .compactMap { $0["subject"] as? String }
-            let theirDomains: [Ontology.Weight] = (card["domains"] as? [[String: Any]] ?? [])
-                .compactMap { row in
-                    guard let raw = row["domain"] as? String,
-                          let domain = Ontology.Domain(rawValue: raw)
-                    else { return nil }
-                    return Ontology.Weight(
-                        domain: domain,
-                        share: (row["share"] as? NSNumber)?.doubleValue ?? 0
-                    )
-                }
-
-            // The three figures the page draws. Ranked and already capped by
-            // the device that wrote them, so this trusts the order rather than
-            // re-sorting: `Ontology.subjects` breaks ties on the name so the
-            // same library always produces the same row, and re-sorting here on
-            // share alone would undo that.
-            let theirTopSubjects: [Ontology.SubjectWeight] =
-                (card["top_subjects"] as? [[String: Any]] ?? [])
-                .compactMap { row in
-                    guard let subject = (row["subject"] as? String)?.nonEmptyValue
-                    else { return nil }
-                    return Ontology.SubjectWeight(
-                        subject: subject,
-                        share: (row["share"] as? NSNumber)?.doubleValue ?? 0
-                    )
-                }
-
-            let paths = card["photo_paths"] as? [String] ?? []
-            // The composed dynamic bio, the owner's direction (2026-08-28):
-            // the six photographs read as six cards carrying the same lines
-            // the discovery page draws. Same decode as `DiscoveryService`,
-            // same composer, same mutuality snapshot — the legacy overlap
-            // captions below survive only as the never-invent fallback for
-            // a person whose terms compose to nothing.
-            let terms: [DiscoveryService.BioTerm] =
-                (card["terms"] as? [[String: Any]] ?? [])
-                .compactMap { term in
-                    guard let label = term["label"] as? String
-                    else { return nil }
-                    return DiscoveryService.BioTerm(
-                        label: label,
-                        kind: term["kind"] as? String,
-                        score: (term["score"] as? Double)
-                            ?? (term["score"] as? NSNumber)?.doubleValue
-                            ?? 1.0,
-                        category: DiscoveryService.BioCategory(wire: term["category"] as? String),
-                        hub: term["hub"] as? String,
-                        block: term["block"] as? String
-                    )
-                }
-            let composed = BioComposer.compose(
-                viewer: await BioComposer.viewerSnapshot(), terms: terms)
-            lastError = nil
-            return Profile(
-                personID: personID,
-                name: name,
-                age: (card["age"] as? NSNumber)?.intValue,
-                school: (gated["school"] as? String)?.nonEmptyValue,
-                district: (card["district"] as? String)?.nonEmptyValue,
-                bio: (gated["bio"] as? String)?.nonEmptyValue,
-                photoPaths: paths,
-                // Kept whole and no longer drawn as the triple: the caption
-                // fallback below is `Domain.sharedLine`, which needs them.
-                domains: theirDomains,
-                // Three, matching the reference's posts / followers / following.
-                topSubjects: theirTopSubjects,
-                captions: composed.isEmpty
-                    ? Self.captions(
-                        theirSubjects: theirSubjects,
-                        theirDomains: theirDomains,
-                        viewer: viewer,
-                        count: paths.count
-                      )
-                    : (0..<paths.count).map { index in
-                        index < composed.count ? composed[index].text : nil
-                      },
-                terms: terms
+    private static func decodeTerms(_ row: [String: Any]) -> [DiscoveryService.BioTerm]? {
+        guard let raw = row["terms"] as? [[String: Any]] else { return nil }
+        return raw.compactMap { term in
+            guard let label = (term["label"] as? String)?.nonEmptyValue else { return nil }
+            return DiscoveryService.BioTerm(
+                label: label, kind: term["kind"] as? String,
+                score: (term["score"] as? NSNumber)?.doubleValue ?? 1,
+                category: DiscoveryService.BioCategory(wire: term["category"] as? String),
+                hub: term["hub"] as? String, block: term["block"] as? String
             )
-        } catch {
-            lastError = error.localizedDescription
-            return nil
         }
+    }
+
+    /// Only a cache miss needs another request. A refusal means the match or
+    /// publication disappeared while this screen was open.
+    func captionTerms(for card: Profile) async throws -> [DiscoveryService.BioTerm]? {
+        if let hit = card.terms { return hit }
+        try Task.checkCancellation()
+        guard let row = try await PostgREST.insert(
+            "rest/v1/rpc/match_caption_terms", body: ["target": card.personID],
+            prefer: "return=representation"
+        ).first else { return nil }
+        return Self.decodeTerms(row) ?? []
+    }
+
+    func highlights(for terms: [DiscoveryService.BioTerm]) -> [MatchHighlights.Share] {
+        MatchHighlights.profile(terms)
+    }
+
+    func composedCaptions(terms: [DiscoveryService.BioTerm], count: Int) async -> [String?]? {
+        guard count > 0, !terms.isEmpty, !Task.isCancelled else { return nil }
+        let lines = BioComposer.compose(viewer: await BioComposer.viewerSnapshot(), terms: terms)
+        guard !lines.isEmpty else { return nil }
+        return (0..<count).map { $0 < lines.count ? lines[$0].text : nil }
     }
 
     /// One caption per photograph, degrading as the overlap runs out.
@@ -353,14 +276,11 @@ extension MatchProfileService.Profile {
             .init(domain: .playedSport, share: 0.31),
             .init(domain: .travel, share: 0.14),
         ],
-        // One short name, one long one and one in between, because the long
-        // ones are what break this row — a classical performer's credit runs to
-        // sixty characters in a column a third of the screen wide.
-        topSubjects: [
-            .init(subject: "Ado", share: 0.22),
-            .init(subject: "Johann Sebastian Bach", share: 0.14),
-            .init(subject: "English Baroque Soloists, Monteverdi Choir & John Eliot Gardiner",
-                  share: 0.11),
+        subjects: [],
+        highlights: [
+            .init(label: "Jazz", kind: .musicGenre, share: 0.22),
+            .init(label: "Urban gardening", kind: .concept, share: 0.14),
+            .init(label: "Science fiction", kind: .workGenre, share: 0.11)
         ],
         captions: [
             "You both like Ado.",

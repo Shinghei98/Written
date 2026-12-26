@@ -15,6 +15,8 @@ import time
 from uuid import UUID
 
 import personality_worker as worker
+import origin_art_worker
+import sticker_worker
 from personality_worker import check
 from written_ontology.v1 import cards
 from prepare_internal_recall import _bytes, _grant, IMPORT_SCHEMA, SUPPORTED
@@ -171,6 +173,10 @@ class Fleet:
         worker.log("Starting automatic pilot", cards.POLICY, worker.swipe_receipts.IMPLEMENTATION[:12])
         with (self.base.root/"testers.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            def connect():
+                return worker.database(self.base.project)
+            art = origin_art_worker.start(connect, worker.log)
+            pet = sticker_worker.start_pet(connect, self.base.project, worker.log)
             try:
                 while True:
                     try:
@@ -187,6 +193,8 @@ class Fleet:
                         self.reconcile({})
                         time.sleep(8)
             finally:
+                art.set()
+                pet.set()
                 for tester, _ in self.running.values():
                     tester.stop.set()
 

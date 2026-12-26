@@ -1,0 +1,91 @@
+{
+  "date": "2026-12-26",
+  "revision": "Uncommitted over 8021917",
+  "target": "com.written.datingapp.staging",
+  "scope": "One synthetic import in isolated written-replay. Shared views in a dedicated Debug shell.",
+  "simulator": {
+    "model": "iPhone 18 Pro Max",
+    "iOS": "27.0",
+    "supabaseSignIn": true,
+    "pinnedUploads": 2,
+    "rosebud": true,
+    "bloom": true,
+    "film": true,
+    "card": "Nomad",
+    "memory": "playing chess",
+    "sourcesBeforeEdit": 4,
+    "answerAfterReopen": "True",
+    "sourcesAfterEdit": 4,
+    "hometown": "St. Louis, US",
+    "pet": "description-only corgi",
+    "visibleOnStickerPageAndCover": true
+  },
+  "backend": {
+    "region": "us-east-1",
+    "liveServices": [
+      "Supabase Auth",
+      "Storage",
+      "PostgreSQL",
+      "Edge Function",
+      "EventBridge",
+      "Lambda",
+      "Fargate"
+    ],
+    "modelResponses": "simulated",
+    "artResponses": "simulated",
+    "liveModelCalls": 0,
+    "liveImageCalls": 0,
+    "personalImports": 0,
+    "pilotChanges": 0,
+    "profileRequestUTC": "2026-12-26 07:03:44.551131+00",
+    "profileCompletedUTC": "2026-12-26 07:04:25.840027+00",
+    "secondsToPublication": 41.29,
+    "reports": 1,
+    "claims": 1,
+    "edits": 1,
+    "origin": {
+      "leases": 1,
+      "pngBytes": 38816
+    },
+    "pet": {
+      "leases": 1,
+      "pngBytes": 41701
+    }
+  },
+  "verification": {
+    "jointTestsPassed": 27,
+    "offlineSwiftIntegration": true,
+    "termPolicy": true,
+    "debugBundleCheck": true,
+    "deviceInstallAndLaunch": true
+  },
+  "remaining": "Real Bedrock responses, personal connections, the swipe deck, production endpoints, commerce, scale and pilot rollout are outside this check.",
+  "physicalIPhone": {
+    "model": "iPhone 16 Pro Max",
+    "iOS": "27.2.1",
+    "initialPasswordGrantFailures": 2,
+    "updatedBuild": "System Paste control for the private three-line invitation. Login errors distinguished from other requests. Staging garden spacing adjusted.",
+    "userConfirmed": [
+      "Nomad",
+      "St. Louis stamp",
+      "corgi"
+    ],
+    "resumedSameImport": true
+  },
+  "cleanup": {
+    "users": 0,
+    "sessions": 0,
+    "uploads": 0,
+    "schemas": 0,
+    "roles": 0,
+    "rpcs": 0,
+    "policies": 0,
+    "retainedSharedSchema": true,
+    "brokerRemoved": true,
+    "stacksRemoved": 5,
+    "temporarySecretsScheduledForDeletion": 5,
+    "recoveryEndsUTC": "2027-01-02",
+    "clusterIdle": true,
+    "invitationRemoved": true
+  }
+}

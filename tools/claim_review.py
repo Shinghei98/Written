@@ -6,7 +6,7 @@ import unicodedata
 import ontology_deck
 import memory_lists
 import swipe_receipts as receipts
-from written_ontology import public_names, sol_recall, observation_rows
+from written_ontology import public_names, sol_recall, observation_rows, term_policy
 from written_ontology.v1 import diagnosticity, memory_terms
 from written_ontology.v1.claims import alias_key
 
@@ -115,7 +115,20 @@ def project(report, digest, excluded, *, names=None, correction_ids=None, origin
     rankings = defaultdict(list)
     terms = defaultdict(dict)
     eligibility = report.get("eligibility", {})
-    permitted = [c for c in report["claims"] if excluded.isdisjoint(c["ids"])]
+    # Archived reviews can predate a decision. Apply current eligibility before
+    # alias resolution without mutating the report, its receipts or cited rows.
+    permitted = []
+    suppressed = set()
+    for claim in report["claims"]:
+        if excluded.intersection(claim["ids"]):
+            continue
+        if not index.keys() >= set(claim["ids"]):
+            raise ValueError("Missing review evidence")
+        sources = {index[i]["source"] for i in claim["ids"]}
+        if term_policy.excluded_finding(claim.get("ontology"), memory_terms.decision_for(claim, eligibility), sources):
+            suppressed.add(claim["id"])
+        else:
+            permitted.append(claim)
     inventory = memory_terms.TermInventory(permitted, eligibility, names=names)
     for c in report["claims"]:
         ids = c["ids"]
@@ -123,7 +136,7 @@ def project(report, digest, excluded, *, names=None, correction_ids=None, origin
             raise ValueError("Ambiguous claim")
         seen.add(c["id"])
         # The rationale can expose any one of its inputs, even after redacting a single row.
-        if excluded.intersection(ids):
+        if c["id"] in suppressed or excluded.intersection(ids):
             continue
         kind = {"pattern":"other", "interest":"interest", "experience":"experience"}[c["kind"]]
         label = _line(c["label"])
@@ -154,8 +167,6 @@ def project(report, digest, excluded, *, names=None, correction_ids=None, origin
             origin_rows.setdefault(key, []).append(dict(c, _subject_id=inventory.subject_id(c)))
         rankings[key].append((c["confidence"], memory_lists.metadata(report, c, index)))
         for i in ids:
-            if i not in index:
-                raise ValueError("Missing review evidence")
             if i not in displays:
                 displays[i] = _display(index[i])
             row = displays[i]

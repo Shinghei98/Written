@@ -321,7 +321,8 @@ struct ConversationView: View {
                     //
                     // Before the paging sentinel, so it is never what triggers
                     // a fetch of older history.
-                    if let icebreaker = conversation.icebreaker {
+                    if let icebreaker = conversation.icebreaker,
+                       TermPolicy.allowsTheme(icebreaker.theme, kind: icebreaker.kind) {
                         IcebreakerCard(icebreaker: icebreaker)
                     }
 

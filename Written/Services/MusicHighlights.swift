@@ -225,19 +225,22 @@ enum MusicHighlights {
         }
         guard !counts.isEmpty else { return [] }
 
-        var ranked: [(name: String, songs: Int)] = counts.map { (name: $0.key, songs: $0.value) }
+        let total = counts.values.reduce(0, +)
+        var ranked: [(name: String, songs: Int)] = counts.compactMap { name, songs in
+            TermPolicy.allows(name, as: .musicGenre) ? (name, songs) : nil
+        }
+        guard !ranked.isEmpty else { return [] }
         ranked.sort { left, right in
             left.songs == right.songs ? left.name < right.name : left.songs > right.songs
         }
 
-        let total = Double(ranked.reduce(0) { $0 + $1.songs })
         var slices = ranked.prefix(limit).map { entry in
-            Genre(name: entry.name, songs: entry.songs, fraction: Double(entry.songs) / total)
+            Genre(name: entry.name, songs: entry.songs, fraction: Double(entry.songs) / Double(total))
         }
 
-        let tail = ranked.dropFirst(limit).reduce(0) { $0 + $1.songs }
+        let tail = total - slices.reduce(0) { $0 + $1.songs }
         if tail > 0 {
-            slices.append(Genre(name: "Other", songs: tail, fraction: Double(tail) / total))
+            slices.append(Genre(name: "Other", songs: tail, fraction: Double(tail) / Double(total)))
         }
         return slices
     }

@@ -1,86 +1,135 @@
 #if WRITTEN_INTERNAL_RECALL
+import CoreText
 import UIKit
 import SwiftUI
 
 enum GardenSticker: Identifiable {
-    case toon(GardenIdentity), origin(GardenOriginStamp), music(String), pet(Image), hobby(String)
+    case toon(GardenIdentity), origin(GardenOriginStamp, GardenOriginArtwork?), music(String), pet(Image), hobby(String)
 
     var id: String {
         switch self {
         case .toon(let identity): identity.title
-        case .origin(let stamp): stamp.rawValue
+        case .origin: "origin.stamp"
         case .music(let word): word
         case .pet: "Pet watercolor"
-        case .hobby(let word): word
+        case .hobby(let word): "Hobby \(word)"
         }
+    }
+
+    // The layout ID stays stable across hometown changes. The hosted lid
+    // captures the actual image at creation, so a different print needs a new view.
+    var displayID: String {
+        guard case .origin(let stamp, let artwork) = self else { return id }
+        return [id, stamp.rawValue, artwork?.country ?? "", artwork?.image == nil ? "draft" : "print"].joined(separator: "|")
+    }
+
+    var spokenLabel: String {
+        if case .origin(let stamp, _) = self { return "\(stamp.rawValue) origin stamp" }
+        return id
+    }
+
+    // Earlier notebooks keyed music by its compact label and hobbies by their word.
+    private var legacyMusicID: String? {
+        guard case .music(let word) = self else { return nil }
+        return word.replacingOccurrences(of: " ", with: "")
+    }
+
+    func savedPosition(in positions: [String: CGPoint], stickers: [Self]) -> CGPoint? {
+        if let point = positions[id] { return point }
+        // Older layouts stored the bundled illustration's city as the key.
+        if case .origin(let stamp, let art) = self, stamp.asset(in: art?.country) != nil { return positions[stamp.rawValue] }
+        if let key = legacyMusicID { return positions[key] }
+        guard case .hobby(let word) = self,
+              !stickers.contains(where: { $0.id == word || $0.legacyMusicID == word }) else { return nil }
+        return positions[word]
     }
 
     @ViewBuilder var artwork: some View {
         switch self {
         case .toon(let identity): Image(identity == .gunner ? "GardenGunnerSticker" : "GardenNomadSticker").resizable().scaledToFit()
-        case .origin(let stamp): GardenPostageStamp(stamp: stamp)
+        case .origin(let stamp, let art): GardenPostageStamp(stamp: stamp, artwork: art)
         case .music(let word): HeadphoneSticker(word: word)
         case .pet(let image): image.resizable().scaledToFit()
-        case .hobby(let word):
-            if word == "COOK" || word == "BASKETBALL" {
-                Image(word == "COOK" ? "GardenHobbyCook" : "GardenHobbyBasketball").resizable().scaledToFit()
-            } else {
-                Canvas { context, size in
-                    let ink = context.resolve(Text("EAT,\nSLEEP,\n" + word + ",\nREPEAT.")
-                        .font(.custom("AvenirNextCondensed-Heavy", fixedSize: 48)).foregroundColor(.black))
-                    let measured = ink.measure(in: CGSize(width: 1000, height: 1000))
-                    let scale = min(size.width / max(1, measured.width), size.height / max(1, measured.height))
-                    context.translateBy(x: size.width / 2, y: size.height / 2)
-                    context.scaleBy(x: scale, y: scale)
-                    context.draw(ink, at: .zero, anchor: .center)
-                }
-            }
+        case .hobby(let word): HobbyLettering(word: word)
         }
     }
 
     @ViewBuilder var printedArtwork: some View {
-        if case .origin = self { artwork } else { artwork.modifier(StickerCutLine()) }
-    }
-
-    var lidPlacement: (x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat, angle: Double) {
         switch self {
-        case .toon: (0.24, 0.34, 0.176, 0.344, -11)
-        case .origin: (0.78, 0.30, 0.08, 0.195, 10)
-        case .music: (0.18, 0.73, 0.07, 0.105, -14)
-        case .hobby: (0.44, 0.76, 0.104, 0.208, -5)
-        case .pet: (0.77, 0.74, 0.20, 0.30, 6)
+        case .origin, .pet: artwork // Already finished with a paper edge.
+        default: artwork.modifier(StickerCutLine())
         }
     }
 
-    // Each surface scales the same artwork proportions.
-    func printSize(surfaceWidth: CGFloat) -> CGSize {
-        CGSize(width: surfaceWidth * lidPlacement.w, height: surfaceWidth / 1.5 * lidPlacement.h)
+    var layout: GardenStickerLayout {
+        switch self {
+        case .toon: .toon
+        case .origin: .origin
+        case .music: .music
+        case .hobby(let word): .hobby(word.count)
+        case .pet: .pet
+        }
     }
 
-    func decal(surfaceWidth: CGFloat) -> some View {
-        let size = printSize(surfaceWidth: surfaceWidth)
-        return printedArtwork.frame(width: size.width, height: size.height)
-            .rotationEffect(.degrees(lidPlacement.angle))
-    }
-
-    // The aluminium surface inside the feet, hinge and rounded rim of the lid art.
-    func lidCenter(_ proposed: CGPoint?) -> CGPoint {
-        let p = lidPlacement
-        let angle = p.angle * .pi / 180
-        let dx = (abs(cos(angle)) * p.w + abs(sin(angle)) * p.h / 1.5) / 2 + 0.012
-        let dy = (abs(sin(angle)) * p.w * 1.5 + abs(cos(angle)) * p.h) / 2 + 0.018
-        let center = proposed ?? CGPoint(x: p.x, y: p.y)
-        return CGPoint(x: min(max(center.x, 0.05 + dx), 0.95 - dx),
-                       y: min(max(center.y, 0.045 + dy), 0.93 - dy))
+    func decal(in slot: GardenStickerLayout.Slot) -> some View {
+        printedArtwork.frame(width: slot.size.width, height: slot.size.height)
+            .rotationEffect(.degrees(slot.angle))
     }
 
     static func collection(_ reading: GardenReading) -> [Self] {
         var stickers: [Self] = [.toon(reading.identity)]
-        if let stamp = reading.originStamp { stickers.append(.origin(stamp)) }
-        if let word = reading.musicStickerWord { stickers.append(.music(word)) }
+        if let stamp = reading.originStamp ?? reading.inferredOrigin {
+            let art = reading.originArtwork
+            stickers.append(.origin(stamp, art?.stamp == stamp ? art : nil))
+        }
+        if let word = GardenMusicSticker.printable(reading.musicStickerWord) { stickers.append(.music(word)) }
         if let bytes = reading.petWatercolor, let image = UIImage(data: bytes) { stickers.append(.pet(Image(uiImage: image))) }
-        if let word = reading.hobbyWord { stickers.append(.hobby(word)) }
+        if let word = GardenHobbySticker.printable(reading.hobbyWord) { stickers.append(.hobby(word)) }
         return stickers
+    }
+}
+
+/// Measure actual glyphs so a long word cannot wrap, truncate or change the line spacing.
+private struct HobbyLettering: View {
+    let word: String
+
+    var body: some View {
+        Canvas { context, size in
+            let font = UIFont(name: "Impact", size: 180)
+                ?? UIFont(name: "AvenirNextCondensed-Heavy", size: 180)
+                ?? UIFont.systemFont(ofSize: 180, weight: .black)
+            let rows = ["EAT,", "SLEEP,", word + ",", "REPEAT."].map { label in
+                let line = CTLineCreateWithAttributedString(NSAttributedString(
+                    string: label, attributes: [.font: font, .foregroundColor: UIColor.black]
+                ))
+                return (line: line, ink: CTLineGetBoundsWithOptions(line, .useGlyphPathBounds))
+            }
+            // Match the Impact master even on phones with a wider fallback face.
+            // Allow extra leading for deeper commas or a tall accented letter.
+            let widthRatio = min(1, 3.6 * font.capHeight / max(1, rows[3].ink.width))
+            let clearance = zip(rows, rows.dropFirst()).map { upper, lower in
+                lower.ink.maxY - upper.ink.minY + 2
+            }.max() ?? 0
+            let step = ceil(max(font.capHeight * 1.15, clearance))
+            var block = CGRect.null
+            for (index, row) in rows.enumerated() {
+                block = block.union(CGRect(x: 0, y: row.ink.minY - CGFloat(index) * step,
+                                           width: row.ink.width, height: row.ink.height))
+            }
+            block = block.insetBy(dx: -12, dy: -12)
+            let scale = min(size.width / (block.width * widthRatio), size.height / block.height)
+            guard scale > 0 else { return }
+            context.withCGContext { canvas in
+                canvas.translateBy(x: size.width / 2, y: size.height / 2)
+                canvas.scaleBy(x: scale * widthRatio, y: -scale)
+                canvas.textMatrix = .identity
+                for (index, row) in rows.enumerated() {
+                    canvas.textPosition = CGPoint(x: -block.midX - row.ink.minX,
+                                                  y: -block.midY - CGFloat(index) * step)
+                    CTLineDraw(row.line, canvas)
+                }
+            }
+        }
     }
 }
 
@@ -92,8 +141,10 @@ struct GardenCoverArtwork: View {
             .overlay {
                 GeometryReader { box in
                     ForEach(stickers) { sticker in
-                        let center = sticker.lidCenter(positions[sticker.id])
-                        sticker.decal(surfaceWidth: box.size.width)
+                        let slot = sticker.layout.lid(width: box.size.width)
+                        let saved = sticker.savedPosition(in: positions, stickers: stickers)
+                        let center = slot.lidCenter(in: box.size, saved: saved)
+                        sticker.decal(in: slot)
                             .position(x: box.size.width * center.x, y: box.size.height * center.y)
                     }
                 }
@@ -101,6 +152,7 @@ struct GardenCoverArtwork: View {
     }
 }
 
+#if !WRITTEN_STAGING
 struct GardenStickerShare: UIViewControllerRepresentable {
     let image: UIImage
     func makeUIViewController(context: Context) -> UIActivityViewController {
@@ -119,6 +171,8 @@ enum GardenStickerPanel: Identifiable {
         }
     }
 }
+
+#endif
 
 private final class GardenLidLayout: ObservableObject {
     @Published var positions: [String: CGPoint]
@@ -194,8 +248,7 @@ struct GardenStickerCover: UIViewRepresentable {
             guard bounds.size != lastSize, bounds.width > 0, bounds.height > 0 else { return }
             lastSize = bounds.size
             setZoomScale(1, animated: false)
-            let w = min(bounds.width, bounds.height * 1.5)
-            let size = CGSize(width: w, height: w / 1.5)
+            let size = GardenStickerLayout.lidSize(fitting: bounds.size)
             picture.frame = CGRect(origin: .zero, size: size)
             contentSize = size
             centerContent()
@@ -233,13 +286,14 @@ struct GardenStickerCover: UIViewRepresentable {
             var nearest: CGFloat = .infinity
             dragging = nil
             for item in scroll.stickers.reversed() {
-                let p = item.lidPlacement
-                let center = item.lidCenter(scroll.decalLayout.positions[item.id])
+                let p = item.layout.lid(width: size.width)
+                let saved = item.savedPosition(in: scroll.decalLayout.positions, stickers: scroll.stickers)
+                let center = p.lidCenter(in: size, saved: saved)
                 let delta = CGPoint(x: touchStart.x - center.x * size.width, y: touchStart.y - center.y * size.height)
                     .applying(CGAffineTransform(rotationAngle: -p.angle * .pi / 180))
                 let distance = hypot(delta.x, delta.y)
-                if abs(delta.x) <= max(touchRadius, size.width * p.w / 2),
-                   abs(delta.y) <= max(touchRadius, size.height * p.h / 2), distance < nearest {
+                if abs(delta.x) <= max(touchRadius, p.size.width / 2),
+                   abs(delta.y) <= max(touchRadius, p.size.height / 2), distance < nearest {
                     dragging = item
                     origin = center
                     nearest = distance
@@ -266,7 +320,8 @@ struct GardenStickerCover: UIViewRepresentable {
                 let finger = gesture.location(in: scroll.picture)
                 let point = CGPoint(x: origin.x + (finger.x - touchStart.x) / size.width,
                                     y: origin.y + (finger.y - touchStart.y) / size.height)
-                scroll.decalLayout.positions[sticker.id] = sticker.lidCenter(point)
+                let slot = sticker.layout.lid(width: size.width)
+                scroll.decalLayout.positions[sticker.id] = slot.lidCenter(in: size, saved: point)
                 if gesture.state == .ended {
                     dragging = nil
                     onDrop?(scroll.decalLayout.positions)

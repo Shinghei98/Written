@@ -9,7 +9,7 @@ from music_catalogue import SOURCES as APPLE_MUSIC_SOURCES, composer_witnesses, 
 import run_sol_analysis as sol
 import personality_reply
 import memory_lists
-from written_ontology import observation_rows
+from written_ontology import observation_rows, term_policy
 from written_ontology import public_names, sol_recall as recall
 from written_ontology.sol_pipeline import _json
 from written_ontology.v1 import catalogue, diagnosticity, extraction, subjects
@@ -167,7 +167,7 @@ point back into evidence. It adds no observations or independent votes. Plays us
 available cumulative count per identified track group. Hints, adjacent dates and repeated labels
 are search cues only. Check the rows. Singletons and unnamed observations may be absent from the index.
 
-Use English for name. Leave original empty for common nouns.
+Use English for name. For common nouns, supply only the English name.
 Use city for any destination visit, screen for watching a title, book for reading, game for playing.
 A work preference alone is interest_work. Use activity for a gerund pursuit,
 instrument for the instrument played, language for a language learned, collecting for the objects collected,
@@ -212,14 +212,26 @@ leave the clue empty. The app supplies the cited action. Otherwise give a brief 
 any meaningful alternative. Do not repeat the name, evidence or instructions. No quotas."""
 
 
+_MUSIC_GUIDE = """music.tables contains the remaining evidence. Read each row against its columns.
+Each object column describes one action. Its array follows fields, starting with the evidence id
+to cite. Plain column names give facts shared by those actions. event is the original group.
+date_from names the action's date field. Numeric dates are YYYYMMDD. same_entry is a mirror.
+In title, artist, composer, album and genre, numbers refer to music.names, never evidence ids.
+Each names entry gives the exact text, then any by_field entries [role,row IDs,optional plays].
+Follow credits back to the track title and album for soundtrack links. Count each event once."""
+
+
 def prompt(job):
     data = job.payload
     if job.task == "fusion":
         handbook = _HANDBOOK.read_text(encoding="utf-8").strip()
         if not handbook:
             raise ValueError("Missing ontology handbook")
-        sections = [sol.PACKET_CONTEXT, _GLOBAL, handbook, _ORDER, public_names.GUIDANCE,
+        sections = [sol.PACKET_CONTEXT, _GLOBAL, handbook, term_policy.guidance(), _ORDER, public_names.GUIDANCE,
                     _GUIDE.format(identity_domains=", ".join(catalogue.NONMUSIC_DOMAINS))]
+        data = observation_rows.compact_music(data)
+        if "music" in data:
+            sections.append(_MUSIC_GUIDE)
         if job.confirmed_swipes:
             sections.append("Prior confirmations are the same person's answers to the exact questions shown. "
                             "True confirms the statement. Favourite confirms it with strong agreement. "

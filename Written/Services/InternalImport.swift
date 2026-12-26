@@ -123,7 +123,7 @@ actor InternalImport {
         } else {
             function = "neutral_personality_question"
         }
-        let result = try await PostgREST.callFunction(function, arguments: arguments)
+        let result = try await PostgREST.callFunction(function, arguments: arguments, expectedOwner: owner)
         try await checkOwner(owner)
         guard let accepted = result.first?["value"] as? Bool else { throw URLError(.badServerResponse) }
         if accepted { GardenDraw(owner: owner, importID: importID).refreshAfterFeedback() }
@@ -141,11 +141,43 @@ actor InternalImport {
             // Only the current server queue can supply a replacement token.
         }
         try await checkOwner(owner)
+        guard !SyncService.hasPendingDisconnect(owner: owner) else { throw CancellationError() }
         let rows = try await PostgREST.callFunction("personality_claim_review", arguments: [
             "p_import_id": importID.uuidString.lowercased()
-        ])
+        ], expectedOwner: owner)
         try await checkOwner(owner)
+        guard !SyncService.hasPendingDisconnect(owner: owner) else { throw CancellationError() }
         return try ClaimReviewPage.decode(rows)
+    }
+
+    func petSticker(owner: String, importID: UUID, action: GardenPetSticker.Action,
+                    scope: String?) async throws -> GardenPetSticker? {
+        try await checkOwner(owner)
+        guard !SyncService.hasPendingDisconnect(owner: owner) else { throw CancellationError() }
+        var arguments: [String: Any] = ["p_import_id": importID.uuidString.lowercased(), "p_action": action.rawValue]
+        if let scope { arguments["p_scope"] = scope }
+        let rows = try await PostgREST.callFunction("pet_sticker", arguments: arguments, expectedOwner: owner)
+        try await checkOwner(owner)
+        guard !SyncService.hasPendingDisconnect(owner: owner) else { throw CancellationError() }
+        return try GardenPetSticker.decode(rows, action: action, scope: scope)
+    }
+
+    /// Poll only the current print while a sticker page is visible. No city goes on the wire.
+    func originArt(owner: String, importID: UUID) async throws -> (city: String, country: String, png: String?)? {
+        try await checkOwner(owner)
+        guard !SyncService.hasPendingDisconnect(owner: owner) else { throw CancellationError() }
+        let rows = try await PostgREST.callFunction("personality_origin_art", arguments: [
+            "p_import_id": importID.uuidString.lowercased()
+        ], expectedOwner: owner)
+        try await checkOwner(owner)
+        guard !SyncService.hasPendingDisconnect(owner: owner) else { throw CancellationError() }
+        guard !rows.isEmpty else { return nil }
+        guard rows.count == 1, let body = rows.first?["payload"] as? [String: Any],
+              let city = body["originCity"] as? String, GardenOriginStamp(rawValue: city) != nil,
+              let country = body["originCountry"] as? String, GardenOriginArtwork.validCountry(country),
+              body["originArt"] is NSNull || body["originArt"] is String
+        else { throw URLError(.badServerResponse) }
+        return (city, country, body["originArt"] as? String)
     }
 
     func claimEvidence(owner: String, importID: UUID, claim: ReviewClaim) async throws -> [ClaimEvidence] {

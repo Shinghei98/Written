@@ -95,7 +95,7 @@ def _codex(prompt, schema, images, *, model, usage=None):
     return sol_wire.expand(packet.schema, raw)
 
 
-def _run_codex(prompt, schema, images, *, model, usage=None):
+def _run_codex(prompt, schema, images, *, model, usage=None, timeout=420):
     """Plain JSON only. Never pass evidence via argv, print transcripts, or inherit database secrets."""
     binary = shutil.which("codex")
     if not binary:
@@ -116,7 +116,7 @@ def _run_codex(prompt, schema, images, *, model, usage=None):
             args.extend(["-i", str(path.resolve())])
         args.extend(["--output-schema", str(spec), "--output-last-message", str(answer), "-"])
         try:
-            result = workload.run_cli(args, cwd=tmp, env=env, input=prompt.encode(), timeout=420)
+            result = workload.run_cli(args, cwd=tmp, env=env, input=prompt.encode(), timeout=timeout)
         except subprocess.TimeoutExpired:
             raise AnalysisError("reader-timeout") from None
         if result.returncode or not answer.is_file():

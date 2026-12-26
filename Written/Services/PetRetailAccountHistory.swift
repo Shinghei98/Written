@@ -1,6 +1,4 @@
 import Foundation
-import ImageIO
-import UniformTypeIdentifiers
 
 enum PetRetailAccountHistory {
     static func downloadPortrait(at url: URL, source: OrderHistorySource) async -> SavedPetPortrait? {
@@ -25,16 +23,23 @@ enum PetRetailAccountHistory {
         request.setValue("image/*", forHTTPHeaderField: "Accept")
         for _ in 0..<2 {
             guard !Task.isCancelled else { return nil }
-            guard let (data, result) = try? await session.data(for: request),
-                  let response = result as? HTTPURLResponse else { continue }
-            if response.statusCode == 429 || response.statusCode >= 500 { continue }
-            guard response.statusCode == 200,
-                  let image = CGImageSourceCreateWithData(data as CFData, nil),
-                  CGImageSourceGetStatus(image) == .statusComplete,
-                  let type = CGImageSourceGetType(image),
-                  let contentType = UTType(type as String)?.preferredMIMEType,
-                  contentType.hasPrefix("image/") else { return nil }
-            return SavedPetPortrait(contentType: contentType, bytes: data)
+            do {
+                let (stream, result) = try await session.bytes(for: request)
+                defer { stream.task.cancel() }
+                guard let response = result as? HTTPURLResponse else { return nil }
+                if response.statusCode == 429 || response.statusCode >= 500 { continue }
+                let limit = SavedPetPortrait.byteLimit
+                guard response.statusCode == 200, response.expectedContentLength <= limit else { return nil }
+                // Content-Length can be absent or describe a compressed response.
+                var data = Data()
+                data.reserveCapacity(max(0, Int(response.expectedContentLength)))
+                for try await byte in stream {
+                    guard data.count < limit else { return nil }
+                    data.append(byte)
+                }
+                return SavedPetPortrait.validated(data)
+            } catch is CancellationError { return nil }
+            catch { continue }
         }
         return nil
     }

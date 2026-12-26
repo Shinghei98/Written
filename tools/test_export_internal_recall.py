@@ -15,6 +15,7 @@ from unittest.mock import MagicMock, patch
 from uuid import UUID
 
 import direct_claims
+import personality_reply
 import run_sol_analysis as sol
 import export_internal_recall as export
 import publish_personality_result as completion
@@ -220,6 +221,76 @@ class ExportTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.stage("chatgpt")
 
+    def test_writing_guide_is_private_and_does_not_change_sol_evidence(self):
+        report = "## 1. Portrait\nYou have kept a sketchbook for years.\n## 2. Observations\n1. They draw boats."
+        guide = ("## 3. My everyday writing voice\n**Voice basis:** casual chats\n"
+                 "Voice notes — Short questions in Chinese.\nReaction — 比我想像中好！\nInvitation — 下次一起？")
+        body, notes = personality_reply.split_voice(report + "\n\n" + guide)
+        self.assertEqual(body, report)
+        self.assertEqual(notes, personality_reply.WritingGuide(
+            "casual chats", "Short questions in Chinese.", "比我想像中好！", "下次一起？"))
+        self.assertEqual(personality_reply.split_voice(report), (report, None))
+        for provider in ("chatgpt", "claude", "gemini"):
+            def project(content):
+                row = dict(provider=provider, extra=dict(import_id=OTHER, provider=provider, format="ai_report_v1"),
+                           detail=json.dumps(["e01", None, None, None, "ai_report", content]))
+                return list(_personality(row, b"synthetic"))
+            baseline = project(report)
+            self.assertEqual(project(report + " " + " ".join(guide.split())), baseline)
+            for variant in (guide, guide.replace("casual chats", "personal messages"),
+                            guide.split("\n", 1)[1], guide.replace("\n", "\r\n"),
+                            "3) My everyday writing voice\nVoice basis — insufficient",
+                            guide + "\nReaction — I went surfing.",
+                            "## 3. My everyday writing voice\nI love completely fictional places."):
+                self.assertEqual(project(report + "\n\n" + variant), baseline)
+            with self.assertRaisesRegex(ValueError, "Missing Personality report"):
+                project(guide)
+            with self.assertRaises(personality_reply.EchoedPrompt):
+                direct_claims.investigation([dict(baseline[0], context=" ".join((report+" "+guide).split()))])
+
+    def test_sparse_or_damaged_voice_never_becomes_a_guide(self):
+        report = "A portrait\nYou enjoy painting."
+        complete = ("\n### 3. My everyday writing voice\nVoice basis — personal messages\n"
+                    "Voice notes — Short English sentences.\nReaction — Fun!\nInvitation — Come too?")
+        self.assertEqual(personality_reply.split_voice(report + complete)[1].basis, "personal messages")
+        for broken in (complete.replace("personal messages", "insufficient"),
+                       complete.replace("personal messages", "professional emails"),
+                       complete.split("Invitation")[0], complete + "\nReaction — Duplicate",
+                       complete + "x"*400):
+            self.assertEqual(personality_reply.split_voice(report + broken), (report, None))
+
+    def test_private_excerpts_stay_out_of_evidence_even_without_voice(self):
+        report = "## 1. Portrait\nYou keep a sketchbook.\n## 2. Observations\n1. They draw boats."
+        voice = ("## 3. My everyday writing voice\nVoice basis — casual chats\n"
+                 "Voice notes — Plain English.\nReaction — Fun!\nInvitation — Come too?")
+        words = ("Original words — Is the lighthouse supposed to have legs\n"
+                 "Original words — I may have drawn a flamingo\nSetup — My first sketch\n"
+                 "Private context — A drawing exercise in a chat.")
+        moment = "Moment 1 — funny\n" + words
+        excerpts = "## 4. In my own words\n" + moment
+        def project(content):
+            row = dict(provider="chatgpt", extra=dict(import_id=OTHER, provider="chatgpt", format="ai_report_v1"),
+                       detail=json.dumps(["e01", None, None, None, "ai_report", content]))
+            return list(_personality(row, b"synthetic"))
+        baseline = project(report)
+        self.assertTrue(baseline)
+        _, expected_guide = personality_reply.split_voice(report + "\n" + voice)
+        self.assertEqual(personality_reply.split_voice(report + "\n" + voice + "\n" + excerpts),
+                         (report, expected_guide))
+        for suffix in (excerpts, "Voice basis — insufficient\n" + excerpts,
+                       "### In my own words\nA confidential aside.", "4) In my own words\nNo eligible excerpts",
+                       moment, words, "**Original words:** A drawing exercise.", "Private context — A chat."):
+            with self.subTest(suffix=suffix):
+                self.assertEqual(project(report + "\n" + suffix), baseline)
+                self.assertEqual(personality_reply.split_voice(report + "\n" + suffix), (report, None))
+                with self.assertRaisesRegex(ValueError, "Missing Personality report"):
+                    project(suffix)
+        self.assertEqual(project(report + " " + " ".join(excerpts.split())), baseline)
+        with self.assertRaises(personality_reply.EchoedPrompt):
+            personality_reply.check_prepared([dict(baseline[0], context=" ".join((report + " " + excerpts).split()))])
+        ordinary = report + "\n2. They like describing the moment they finish a drawing in my own words."
+        self.assertEqual(personality_reply.split_voice(ordinary), (ordinary, None))
+
     def test_personality_ai_report_is_one_unverified_interpretation(self):
         report = ("\r\n# Profile of Morgan Example\r\n\r\nYou may enjoy quiet studios.\n"
                   "You might like 茶碗.\nhttps://example.test morgan@example.test")
@@ -239,6 +310,22 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(packet, [1, "claude", card["action"], None, card["context"], None])
         proof = json.loads((self.base/"packets/proof.json").read_bytes())
         self.assertEqual(proof["chatgpt_detail_sha256"], sha256(detail.encode()).hexdigest())
+
+    def test_optional_hometown_reaches_sol_only_as_unverified_context(self):
+        for provider in ("chatgpt", "claude", "gemini"):
+            for hometown in ("", "Hometown: 仙台市", "Hometown: [Sendai | JP | stated]",
+                             "Hometown: [São João del-Rei | BR | educated guess]"):
+                with self.subTest(provider=provider, hometown=hometown):
+                    report = ("## 1. Portrait\nYou collect prints.\n" + hometown +
+                              "\n## 2. Things a friend knows\n1. You draw birds.\n"
+                              "## 3. My everyday writing voice\nVoice basis — insufficient")
+                    row = dict(provider=provider, extra=dict(import_id=OTHER, provider=provider, format="ai_report_v1"),
+                               detail=json.dumps(["e01", None, None, None, "ai_report", report]))
+                    item, = _personality(row, b"synthetic")
+                    expected = " ".join(filter(None, ["You collect prints.", hometown,
+                                                     "## 2. Things a friend knows 1. You draw birds."]))
+                    packet, = sol._rows([item])
+                    self.assertEqual(packet, [1, provider, "Unverified AI interpretation", None, expected, None])
 
     def test_smart_quoted_v4_paste_uses_normal_observation_validation(self):
         def project(body):

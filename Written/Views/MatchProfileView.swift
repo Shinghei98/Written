@@ -16,15 +16,13 @@ import SwiftUI
 struct MatchProfileView: View {
 
     let personID: String
-    /// Drawn immediately from what the caller already has, so the page has a
-    /// face and a name before the fetch lands. Everything else waits.
+    /// The conversation already has an avatar and name for the first frame.
     let fallbackName: String
     let fallbackPhoto: DiscoveryFeed.PhotoRef
     @ObservedObject var viewModel: DistillViewModel
     var onClose: () -> Void = {}
 
     @State private var profile: MatchProfileService.Profile?
-    @State private var isLoading = true
     @State private var failure: String?
     /// Which photograph is open full-screen, by position.
     @State private var openPhoto: Int?
@@ -132,8 +130,8 @@ struct MatchProfileView: View {
                 )
             }
         }
-        .task { await load() }
-        .task { await loadBookmark() }
+        .task(id: personID) { await load() }
+        .task(id: personID) { await loadBookmark() }
     }
 
     /// **Left alone when `bookmarkedIDs()` answers nil**, which means *could not
@@ -141,7 +139,12 @@ struct MatchProfileView: View {
     /// request would draw a saved person as unsaved, and the tap that followed
     /// would save them a second time.
     private func loadBookmark() async {
+#if DEBUG
+        if DebugLaunch.chatTarget == "profile" { return }
+#endif
+        let owner = AccountScope.current
         guard let saved = await BookmarkService.shared.bookmarkedIDs() else { return }
+        guard !Task.isCancelled, owner == AccountScope.current else { return }
         isBookmarked = saved.contains(personID)
     }
 
@@ -159,28 +162,69 @@ struct MatchProfileView: View {
         }
     }
 
+    @MainActor
     private func load() async {
+        profile = nil
+        failure = nil
+        openPhoto = nil
+        let owner = AccountScope.current
 #if DEBUG
-        // `-chat profile`. Returns before any query, so the page can be looked
-        // at with `0037` unapplied and nobody signed in — and, more to the
-        // point, with *both* sides present. A real account on this developer's
-        // phone has nobody to be matched with.
         if DebugLaunch.chatTarget == "profile" {
-            profile = .sample
-            isLoading = false
+            var sample = MatchProfileService.Profile.sample
+            if let json = ProcessInfo.processInfo.environment["WRITTEN_MATCH_HIGHLIGHTS"] {
+                sample.highlights = MatchHighlights.preview(json) ?? []
+            }
+            profile = sample
             return
         }
 #endif
-        let fetched = await MatchProfileService.shared.profile(
-            for: personID,
-            viewer: viewModel.viewerForMatching()
-        )
-        profile = fetched
-        isLoading = false
-        // Only a real failure. No card at all is an ordinary answer — somebody
-        // with no photographs is never published — and reads as the sparse page
-        // below rather than as something having gone wrong.
-        if fetched == nil { failure = await MatchProfileService.shared.lastError }
+        let service = MatchProfileService.shared
+        async let details = service.details(for: personID)
+        do {
+            guard let card = try await service.profile(for: personID),
+                  !Task.isCancelled, owner == AccountScope.current else { return }
+            // Mount the grid before waiting for the optional biography,
+            // term cache or viewer. SwiftUI can now start every visible photo.
+            profile = card
+            async let enrichment: Void = enrich(card, owner: owner)
+            if let facts = await details, isCurrent(card, owner: owner) {
+                profile?.school = facts.school
+                profile?.bio = facts.bio
+            }
+            await enrichment
+        } catch {
+            if !Task.isCancelled, owner == AccountScope.current { failure = error.localizedDescription }
+        }
+    }
+
+    private func isCurrent(_ card: MatchProfileService.Profile, owner: String) -> Bool {
+        !Task.isCancelled && owner == AccountScope.current && profile?.personID == card.personID
+    }
+
+    @MainActor
+    private func enrich(_ card: MatchProfileService.Profile, owner: String) async {
+        let service = MatchProfileService.shared
+        guard isCurrent(card, owner: owner) else { return }
+        do {
+            guard let terms = try await service.captionTerms(for: card) else {
+                if isCurrent(card, owner: owner) { openPhoto = nil; profile = nil }
+                return
+            }
+            guard isCurrent(card, owner: owner) else { return }
+            let shares = await service.highlights(for: terms)
+            guard isCurrent(card, owner: owner) else { return }
+            profile?.highlights = shares
+            if let lines = await service.composedCaptions(terms: terms, count: card.photoPaths.count) {
+                if isCurrent(card, owner: owner) { profile?.captions = lines }
+                return
+            }
+        } catch {
+            // A network failure during enrichment leaves the authorized grid intact.
+        }
+        guard isCurrent(card, owner: owner), !card.subjects.isEmpty || !card.domains.isEmpty else { return }
+        profile?.captions = MatchProfileService.captions(
+            theirSubjects: card.subjects, theirDomains: card.domains,
+            viewer: viewModel.viewerForMatching(), count: card.photoPaths.count)
     }
 
     private var header: some View {
@@ -206,7 +250,7 @@ struct MatchProfileView: View {
         .background(GardenPalette.parchment.opacity(0.96))
     }
 
-    /// Avatar, name, and the three domain figures.
+    /// Avatar, name and up to three shares of the match's interest profile.
     private var heading: some View {
         HStack(alignment: .center, spacing: 18) {
             ProfilePhotoView(
@@ -226,33 +270,23 @@ struct MatchProfileView: View {
                     .tracking(1.5)
                     .textCase(.uppercase)
 
-                // **Three columns where posts / followers / following sit, and
-                // they name things rather than categories.** "Music 83%" is a
-                // shape anybody could infer from the artist names beside it;
-                // "Bach 22%" is what this page exists to show, and unlike a
-                // follower count there is nothing to inflate.
-                //
-                // Fewer than three when somebody has fewer, which is the honest
-                // shape — padding it out would invent breadth.
-                HStack(alignment: .top, spacing: 0) {
-                    ForEach(profile?.topSubjects ?? [], id: \.subject) { weight in
+                HStack(alignment: .top, spacing: 4) {
+                    ForEach(profile?.highlights ?? [], id: \.label) { item in
                         VStack(spacing: 2) {
-                            Text("\(weight.percent)%")
+                            Text(item.percentage)
                                 .font(.system(size: 17, weight: .semibold))
+                                .monospacedDigit()
                                 .foregroundStyle(GardenPalette.ink)
-                            // A performer's name runs long — "English Baroque
-                            // Soloists, Monteverdi Choir & John Eliot Gardiner"
-                            // is 62 characters against a column a third of the
-                            // width — so two lines and a floor on the scale,
-                            // rather than one line truncated to nothing.
-                            Text(weight.subject)
+                            Text(item.label)
                                 .font(.system(size: 12))
                                 .foregroundStyle(GardenPalette.muted)
                                 .multilineTextAlignment(.center)
                                 .lineLimit(2)
-                                .minimumScaleFactor(0.7)
+                                .minimumScaleFactor(0.75)
                         }
                         .frame(maxWidth: .infinity)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("\(item.label), \(item.percentage) of profile interests")
                     }
                 }
             }

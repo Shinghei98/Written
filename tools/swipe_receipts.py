@@ -72,7 +72,7 @@ def _implementation():
     semantic = [Path(mod.__file__) for mod in (sq, sol_contract, sol_recall)]
     semantic += [package/name for name in (
         "question_concepts.py", "public_names.py", "sol_pipeline.py", "sol_evidence.py", "sol_screen.py",
-        "observation_rows.py", "sol_standalone.py", "sol_local.py", "sol_personal.py", "sol_calendar_context.py", "sol_ical.py",
+        "term_policy.py", "term_policy.json", "observation_rows.py", "sol_standalone.py", "sol_local.py", "sol_personal.py", "sol_calendar_context.py", "sol_ical.py",
         "calendar_semantics.py", "export_adapter.py", "normalize.py", "source_policy.py",
         "model_v0/intake.py", "model_v0/scoring.py",
         "model_v0/release.py")]

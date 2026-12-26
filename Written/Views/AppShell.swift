@@ -37,6 +37,50 @@ struct AppShell: View {
         if draw.entry == .reveal, PersonalityAnalysis.bloomedImportID != draw.importID { return nil }
         return draw
     }
+
+    private func notebookReading(for request: GardenDraw) async throws -> GardenReading {
+        let drawn = request.restore()
+        let (prepared, pet) = GardenStickerPreparation.load(owner: request.owner, importID: request.importID)
+        var saved: GardenReading?
+        if case .page(var existing) = drawn {
+            existing.petWatercolor = pet
+            // Hometown edits can sync without a new analysis. If the review
+            // is offline, keep the other stickers without reviving an old city.
+            existing.clearOrigin()
+            saved = existing
+        }
+
+        // Only the hometown needs checking on every open. The other selectors
+        // reuse current slots and share this request when they need an upgrade.
+        let page: ClaimReviewPage
+        do {
+            page = try await InternalImport.shared.claimReview(owner: request.owner, importID: request.importID)
+        } catch {
+            guard !Task.isCancelled, activeDraw == request else { throw CancellationError() }
+            if let saved { return saved }
+            throw error
+        }
+        guard activeDraw == request else { throw CancellationError() }
+        var reading = saved ?? GardenReading.resolve(page, keeping: drawn?.identity)
+        if saved == nil {
+            reading.nomadNote = prepared?.nomadNote
+            reading.petWatercolor = pet
+        }
+        reading.refreshOrigin(from: page, declared: prepared?.origin)
+        try await reading.refreshHobby(from: page, declared: prepared?.hobby)
+        guard !Task.isCancelled, activeDraw == request else { throw CancellationError() }
+        reading.refreshMusic(from: page, version: GardenMusicSticker.version) {
+            let records = viewModel.records
+            let tracks = MusicHighlights.stickerTracks(in: records)
+            let word = GardenMusicSticker.word(tracks: tracks, claims: page.items, declaredGenre: prepared?.genre)
+            let sources: Set<String> = ["apple_music", "music_library", "spotify"]
+            let awaitingRecords = viewModel.isHydrating || records.isEmpty ||
+                (tracks.isEmpty && !viewModel.knownConnections.isDisjoint(with: sources)
+                    && !records.contains { sources.contains($0.source) })
+            return (word, awaitingRecords)
+        }
+        return reading
+    }
     #endif
 
     private var growIsVisible: Bool {
@@ -217,23 +261,7 @@ struct AppShell: View {
         .overlay {
             if let request = activeDraw {
                 GardenCardReveal(draw: request) {
-                    let drawn = request.restore()
-                    if case .page(var saved) = drawn {
-                        saved.petWatercolor = GardenStickerPreparation.load(owner: request.owner, importID: request.importID).1
-                        return saved
-                    }
-                    let page = try await InternalImport.shared.claimReview(owner: request.owner, importID: request.importID)
-                    guard activeDraw == request else { throw CancellationError() }
-                    let (prepared, pet) = GardenStickerPreparation.load(owner: request.owner, importID: request.importID)
-                    var reading = GardenReading.resolve(page, keeping: drawn?.identity)
-                    reading.nomadNote = prepared?.nomadNote
-                    reading.originStamp = GardenOriginStamp.resolve(page.items, declared: prepared?.origin)
-                    reading.hobbyWord = GardenStickerPreparation.hobbyWord(prepared?.hobby, claims: page.items)
-                    reading.petWatercolor = pet
-                    reading.musicStickerWord = GardenMusicSticker.word(
-                        tracks: MusicHighlights.stickerTracks(in: viewModel.records), claims: page.items, declaredGenre: prepared?.genre
-                    )
-                    return reading
+                    try await notebookReading(for: request)
                 } onContinue: {
                     guard request == activeDraw else { return }
                     withAnimation(.easeInOut(duration: 0.32)) {

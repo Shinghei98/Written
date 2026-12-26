@@ -1,0 +1,167 @@
+{
+  "date": "2026-12-26",
+  "scope": "One synthetic signed-in import in written-replay. Isolated written_unified schemas in a single hosted database.",
+  "baseCommit": "8021917",
+  "revision": "Uncommitted workspace",
+  "pilotChanged": false,
+  "studentInputs": 0,
+  "macWorker": false,
+  "physicalIPhone": false,
+  "deployment": {
+    "region": "us-east-1",
+    "client": "One-shot ECS Fargate tasks, real Auth and Storage, synthetic signed-in requests",
+    "dispatch": "Two scheduled Lambda functions starting three one-shot Fargate workers from idle",
+    "profileImage": "sha256:ee58bc39e6c9a9219db079414f9508b5e9b498b3ad8cebb473fb5c8d2c32f5df",
+    "artImage": "sha256:8070cacfa8eb73e7e1eee3b0616c107a271cf51102f515750a281de16a04f2a4",
+    "broker": "JWT verification enabled. Private request bound to lease, owner, object and version.",
+    "initialState": {
+      "allowed": 1,
+      "reports": 0,
+      "pet": 0,
+      "origin": 0
+    }
+  },
+  "profile": {
+    "mode": "campus-us-sol61",
+    "modelReplies": "simulated",
+    "bedrockInvocations": 0,
+    "worker": {
+      "status": "complete",
+      "claims": 1,
+      "questions": 1,
+      "usage": {
+        "vision": {
+          "attempts": 1
+        },
+        "fusion": {
+          "attempts": 1
+        }
+      },
+      "transport": "simulated",
+      "pipeline": "campus-us-sol61"
+    },
+    "importAcceptedUtc": "2026-12-26 04:58:19.442944+00",
+    "signalUtc": "2026-12-26 04:58:33.821152+00",
+    "committedUtc": "2026-12-26 04:59:01.315761+00",
+    "requestToPublicationSeconds": 41.9,
+    "matchingReports": 1,
+    "source": "Pinned synthetic records and an uploaded checkerboard photo. No preloaded report."
+  },
+  "artwork": {
+    "mode": "Live OpenAI calls from AWS. One image per lane.",
+    "tiedToSameImport": true,
+    "authorization": "Authenticated hometown edit and opt-in to request_v1 for one synthetic Chewy pet",
+    "firstObservedBothReadyUtc": "2026-12-26 05:01:53.406887+00",
+    "elapsedSecondsThroughObservation": 214,
+    "measure": "Single observation, including dispatcher waits and client restarts. Excludes real Bedrock latency.",
+    "pet": {
+      "input": "Description of a red corgi, no reference photo",
+      "leaseUtc": "2026-12-26T05:01:03.894016+00:00",
+      "worker": {
+        "status": "ok",
+        "step": "complete",
+        "calls": [
+          "screen",
+          "paint",
+          "review"
+        ],
+        "lane": "pet",
+        "transport": "live",
+        "check": false,
+        "previewSHA256": "90e02b8daf6c69b099ce812772fff0259bfe20e17e5df6d31d0551aa10a71ee7",
+        "previewBytes": 1543361,
+        "closed": 1
+      },
+      "attempts": 1,
+      "pngBytes": 291285,
+      "sha256": "383a0d6918d21b8b585ba067eb2c394ef222fef52a0dce06f47773974d61c92f",
+      "dimensions": [
+        512,
+        512
+      ]
+    },
+    "origin": {
+      "input": "St. Louis, US. New uncached edition",
+      "leaseUtc": "2026-12-26T05:00:56.178245+00:00",
+      "worker": {
+        "status": "ok",
+        "step": "complete",
+        "calls": [
+          "discovery",
+          "paint",
+          "review"
+        ],
+        "lane": "origin",
+        "transport": "live",
+        "check": false,
+        "previewSHA256": "9e4e69dd7878ea6b398fb0eb8a6ac9b6438e1e2a43cb2716ec0fd8aac2c7b860",
+        "previewBytes": 2720486,
+        "closed": 1
+      },
+      "attempts": 1,
+      "pngBytes": 347465,
+      "sha256": "abd87597ce555f254bdc49ead755212a907c9db15075a17d929c01aa05e02068",
+      "dimensions": [
+        384,
+        576
+      ]
+    }
+  },
+  "client": {
+    "privateUploads": 2,
+    "isolatedStorage": true,
+    "noPriorArt": true,
+    "ownerReusedReceipt": true,
+    "stableReadback": true,
+    "otherAccountDenied": true,
+    "petHashMatched": true,
+    "cityHashMatched": true,
+    "repeatRequestAccepted": true
+  },
+  "tests": {
+    "joint": 20,
+    "profile": 91,
+    "profileReplay": 5,
+    "inference": 10,
+    "regression": 316,
+    "totalPython": 442,
+    "archiveChecks": "passed"
+  },
+  "remaining": [
+    "Live Bedrock access for Luna and Sol",
+    "A signed iPhone against a staging environment matching the release schema and ordinary app RPCs",
+    "Photo-based pet delivery and inferred hometown in the same run",
+    "Production consent and routing, reconciliation, failure injection and load testing"
+  ],
+  "cleanup": {
+    "client": {
+      "status": "ok",
+      "step": "complete",
+      "petRemoved": true,
+      "cityCleared": true,
+      "absent": 2
+    },
+    "database": {
+      "test_users": 0,
+      "sessions": 0,
+      "uploads": 0,
+      "logins": 0,
+      "upload_policies": 0,
+      "image_leases": 2,
+      "profiles": 1,
+      "active_test_endpoints": 0
+    },
+    "aws": {
+      "jointRulesBeforeDeletion": {
+        "clock": "DISABLED",
+        "artclock": "DISABLED"
+      },
+      "ephemeralStacksDeleted": 6,
+      "temporarySecretsScheduledForDeletion": 6,
+      "clusterActiveTasks": 0,
+      "clusterServices": 0,
+      "priorProfileRule": "DISABLED"
+    },
+    "retained": "The isolated schema, private synthetic review samples, approved city cache, test receipt and scoped archive function remain. The pet was removed from the notebook. Staging artist keys were not changed."
+  }
+}
