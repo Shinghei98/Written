@@ -1,0 +1,82 @@
+{
+  "as_of": "2026-12-26",
+  "scope": "Written pilot, us-east-1",
+  "mode": "closed",
+  "source_zip_sha256": "58d81f2783322cd0d928500b72725186c8f1e0b2f3287e3417cafea57a48721d",
+  "stacks": {
+    "profile": {
+      "stack_state": "UPDATE_COMPLETE",
+      "rule": "DISABLED",
+      "services": 0,
+      "running": 0,
+      "pending": 0,
+      "task_definitions": 1,
+      "worker_image": "sha256:36b4834aa9403c0e9c1c064b99735d12da44b0ec0846ef500b891b718a84641b",
+      "scan_findings": {
+        "HIGH": 19,
+        "MEDIUM": 41,
+        "LOW": 2,
+        "CRITICAL": 3
+      }
+    },
+    "stickers": {
+      "stack_state": "UPDATE_COMPLETE",
+      "rule": "DISABLED",
+      "services": 0,
+      "running": 0,
+      "pending": 0,
+      "task_definitions": 2,
+      "worker_image": "sha256:67c7d6bbaa18d887664f3984a19be57822a682a07b9a4cc1e90745e9728992cf",
+      "scan_findings": {
+        "HIGH": 6,
+        "MEDIUM": 24,
+        "CRITICAL": 2
+      }
+    }
+  },
+  "operations": {
+    "private_alert_inbox": true,
+    "encrypted": true,
+    "task_launch_permissions": false,
+    "account_concurrency": 10,
+    "shared_pool_templates_validated": true,
+    "shared_pool_templates_applied": false,
+    "temporary_build_projects_removed": true
+  },
+  "database": {
+    "ledger": "20261226132924_campus_pilot_closed",
+    "sql_sha256": "f61f8ff109a0036f6fa424ad6f07b9df48e49591dddd3b9baa0dd318568e8ec4",
+    "checks": {
+      "logins_disabled_and_limited": true,
+      "private_worker_grants_exact": true,
+      "worker_tables_denied": true,
+      "rpc_grants_exact": true,
+      "controls_rls_enabled": true,
+      "profile_closed": true,
+      "artwork_idle": true,
+      "art_gate_installed": true,
+      "catalogue_ready": true
+    },
+    "profile_archive": {
+      "version": 1,
+      "missing_key": 401,
+      "unknown_ticket": 403,
+      "bytes_returned": 0
+    }
+  },
+  "ios": {
+    "campus_build": 90,
+    "legacy_build": 89,
+    "signed_campus_upload": false
+  },
+  "pending": [
+    "Bedrock live approval and canary",
+    "Registry findings review",
+    "Pair database credentials without enabling logins",
+    "Supply two dedicated artwork keys before enabling artwork",
+    "Test internal alarm delivery and withdrawal",
+    "Update Mac supervisor before assigning owners",
+    "Sign, distribute and verify the dedicated client",
+    "Concurrent load and recovery rehearsal"
+  ]
+}

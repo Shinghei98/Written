@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 try:
     import dispatch_task
     import profile_dispatch
+    import shared_pool as pool
     from stacks import REGION, allow, att, ref, resource, role
     from worker_task import us_role
 finally:
@@ -106,7 +107,7 @@ def monitors(topic):
 
 
 def render(*, account, project, vpc, subnets, image, secrets, alert_topic=None, max_active=1,
-           max_minutes=45, armed=False):
+           max_minutes=45, armed=False, shared_pool=False):
     """Create one stack with no invocation grants by default. Arming never enables the clock."""
     validate(account, project, vpc, subnets, image, secrets, alert_topic, armed)
     profile_dispatch.limits(max_active, max_minutes)
@@ -116,8 +117,9 @@ def render(*, account, project, vpc, subnets, image, secrets, alert_topic=None, 
                      PROFILE_TASK=ref("Task"), DISPATCH_SECRET=secrets["dispatch"],
                      MAX_ACTIVE=str(max_active), MAX_MINUTES=str(max_minutes))
     resources.update(dispatch_task.dispatcher_resources(account, variables, [att("Pull"), att("Worker")],
-        enabled=False, reserved=True, armed=armed,
+        enabled=False, reserved=armed, armed=armed,
         task_arns=f"arn:aws:ecs:{REGION}:{account}:task/{FAMILY}/*"))
+    pool.configure(resources, armed=armed, shared_pool=shared_pool)
     if armed:
         resources.update(monitors(alert_topic))
     outputs = dict(Cluster=att("Cluster"), Task=ref("Task"), Group=att("Group", "GroupId"),
@@ -129,11 +131,14 @@ def render(*, account, project, vpc, subnets, image, secrets, alert_topic=None, 
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--arm", action="store_true", help="Render runtime grants. Leave the schedule disabled.")
+    parser.add_argument("--shared-pool", action="store_true", help="Use a DynamoDB lock with --arm.")
     args = parser.parse_args()
+    if args.shared_pool and not args.arm:
+        parser.error("--shared-pool requires --arm")
     try:
-        template = render(armed=args.arm, **json.load(sys.stdin))
+        template = render(armed=args.arm, shared_pool=args.shared_pool, **json.load(sys.stdin))
     except (TypeError, ValueError):
         raise SystemExit("Invalid pilot metadata. Check the target, digest, permission and alarm bindings.") from None
     print(json.dumps(template, indent=2))

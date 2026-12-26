@@ -5,13 +5,24 @@ WORKDIR /app
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1 PYTHONSAFEPATH=1 \
     HOME=/nonexistent AWS_EC2_METADATA_DISABLED=true OMP_THREAD_LIMIT=1
 
-# Pin the Debian package set as well as the image. This signed snapshot is
-# used only for installing Tesseract and the English recognition data.
-RUN test -x /usr/bin/timeout && test "$(dpkg --print-architecture)" = amd64 \
-    && printf '%s\n' 'deb [check-valid-until=no] https://snapshot.debian.org/archive/debian/20261220T000000Z/ trixie main' > /tmp/ocr.list \
-    && apt-get -o Dir::Etc::SourceList=/tmp/ocr.list -o Dir::Etc::SourceParts=- update \
-    && apt-get -o Dir::Etc::SourceList=/tmp/ocr.list -o Dir::Etc::SourceParts=- install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng \
-    && rm -rf /var/lib/apt/lists/* /tmp/ocr.list
+# Keep Debian signature and expiry checks enabled for both fixed snapshots.
+RUN <<'SH'
+set -eu
+test "$(dpkg --print-architecture)" = amd64
+export DEBIAN_FRONTEND=noninteractive
+cat > /tmp/worker.list <<'SOURCES'
+deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://snapshot.debian.org/archive/debian/20261225T000000Z/ trixie main
+deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://snapshot.debian.org/archive/debian-security/20261225T000000Z/ trixie-security main
+SOURCES
+apt_worker() {
+    apt-get -o Dir::Etc::SourceList=/tmp/worker.list -o Dir::Etc::SourceParts=- "$@"
+}
+apt_worker -o APT::Update::Error-Mode=any update
+apt_worker -y --no-install-recommends --no-remove --with-new-pkgs upgrade
+apt_worker -y --no-install-recommends --no-remove install tesseract-ocr tesseract-ocr-eng
+test -x /usr/bin/timeout
+rm -rf /var/lib/apt/lists/* /tmp/worker.list
+SH
 
 COPY aws/campus/inference/requirements.txt aws/campus/inference/requirements.txt
 COPY aws/campus/profile/requirements.txt aws/campus/profile/requirements-worker.txt aws/campus/profile/

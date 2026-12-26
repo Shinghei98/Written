@@ -1,14 +1,14 @@
 # Written — current state
 
-Updated 2026-12-26 · Branch `main` · Build 89 and Grow alerts at `d7a1dba` following `26bb8fd`, with CI coverage in this revision.
+Updated 2026-12-26 · Branch `main` · Internal build 90 at `c88cdcd`, archive check at `ad9a002` and closed AWS pilot in this revision.
 
-**The real pilot still depends on the running 0547 Mac supervisor.** Supabase remains the system of record. Pilot 0550 is installed. Sticker dispatch is off and the new profile and artwork gates are not deployed. Bedrock access is pending. Do not stop the pilot worker until a verified replacement and rollback are ready.
+**Cloud processing is deployed and disabled.** The existing pilot still uses the 0547 Mac supervisor. Supabase received the [one-time pilot installation](aws/campus/profile/closed_install.py) after 0550. All nine [database checks](aws/campus/profile/closed_readiness.sql) passed. Both EventBridge schedules are disabled. No dispatcher can launch tasks. No owner, budget, running task or service is configured. [Deployment evidence](aws/campus/pilot-closed.json) covers the release images and remaining checks.
 
 The [hosted handoff](aws/campus/joint/routed-verified.json) passed in written-replay. A signed-in Fargate client exercised the campus admission RPC through a pinned synthetic wrapper. EventBridge and Lambda launched the profile, city and pet workers from zero. One profile receipt and both PNGs survived retry and owner isolation checks. Model and art replies were simulated. A short-lived reader replaced the production Edge broker. No Mac worker participated. Temporary accounts, access, files and stacks were removed. Six temporary secrets are scheduled for deletion with seven-day recovery.
 
-The [internal app](semantic/docs/INTERNAL_RECALL_TESTFLIGHT.md) adds per-import consent and withdrawal behind two build flags. [Release instructions](aws/campus/profile/PROFILE-DEPLOY.md) cover the disabled Fargate stack, dispatch and budgets, current receipt checks, route ownership, monitoring and recovery. [Sticker restrictions](aws/campus/dispatch/pilot_art.sql) are a separate pilot-only install. The running Mac checkout lacks the new exclusion logic. Drain and replace it before assigning any owner.
+[Build 90](semantic/docs/INTERNAL_RECALL_TESTFLIGHT.md) requires explicit consent and enrollment. The denial path cannot start the Mac worker. Before routing any account, drain the 0547 supervisor and replace it with its route-aware version. Do not stop the current pilot in advance. See the [release checklist](aws/campus/profile/PROFILE-DEPLOY.md). Bedrock access, signed iPhone testing, credential pairing, image review and concurrent load verification remain open. Both pilot artist key slots were intentionally left empty.
 
-Local checks passed for three Swift build configurations, eight Swift-to-SQL probes, a 501-photo snapshot, staged consent, a 1,000-owner serial accounting exercise in bounded waves, lease expiry, revoked and ambiguous jobs, artwork isolation and the semantic suite (952 passed, 21 skipped). AWS validated the profile and sticker CloudFormation templates with placeholder metadata. The GitHub database replay on `9b94da8` still had grant and trigger-context failures. The four affected SQL contracts (0519 and 0540–0542) passed locally with the revised CI fixtures. Docker and the plpgsql_check extension were unavailable here. The full GitHub replay has not been rerun.
+The database replay and semantic suite passed on `29f598a`. Local checks cover all three iOS configurations, eight Swift-to-SQL probes and release selection. The earlier 1,000-owner accounting exercise used serial waves. It does not establish simultaneous pilot capacity.
 
 Written uses interests and experiences from connected apps to help people discover
 what they have in common. The iOS app includes Explore, chat and profiles. The
@@ -17,7 +17,7 @@ They review what Written learned, reveal a character and get a sticker notebook.
 
 ## Build and release
 
-The [Xcode project](Written.xcodeproj/project.pbxproj) is at **1.0.2 (88)**.
+The [Xcode project](Written.xcodeproj/project.pbxproj) defaults to **1.0.2 (89)**. The campus archive overrides the build number to **90** for all targets.
 The photo and disconnect release follows build 86 (`0ee76d6`). The
 [internal pilot](semantic/docs/INTERNAL_RECALL_TESTFLIGHT.md) uses
 `WRITTEN_INTERNAL_RECALL`. Keep that flag off for public builds.
@@ -35,12 +35,7 @@ Build 86 introduced the Favourite label in Memories.
 [Photo snapshots](supabase/DEPLOY.md#personality-photo-snapshots-0544) remain live.
 Apple accepted internal TestFlight build 87 from `f1c5ce8` for processing.
 
-Build 88 stopped at Xcode account validation and lacks the live pet request.
-Build **89** includes both sticker routes and Grow notifications. It has not
-reached [internal TestFlight](https://appstoreconnect.apple.com/apps/6795311162/testflight/ios).
-This session blocked SwiftPM manifest compilation during archive. On a signed-in
-Mac, run [the internal uploader](tools/internal_testflight.sh) with `--upload`.
-It uses only `WRITTEN_INTERNAL_RECALL` and checks both extensions before upload.
+Build 87 was the last confirmed upload. Build 89 retains the Mac path. Neither 89 nor the separate campus build 90 has been uploaded to [internal TestFlight](https://appstoreconnect.apple.com/apps/6795311162/testflight/ios). The local archive was blocked by Xcode package-cache permissions. [The internal uploader](tools/internal_testflight.sh) requires `--campus` for 90. Check the tester groups before upload so existing users keep the legacy route. [GitHub](.github/workflows/campus-ios.yml) checks the unsigned archive only.
 
 ## Grow completion alerts
 
@@ -250,8 +245,8 @@ live quota reads passed. Luna and Sol 6.1 replies were simulated. No Mac
 worker participated. The schedule and test login are disabled.
 
 The [earlier checks](aws/campus/profile/verification.json) include a 500-photo
-simulation. Before pilot cutover, confirm live access, install the reviewed gates and
-worker images on a release-matched environment, measure concurrent load, reconcile
+simulation. Before pilot cutover, confirm live access, verify the deployed workers,
+measure concurrent load, reconcile
 ambiguous provider outcomes and verify a signed iPhone reaches Memories and the notebook
 with no Mac worker. The [campus plan](docs/CAMPUS-AWS.md) still needs a 1,000-student load
 test. Pilot sticker dispatch requires a separate activation.
@@ -299,15 +294,7 @@ broker and a pinned Fargate image with verified source overlays. All tasks
 stopped and temporary stacks, logins and test accounts were retired.
 The earlier rehearsal left the pilot, phone install and Mac inference unchanged.
 
-The [0549 pilot deployment](supabase/DEPLOY.md#scheduled-sticker-dispatch-0549)
-on 26 December matched the file checksum and ledger version. The trigger,
-table access restrictions and rejection of an unknown dispatch token passed.
-Read-only checks found an empty configuration, no qualifying dedicated
-worker logins and no deployed pilot dispatcher in us-east-1. Pilot scheduling
-remains off. The [task generator](aws/campus/dispatch/release_workers.py)
-renders unscheduled definitions locally. Build a pinned Linux image, provision
-separate credentials, run both [no-lease probes](aws/stickers/README.md) and
-verify the signed internal app in isolation before enabling dispatch.
+The [pilot sticker gate](aws/campus/dispatch/pilot_art.sql) now limits new leases to eligible campus receipts. The previous Mac Origin consumer logged that it was disabled. Both AWS artwork task definitions and their schedule are deployed with execution grants removed. Keep both artist slots empty until dedicated keys are approved. Before activation, run the [no-lease checks](aws/stickers/README.md) against the correct roles and verify the phone in isolation.
 
 The iOS archive now validates and bounds portrait downloads, commits
 manifests in capture order, checks ownership and recovers interrupted

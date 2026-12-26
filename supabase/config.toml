@@ -439,3 +439,8 @@ verify_jwt = false
 # Database webhooks authenticate with the existing x-push-secret header.
 [functions.push]
 verify_jwt = false
+
+# Worker publishable keys are not JWTs. The broker checks apikey against
+# the project key set, then requires a current ticket for the exact object.
+[functions.profile-archive]
+verify_jwt = false

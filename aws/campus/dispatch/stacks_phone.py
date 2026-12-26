@@ -74,6 +74,17 @@ def launcher(account, cluster, group, subnets, project, secret, pet, origin, *, 
             raise ValueError("unversioned task")
         if not re.fullmatch(f"arn:aws:iam::{account}:role/[a-zA-Z0-9_-]+",lane["Pull"]):
             raise ValueError("execution role")
+    r = dispatcher_resources(account, cluster, group, subnets, project, secret, pet, origin,
+                             enabled=enabled, reserved=reserved, armed=True)
+    return template("Written checks hosted sticker demand each minute and starts only the required tasks.",
+                    r,dict(Tick=ref("Tick"),Rule=ref("Heartbeat"),Logs=ref("Logs")))
+
+
+def dispatcher_resources(account, cluster, group, subnets, project, secret, pet, origin, *,
+                         enabled, reserved, armed):
+    """Use validated replay ARNs or the pilot stack's own CloudFormation references."""
+    if not all(type(flag) is bool for flag in (enabled, reserved, armed)) or (enabled and not armed):
+        raise ValueError("unexpected dispatcher state")
     variables = dict(PROJECT=project, CLUSTER=cluster, GROUP=group, SUBNETS=",".join(subnets),
                      PET_TASK=pet["Job"], ORIGIN_TASK=origin["Job"], DISPATCH_SECRET=secret)
     r = {"Logs": resource("Logs::LogGroup", RetentionInDays=7)}
@@ -99,7 +110,13 @@ def launcher(account, cluster, group, subnets, project, secret, pet, origin, *, 
         State="ENABLED" if enabled else "DISABLED",
         Targets=[dict(Arn=att("Tick"), Id="Dispatch", Input="{}",
                       RetryPolicy={"MaximumRetryAttempts":0,"MaximumEventAgeInSeconds":60})])
-    r["Permit"] = resource("Lambda::Permission", FunctionName=ref("Tick"),Action="lambda:InvokeFunction",
-                           Principal="events.amazonaws.com",SourceArn=att("Heartbeat"),SourceAccount=account)
-    return template("Written checks hosted sticker demand each minute and starts only the required tasks.",
-                    r,dict(Tick=ref("Tick"),Rule=ref("Heartbeat"),Logs=ref("Logs")))
+    if armed:
+        r["Permit"] = resource("Lambda::Permission", FunctionName=ref("Tick"),Action="lambda:InvokeFunction",
+                               Principal="events.amazonaws.com",SourceArn=att("Heartbeat"),SourceAccount=account)
+    else:
+        # Direct invocation by an operator must be inert too.
+        del r["Role"]["Properties"]["Policies"]
+        tick = r["Tick"]["Properties"]
+        del tick["Environment"]
+        tick["Code"] = {"ZipFile": 'def handler(event, context):\n    return {"status": "disabled"}\n'}
+    return r

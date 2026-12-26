@@ -24,6 +24,10 @@ WRITTEN_PGLITE=/path/to/pglite/dist/index.js AWS_EXECUTION_ENV=AWS_ECS_FARGATE \
 AWS_REGION=us-east-1 WRITTEN_PROFILE_MODE=campus-us-sol61 python3 -B -m unittest test_pilot_art
 ```
 
+## Current closed pilot
+
+The [combined renderer](release_stickers.py) takes the worker metadata below plus two public subnets under `subnets` and a fifth secret ARN under `secrets.dispatch`. It pins both tasks to a private image digest. Its default creates no launch permissions, task credential bindings or event invocation grant. The closed handler always returns disabled. The approved cutover path is in the [release checklist](../profile/PROFILE-DEPLOY.md). The existing role and art gates are already installed on the pilot. Avoid replaying them. Keep both artist secret slots empty until dedicated keys are issued.
+
 ## Render the pilot workers offline
 
 From the repository root, run `PYTHONPATH=aws/campus python3 -B aws/campus/dispatch/release_workers.py < pilot-metadata.json > workers.json`. The [renderer](release_workers.py) emits a CloudFormation template without deploying, scheduling or starting work. Use only these metadata fields in the input JSON.

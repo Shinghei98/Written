@@ -1,4 +1,4 @@
-"""Pilot-only queue isolation via ordinary profile RPCs and real 0546–0549 in PGlite."""
+"""Pilot-only queue isolation and disabled worker checks through 0550 in PGlite."""
 from base64 import b64decode
 from io import BytesIO
 import os
@@ -24,6 +24,90 @@ PET = png((512, 512))
 STAMP = png((384, 576))
 IDLE = {"pet": False, "origin": False}
 BOTH = {"pet": True, "origin": True}
+
+
+class ClosedPilot(admission.AdmissionFixture):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.sql(next(cls.fixture.MIGRATIONS.glob("0549_*.sql")).read_text())
+        cls.sql("""
+        create table public.device_tokens(user_id uuid,token text,environment text default 'sandbox',
+                                          primary key(user_id,token));
+        create table private.push_config(id boolean primary key default true,url text,secret text);
+        create schema net; create table net.calls(body jsonb);
+        create function net.http_post(url text,headers jsonb,body jsonb) returns void
+            language sql as $$ insert into net.calls values ($3) $$;
+        -- The reduced profile fixture extracts function bodies without their original
+        -- ACL statements from 0502, 0509, 0512 and 0516. Restore them in this test only.
+        revoke all on function private.current_personality_card(jsonb), private.personality_card_selection(),
+            private.personality_question_scope(uuid,uuid), private.personality_review_scope(uuid,uuid),
+            private.publish_personality_claims(uuid,uuid,text,text,jsonb,text[]),
+            private.publish_personality_question_evidence(uuid,uuid,jsonb),
+            private.replace_personality_questions(uuid,uuid,text,jsonb,text) from public,anon,authenticated;
+        """)
+        cls.sql(next(cls.fixture.MIGRATIONS.glob("0550_*.sql")).read_text())
+        cls.stage = (admission.contract.HERE / "stage_workers.sql").read_text()
+        cls.readiness = (admission.contract.HERE / "closed_readiness.sql").read_text()
+
+    def snapshot(self):
+        try:
+            self.sql("begin read only")
+            return self.sql(self.readiness)[0]
+        finally:
+            self.sql("rollback")
+
+    def test_staging_permissions_gate_and_grow_delivery(self):
+        self.sql("grant execute on function private.personality_card_selection() to public")
+        with self.assertRaisesRegex(RuntimeError, "PUBLIC function"):
+            self.sql(self.stage)
+        self.sql("revoke execute on function private.personality_card_selection() from public")
+        self.sql("grant select on private.personality_jobs to written_profile_worker")
+        with self.assertRaisesRegex(RuntimeError, "Unexpected privileges"):
+            self.sql(self.stage)
+        self.sql("revoke select on private.personality_jobs from written_profile_worker")
+        self.sql(self.stage)
+        state = self.snapshot()
+        self.assertEqual([k for k, v in state.items() if not v], ["art_gate_installed"])
+        self.assertEqual(self.request(), "denied")
+        self.assertEqual(self.process(), {"status": "idle"})
+        self.sql(Path(__file__).with_name("pilot_art.sql").read_text())
+        state = self.snapshot()
+        self.assertTrue(all(state.values()), state)
+        self.sql("grant execute on function private.lease_pet_art() to written_origin")
+        self.assertFalse(self.snapshot()["private_worker_grants_exact"])
+        self.sql("revoke execute on function private.lease_pet_art() from written_origin")
+        self.sql("alter role written_pet login")
+        self.assertFalse(self.snapshot()["logins_disabled_and_limited"])
+        self.sql("alter role written_pet nologin")
+        self.sql("grant written_origin to authenticated")
+        self.assertFalse(self.snapshot()["logins_disabled_and_limited"])
+        self.sql("revoke written_origin from authenticated")
+        self.sql("grant select on private.push_config to written_profile_worker")
+        self.assertFalse(self.snapshot()["worker_tables_denied"])
+        self.sql("revoke select on private.push_config from written_profile_worker")
+        self.assertTrue(all(self.snapshot().values()))
+
+        # Synthetic provider, synthetic pg_net. Verify an opted-in cloud report
+        # publishes one single-use delivery while both art lanes stay closed.
+        self.enable()
+        self.assertFalse(self.snapshot()["profile_closed"])
+        self.sql("insert into private.push_config(url,secret) values ('https://example.invalid','fixture')")
+        self.sql("insert into public.device_tokens(user_id,token) values ($1,repeat('a',64))", [self.owner])
+        self.assertEqual(self.request(), "queued")
+        self.assertTrue(self.rpc("""select armed from api.set_grow_notification(
+            repeat('a',64),gen_random_uuid(),$1,true,(extract(epoch from now())*1000000)::bigint)
+            """, [self.batch])["armed"])
+        self.assertEqual(self.process()["status"], "complete")
+        self.assertEqual(self.status(), "complete")
+        call, = self.sql("select body from net.calls")
+        self.assertEqual(set(call["body"]), {"category", "delivery_id"})
+        self.assertEqual(call["body"]["category"], "grow")
+        claim = "select user_id from public.claim_grow_notification($1)"
+        args = [call["body"]["delivery_id"]]
+        self.assertEqual(self.sql(claim, args), [{"user_id": self.owner}])
+        self.assertEqual(self.sql(claim, args), [])
+        self.assertTrue(self.snapshot()["artwork_idle"])
 
 
 class PilotArt(admission.AdmissionFixture):

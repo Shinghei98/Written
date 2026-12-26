@@ -1,12 +1,38 @@
-// Deploy with the gateway JWT check enabled. Treat the project API key as
-// public. Only an unexpired job ticket can authorize a specific object.
+// The worker sends a project publishable key, not a JWT. The public key
+// identifies the project. Only the database ticket authorizes an object.
 const project = Deno.env.get("SUPABASE_URL")!;
-const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const auth = { apikey: key, Authorization: `Bearer ${key}` };
 const uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const filename = /^([0-9a-f]{32}\.jpg|(internal-import|recall-consent)\.json)$/;
 const cache = { "Cache-Control": "private, no-store" };
 const deny = (status: number) => new Response(null, { status, headers: cache });
+
+function runtimeKeys(name: string): Record<string, unknown> | null {
+  try {
+    const keys = JSON.parse(Deno.env.get(name) ?? "{}");
+    return keys && typeof keys === "object" && !Array.isArray(keys) ? keys : null;
+  } catch {
+    return null;
+  }
+}
+
+function projectKey(value: string | null) {
+  if (!value || !/^sb_publishable_[A-Za-z0-9_-]{12,256}$/.test(value)) return false;
+  const keys = runtimeKeys("SUPABASE_PUBLISHABLE_KEYS");
+  return keys !== null && Object.values(keys).includes(value);
+}
+
+function serverHeaders(): Record<string, string> | null {
+  const keys = runtimeKeys("SUPABASE_SECRET_KEYS");
+  if (!keys) return null;
+  const key = keys.default ?? Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (typeof key !== "string") return null;
+  if (/^sb_secret_[A-Za-z0-9_-]{12,256}$/.test(key)) return { apikey: key };
+  // Legacy test runtimes still provide a service_role JWT.
+  if (keys.default === undefined && /^[\w-]+\.[\w-]+\.[\w-]+$/.test(key)) {
+    return { apikey: key, Authorization: `Bearer ${key}` };
+  }
+  return null;
+}
 
 async function digest(data: string | Uint8Array<ArrayBuffer>) {
   const bytes = typeof data === "string" ? new TextEncoder().encode(data) : data;
@@ -14,7 +40,7 @@ async function digest(data: string | Uint8Array<ArrayBuffer>) {
     .map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-async function resolve(ticket: string, file: string) {
+async function resolve(ticket: string, file: string, auth: Record<string, string>) {
   const result = await fetch(project + "/rest/v1/rpc/profile_archive_path", {
     method: "POST", headers: { ...auth, "Content-Type": "application/json" },
     body: JSON.stringify({ p_ticket: ticket, p_file: file }),
@@ -55,13 +81,16 @@ async function bounded(blob: Response, size: number) {
 
 Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return deny(405);
+  if (!projectKey(req.headers.get("apikey"))) return deny(401);
   const ticket = req.headers.get("x-written-ticket") ?? "";
   const file = req.headers.get("x-written-file") ?? "";
   const scope = req.headers.get("x-written-scope");
   const version = req.headers.get("x-written-version");
   if (!uuid.test(ticket) || !filename.test(file) || !scope) return deny(403);
+  const auth = serverHeaders();
+  if (!auth) return deny(503);
   try {
-    const item = await resolve(ticket, file);
+    const item = await resolve(ticket, file, auth);
     const limit = file.endsWith(".jpg") ? 5242880 : 65536;
     if (typeof item?.path !== "string" || !Number.isInteger(item.bytes) ||
         item.bytes <= 0 || item.bytes > limit || typeof item.version !== "string" || !item.version) {
@@ -78,7 +107,7 @@ Deno.serve(async (req: Request) => {
     });
     const data = await bounded(blob, item.bytes);
     const hash = await digest(data);
-    const current = await resolve(ticket, file);
+    const current = await resolve(ticket, file, auth);
     if (current?.path !== item.path || current.version !== item.version || current.bytes !== item.bytes) {
       return deny(403);
     }

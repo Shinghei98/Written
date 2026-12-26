@@ -36,6 +36,7 @@ class Template(TestCase):
     def test_no_launch_or_model_permissions_by_default(self):
         res = properties(TARGET)
         self.assertNotIn("Permit", res)
+        self.assertNotIn("ReservedConcurrentExecutions", res["Tick"])
         self.assertNotIn("Policies", res["Worker"])
         self.assertNotIn("Policies", res["Pull"])
         self.assertEqual(res["Heartbeat"]["State"], "DISABLED")

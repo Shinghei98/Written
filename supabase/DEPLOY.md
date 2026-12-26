@@ -727,3 +727,14 @@ the service role can claim a delivery. A pg_net call through the configured
 webhook with a nonexistent delivery returned HTTP 200 and zero sends. This
 checked the database and Edge path without contacting a phone. Build 89 and
 real-device checks are still required for delivery and foreground suppression.
+
+## Closed campus deployment after 0550
+
+The pilot-only [transaction](../aws/campus/profile/closed_install.py) was recorded as
+`20261226132924_campus_pilot_closed` on 26 December 2026. Keep it outside the
+numbered replay chain. It includes the sticker gate. Never replay it as a
+second numbered migration. All nine [checks](../aws/campus/profile/closed_readiness.sql)
+passed. The [archive function](functions/profile-archive/index.ts) version 1
+requires an exact project publishable key plus an active, scoped ticket.
+A missing key returned 401 and an unknown ticket returned 403. Neither returned
+file bytes. The [release record](../aws/campus/pilot-closed.json) lists open checks.
