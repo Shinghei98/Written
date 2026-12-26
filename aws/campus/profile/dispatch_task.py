@@ -1,4 +1,4 @@
-"""Render the one-minute staging profile dispatcher. No deployment is performed."""
+"""Render the one-minute profile dispatcher. No deployment is performed."""
 from pathlib import Path
 import re
 
@@ -25,14 +25,25 @@ def template(account, cluster, group, subnets, project, secret, task, execution_
     variables = dict(PROJECT=project, CLUSTER=cluster, GROUP=group, SUBNETS=",".join(subnets),
                      PROFILE_TASK=task, DISPATCH_SECRET=secret)
     profile_dispatch.settings(variables)
-    target = {"ArnEquals": {"ecs:cluster": cluster}}
+    resources = dispatcher_resources(account, variables, roles, enabled=enabled, reserved=reserved, armed=True)
+    outputs = dict(Tick=ref("Tick"), Rule=ref("Heartbeat"), Logs=ref("Logs"), Role=att("Role"))
+    return dict(AWSTemplateFormatVersion="2010-09-09",
+                Description="Written staging profile dispatch for explicitly admitted jobs only.",
+                Resources=resources, Outputs={k: dict(Value=v) for k, v in outputs.items()})
+
+
+def dispatcher_resources(account, variables, roles, *, enabled, reserved, armed, task_arns=None):
+    """Accept validated staging ARNs or same-stack pilot references."""
+    target = {"ArnEquals": {"ecs:cluster": variables["CLUSTER"]}}
     statements = [
-        allow("secretsmanager:GetSecretValue", secret),
+        allow("secretsmanager:GetSecretValue", variables["DISPATCH_SECRET"]),
         allow("ecs:ListTasks", "*", Condition=target),
-        allow("ecs:RunTask", task, Condition=target),
+        allow("ecs:RunTask", variables["PROFILE_TASK"], Condition=target),
         allow("iam:PassRole", roles, Condition={"StringEquals": {"iam:PassedToService": "ecs-tasks.amazonaws.com"}}),
-        allow(["logs:CreateLogStream", "logs:PutLogEvents"], att("Logs")),
-    ]
+    ] if armed else []
+    if armed and task_arns:
+        statements.append(allow(["ecs:DescribeTasks", "ecs:StopTask"], task_arns, Condition=target))
+    statements.append(allow(["logs:CreateLogStream", "logs:PutLogEvents"], att("Logs")))
     trust = dict(Effect="Allow", Principal={"Service":"lambda.amazonaws.com"}, Action="sts:AssumeRole")
     role = resource("IAM::Role", AssumeRolePolicyDocument=dict(Version="2012-10-17", Statement=[trust]),
                     Policies=[dict(PolicyName="LaunchProfile",
@@ -49,10 +60,8 @@ def template(account, cluster, group, subnets, project, secret, task, execution_
         InvokeConfig=resource("Lambda::EventInvokeConfig", FunctionName=ref("Tick"), Qualifier="$LATEST", **retry),
         Heartbeat=resource("Events::Rule", ScheduleExpression="rate(1 minute)",
                            State="ENABLED" if enabled else "DISABLED",
-                           Targets=[dict(Arn=att("Tick"), Id="Dispatch", Input="{}", RetryPolicy=retry)]),
-        Permit=resource("Lambda::Permission", FunctionName=ref("Tick"), Action="lambda:InvokeFunction",
-                        Principal="events.amazonaws.com", SourceArn=att("Heartbeat"), SourceAccount=account))
-    outputs = dict(Tick=ref("Tick"), Rule=ref("Heartbeat"), Logs=ref("Logs"), Role=att("Role"))
-    return dict(AWSTemplateFormatVersion="2010-09-09",
-                Description="Written staging profile dispatch for explicitly admitted jobs only.",
-                Resources=resources, Outputs={k: dict(Value=v) for k, v in outputs.items()})
+                           Targets=[dict(Arn=att("Tick"), Id="Dispatch", Input="{}", RetryPolicy=retry)]))
+    if armed:
+        resources["Permit"] = resource("Lambda::Permission", FunctionName=ref("Tick"), Action="lambda:InvokeFunction",
+            Principal="events.amazonaws.com", SourceArn=att("Heartbeat"), SourceAccount=account)
+    return resources

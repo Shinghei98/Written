@@ -1,5 +1,5 @@
 """One requested, complete snapshot through one final transaction. Synthetic records and transport only."""
-from contextlib import contextmanager, redirect_stdout
+from contextlib import contextmanager, nullcontext, redirect_stdout
 from hashlib import sha256
 from io import StringIO
 import json
@@ -14,6 +14,7 @@ import phone_trial_gate as gate
 import run_sol_analysis as sol
 import source_files
 from source_verification import STAMP
+from test_music_inputs import unpack_music
 from test_source_files import Local, View
 from test_run_sol_analysis import IMPORT, OWNER
 
@@ -38,6 +39,7 @@ class SourceToDeck(TestCase):
         self.project = p = Local(Path(self.enterContext(TemporaryDirectory())))
         p.cache_root.mkdir()
         p.check_membership = Mock()
+        p.mac_job = nullcontext
         p.session = lambda: worker.Project.session(p)
         p.paused_job = None
         p.links.append(dict(p.links[0], source="amazon"))
@@ -100,7 +102,7 @@ class SourceToDeck(TestCase):
     def reply(self, prompt, schema, images, *, model):
         self.assertGreaterEqual(self.stamps, 2)  # Bound and rechecked after all preparation.
         data = json.loads(prompt.split("Untrusted JSON data follows:")[-1])
-        sources = {row[1] for row in data["evidence"]}
+        sources = {row[1] for row in unpack_music(data)["evidence"]}
         self.assertNotIn("leads", data)
         self.assertEqual(set(schema["properties"]), {"findings"})
         self.assertEqual(model, sol.MODEL)
@@ -153,7 +155,7 @@ class SourceToDeck(TestCase):
         prompt = self.transport.call_args.args[0]
         self.assertNotIn("private-key", prompt)
         data = json.loads(prompt.split("Untrusted JSON data follows:")[-1])
-        song, = [row for row in data["evidence"] if row[1] == "apple_music"]
+        song, = [row for row in unpack_music(data)["evidence"] if row[1] == "apple_music"]
         self.assertEqual((song[2], song[4]["title"], song[4]["artist"]),
                          ("Library track", "Coast", "North Lights"))
         self.assertEqual(self.events, ["global", "transaction", "receipt", "complete", "deck",

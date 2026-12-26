@@ -244,8 +244,10 @@ jobs:
           export PYTHONPATH=.:tools:semantic/src:aws/campus:aws/campus/inference:aws/campus/profile:aws/campus/artflow:aws/campus/integration
           python -B -m unittest test_profile_contract test_dispatch_sql
           AWS_EXECUTION_ENV=AWS_ECS_FARGATE AWS_REGION=us-east-1 WRITTEN_PROFILE_MODE=campus-us-sol61 \
-            python -B -m unittest aws.campus.profile.replay.test_pgcmd
+            python -B -m unittest aws.campus.profile.replay.test_pgcmd test_admission test_mac_supervisor
           export PYTHONPATH="$PYTHONPATH:aws/campus/hosted:aws/campus/dispatch"
+          AWS_EXECUTION_ENV=AWS_ECS_FARGATE AWS_REGION=us-east-1 WRITTEN_PROFILE_MODE=campus-us-sol61 \
+            python -B -m unittest test_pilot_art
           AWS_EXECUTION_ENV=AWS_ECS_FARGATE AWS_REGION=us-east-1 WRITTEN_PROFILE_MODE=campus-us-sol61 \
             python -B -m unittest discover -s aws/campus/joint
 

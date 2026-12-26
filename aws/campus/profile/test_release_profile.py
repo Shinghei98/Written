@@ -1,0 +1,207 @@
+"""Offline pilot template and exact embedded Lambda regression checks."""
+from contextlib import redirect_stdout
+from datetime import datetime, timedelta, timezone
+from io import StringIO
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+from types import ModuleType
+from unittest import TestCase
+from unittest.mock import Mock, patch
+
+import release_profile as release
+
+
+ACCOUNT = "111122223333"
+ECS = f"arn:aws:ecs:us-east-1:{ACCOUNT}:"
+BASE = f"arn:aws:secretsmanager:us-east-1:{ACCOUNT}:secret:written/pilot/profile/"
+SECRETS = {name: BASE + name + "-aBc123" for name in ("password", "anon", "dispatch")}
+IMAGE = f"{ACCOUNT}.dkr.ecr.us-east-1.amazonaws.com/written-campus-pilot/profile@sha256:" + "b"*64
+ALERT = f"arn:aws:sns:us-east-1:{ACCOUNT}:written-pilot-profile-alerts"
+TARGET = dict(account=ACCOUNT, project=release.PILOT_PROJECT, vpc="vpc-"+"1"*17, image=IMAGE,
+              subnets=["subnet-"+x*17 for x in "ab"], secrets=SECRETS)
+CLUSTER = ECS + "cluster/" + release.FAMILY
+TASK = ECS + "task-definition/" + release.FAMILY + ":8"
+ARMED = dict(TARGET, armed=True, alert_topic=ALERT)
+NOW = datetime(2026, 12, 26, tzinfo=timezone.utc)
+
+
+def properties(target):
+    return {k: v["Properties"] for k, v in release.render(**target)["Resources"].items()}
+
+
+class Template(TestCase):
+    def test_no_launch_or_model_permissions_by_default(self):
+        res = properties(TARGET)
+        self.assertNotIn("Permit", res)
+        self.assertNotIn("Policies", res["Worker"])
+        self.assertNotIn("Policies", res["Pull"])
+        self.assertEqual(res["Heartbeat"]["State"], "DISABLED")
+        self.assertEqual(res["Tick"]["Environment"]["Variables"]["PROFILE_TARGET"], "disabled")
+        for action in ("bedrock:Invoke", "iam:PassRole", "ecs:RunTask", "secretsmanager:GetSecretValue",
+                       "lambda:InvokeFunction", "events:EnableRule"):
+            self.assertNotIn(action, json.dumps(res))
+
+    def test_only_cli_arm_adds_the_grants(self):
+        cmd = [sys.executable, "-B", str(Path(release.__file__))]
+        metadata = json.dumps(dict(TARGET, alert_topic=ALERT))
+        for args in ([], ["--arm"]):
+            result = subprocess.run(cmd + args, input=metadata, text=True, capture_output=True, check=True)
+            self.assertEqual(json.loads(result.stdout), release.render(**json.loads(metadata), armed=bool(args)))
+        result = subprocess.run(cmd, input=json.dumps(ARMED), capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn(SECRETS["password"], result.stderr)
+
+    def test_us_only_one_shot_worker_and_isolated_iam(self):
+        res = properties(ARMED)
+        self.assertEqual(res["Heartbeat"]["State"], "DISABLED")
+        self.assertEqual(res["Tick"]["ReservedConcurrentExecutions"], 1)
+        self.assertEqual(res["Permit"]["SourceArn"], {"Fn::GetAtt": ["Heartbeat", "Arn"]})
+        self.assertEqual(res["Permit"]["SourceAccount"], ACCOUNT)
+        self.assertEqual(res["Cluster"]["ClusterName"], release.FAMILY)
+        self.assertEqual(res["Task"]["Family"], release.FAMILY)
+        self.assertNotIn("SecurityGroupIngress", res["Group"])
+        self.assertEqual([r["ToPort"] for r in res["Group"]["SecurityGroupEgress"]], [443, 6543])
+        task, = res["Task"]["ContainerDefinitions"]
+        self.assertEqual(task["Image"], IMAGE)
+        self.assertEqual(task["EntryPoint"], ["/usr/bin/timeout", "--kill-after=110s", "45m",
+                                              "python", "-B", "aws/campus/profile/profile_worker.py"])
+        self.assertNotIn("Command", task)
+        self.assertEqual({e["Name"]:e["Value"] for e in task["Environment"]},
+            dict(WRITTEN_PROFILE_MODE="campus-us-sol61", WRITTEN_PROFILE_REF=release.PILOT_PROJECT,
+                 WRITTEN_PROFILE_POOLER="aws-0-us-east-1.pooler.supabase.com"))
+        self.assertNotIn("WRITTEN_PROFILE_REPLAY", json.dumps(res))
+        self.assertEqual({e["ValueFrom"] for e in task["Secrets"]}, {SECRETS["password"], SECRETS["anon"]})
+        self.assertNotIn(SECRETS["dispatch"], json.dumps([task, res["Worker"], res["Pull"]]))
+        self.assertNotIn(SECRETS["password"], json.dumps([res["Tick"], res["Role"]]))
+        self.assertNotRegex(json.dumps(res["Worker"]), "6[.]2|global[.]|bedrock-mantle|GetSecretValue")
+        self.assertIn("us.openai.gpt-6.1-sol", json.dumps(res["Worker"]))
+        self.assertIn("us.openai.gpt-6-luna", json.dumps(res["Worker"]))
+        self.assertNotIn("bedrock:", json.dumps(res["Pull"]))
+        rules = res["Role"]["Policies"][0]["PolicyDocument"]["Statement"]
+        launch, = [r for r in rules if r["Action"] == "ecs:RunTask"]
+        self.assertEqual(launch["Resource"], {"Ref":"Task"})
+        self.assertEqual(launch["Condition"]["ArnEquals"]["ecs:cluster"], {"Fn::GetAtt":["Cluster","Arn"]})
+        cleanup, = [r for r in rules if "ecs:StopTask" in r["Action"]]
+        self.assertEqual(cleanup["Resource"], ECS+"task/"+release.FAMILY+"/*")
+        self.assertEqual(cleanup["Condition"], launch["Condition"])
+        for name in ("DispatchError", "DispatchThrottled", "ScheduleFailure", "NotificationFailure"):
+            self.assertEqual(res[name]["AlarmActions"], [ALERT])
+        self.assertEqual(res["FailedWorker"]["Targets"][0]["Arn"], ALERT)
+        self.assertNotIn("InputPath", res["FailedWorker"]["Targets"][0])
+        self.assertIn("Input", res["FailedWorker"]["Targets"][0])
+
+    def test_reject_wrong_target_unbounded_or_unpinned_settings(self):
+        for bad in [dict(project="cijwovvfnudkphjhlvxs"), dict(project="a"*20), dict(account="1"*12),
+                    dict(image=IMAGE.split("@")[0]+":latest"), dict(image=IMAGE.replace("pilot","staging")),
+                    dict(image=IMAGE.replace("us-east-1","us-west-2")), dict(armed="yes"),
+                    dict(subnets=TARGET["subnets"][:1]*2), dict(vpc="vpc-x"), dict(alert_topic=None),
+                    dict(alert_topic=ALERT.replace(ACCOUNT,"0"*12)), dict(max_minutes=True),
+                    dict(max_minutes=14), dict(max_minutes=91), dict(max_active=0), dict(max_active=5),
+                    dict(max_active=True), dict(secrets=dict(SECRETS, extra="x")),
+                    dict(secrets=dict(SECRETS, password=SECRETS["anon"])),
+                    dict(secrets=dict(SECRETS, dispatch=SECRETS["dispatch"].replace("pilot","staging")))]:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                release.render(**dict(ARMED, **bad))
+
+
+def worker(index, minutes=1):
+    return dict(taskArn=ECS+"task/"+release.FAMILY+f"/{index:032x}", clusterArn=CLUSTER,
+                taskDefinitionArn=TASK, launchType="FARGATE", startedBy=release.FAMILY,
+                createdAt=NOW-timedelta(minutes=minutes))
+
+
+class PilotTick(TestCase):
+    def setUp(self):
+        function = properties(dict(ARMED, max_active=2))["Tick"]
+        self.tick = ModuleType("index")
+        exec(compile(function["Code"]["ZipFile"], "index.py", "exec"), self.tick.__dict__)
+        env = dict(function["Environment"]["Variables"], CLUSTER=CLUSTER, GROUP="sg-"+"a"*17,
+                   PROFILE_TASK=TASK, AWS_REGION="us-east-1")
+        self.enterContext(patch.dict(os.environ, env, clear=True))
+        self.output = self.enterContext(redirect_stdout(StringIO()))
+        self.enterContext(patch.object(self.tick, "time", return_value=NOW.timestamp()))
+        self.ecs = Mock()
+        self.enterContext(patch.object(self.tick, "client", return_value=self.ecs))
+        self.rpc = self.tick.demand
+        self.demand = self.enterContext(patch.object(self.tick, "demand", return_value=True))
+        self.ecs.run_task.return_value = dict(tasks=[worker(3)])
+        self.inventory()
+
+    def inventory(self, *workers):
+        self.ecs.list_tasks.return_value = dict(taskArns=[w["taskArn"] for w in workers])
+        self.ecs.describe_tasks.return_value = dict(tasks=list(workers))
+
+    def deny(self):
+        with self.assertRaisesRegex(RuntimeError, "^profile-dispatch-failed$"):
+            self.tick.handler({}, None)
+        self.ecs.run_task.assert_not_called()
+        self.demand.assert_not_called()
+
+    def test_closed_config_refuses_invocation_even_with_live_event(self):
+        for bad in [dict(PROFILE_TARGET="disabled"), dict(PROJECT="x"*20), dict(MAX_ACTIVE="999"),
+                    dict(AWS_REGION="us-west-2"), dict(PROFILE_TASK=TASK.split(":8")[0]),
+                    dict(PROFILE_TASK=TASK.replace("pilot","staging")), dict(MAX_MINUTES="0"),
+                    dict(CLUSTER=CLUSTER+"-other"), dict(DISPATCH_SECRET=SECRETS["password"])]:
+            with self.subTest(bad=bad), patch.dict(os.environ, bad):
+                self.deny()
+        self.ecs.list_tasks.assert_not_called()
+
+    def test_one_task_per_signal_and_active_limit(self):
+        self.inventory(worker(1), worker(2))
+        self.assertEqual(self.tick.handler({"count":4}, None), "active")
+        self.demand.assert_called_once_with(release.PILOT_PROJECT, SECRETS["dispatch"], heartbeat=True)
+        self.ecs.run_task.assert_not_called()
+        self.demand.reset_mock()
+        self.inventory(worker(1))
+        self.assertEqual(self.tick.handler({"count":4, "task":"other"}, None), "started")
+        self.ecs.list_tasks.assert_called_with(cluster=CLUSTER, startedBy=release.FAMILY)
+        self.demand.assert_called_once_with(release.PILOT_PROJECT, SECRETS["dispatch"])
+        args = self.ecs.run_task.call_args.kwargs
+        self.assertEqual(args["count"], 1)
+        self.assertEqual(args["taskDefinition"], TASK)
+        self.assertEqual(args["startedBy"], release.FAMILY)
+        self.assertNotIn("overrides", args)
+
+    def test_busy_slot_calls_only_the_non_debiting_rpc(self):
+        self.inventory(worker(1), worker(2))
+        self.demand.side_effect = self.rpc
+        config = dict(url="https://" + release.PILOT_PROJECT + ".supabase.co",
+                      key="sb_publishable_fixture", token="f"*64)
+        self.ecs.get_secret_value.return_value = {"SecretString":json.dumps(config)}
+        with patch.object(self.tick, "HTTPSConnection") as https:
+            conn = https.return_value
+            conn.getresponse.return_value.status = 200
+            conn.getresponse.return_value.read.return_value = b"true"
+            self.assertEqual(self.tick.handler({}, None), "active")
+            self.assertEqual(conn.request.call_args.args, ("POST", "/rest/v1/rpc/written_profile_heartbeat"))
+            self.assertEqual(json.loads(conn.request.call_args.kwargs["body"]), {"p_token":"f"*64})
+            self.ecs.run_task.assert_not_called()
+
+    def test_stale_task_stops_alarms_and_waits_for_fresh_signal(self):
+        self.inventory(worker(1, 49), worker(2, 50))
+        self.deny()
+        self.ecs.stop_task.assert_called_once_with(cluster=CLUSTER, task=worker(2)["taskArn"],
+                                                  reason="Written profile lifetime exceeded")
+        self.inventory(worker(1, 49))
+        self.demand.return_value = False
+        self.assertEqual(self.tick.handler({}, None), "idle")
+        self.ecs.run_task.assert_not_called()
+        self.demand.return_value = True
+        self.assertEqual(self.tick.handler({}, None), "started")
+
+    def test_unknown_worker_or_incomplete_listing_cannot_stop_or_launch(self):
+        for kwargs in (dict(startedBy="other"), dict(taskDefinitionArn=TASK+"1"), dict(clusterArn=CLUSTER+"2"),
+                       dict(taskArn="other"), dict(createdAt=None), dict(launchType="EC2")):
+            with self.subTest(bad=kwargs):
+                self.inventory(dict(worker(1, 60), **kwargs))
+                self.deny()
+        self.inventory(worker(1, 60))
+        self.ecs.describe_tasks.return_value = {"tasks":[], "failures":[{"reason":"private"}]}
+        self.deny()
+        self.ecs.list_tasks.return_value = dict(taskArns=[], nextToken="private")
+        self.deny()
+        self.ecs.stop_task.assert_not_called()
+        self.assertEqual(self.output.getvalue(), "")

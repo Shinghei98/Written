@@ -1,5 +1,13 @@
 # One profile and two stickers on AWS
 
+## Ordinary campus admission rehearsal
+
+The [26 December run](routed-verified.json) used the [tagged fixture](routed.py). A Fargate client sent two owner uploads through Supabase Auth and Storage. The signed-in wrapper supplied the synthetic connected records and submitted the actual campus grant twice. The ordinary RPC reserved one job and three calls. A single profile task published the result with two simulated model submissions. The client then saved a hometown, opted in to description-based pet art and retrieved both finished PNGs under the same receipt. No Mac worker ran. The second account could neither access the private result nor remove the painting.
+
+The fixture uses one additional synthetic broker login, limited to two paths on a current lease, so it requires no persistent Edge deployment. Its test account, access, storage and infrastructure are retired. This run used the existing 0549 test artwork queues. The additional [pilot sticker restrictions](../dispatch/pilot_art.sql) were tested separately in disposable PostgreSQL.
+
+Run the offline version with the US worker environment, local PGlite and `python -B -m unittest aws.campus.joint.test_phone.Routed`. Reopening hosted access requires a new isolated window. Never install this fixture on the pilot.
+
 For the separate iPhone client, see [Written Staging](PHONE.md) and the
 [physical device result](phone-verified.json). The first phone run used simulated
 artwork. The [later iPhone test](phone-live-verified.json) and the Fargate

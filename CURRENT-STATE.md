@@ -1,24 +1,14 @@
 # Written — current state
 
-Updated 2026-12-26 · Branch `main` · Campus pilot source through `b711d92` from `codex/pet-portrait-import`.
+Updated 2026-12-26 · Branch `codex/campus-cloud-handoff` · Campus handoff changes in this revision on top of `9b94da8`. Local branch only.
 
-Build 88 includes selected changes through Hometown, Music and Hobby.
-The source also includes the dedicated staging app, US Sol 6.1 worker,
-unified replay, artwork dispatch, revised notebook sizes, match profile
-and prompt updates. The pilot has the 0548 archive endpoint and 0549
-dispatch schema. Pilot dispatch is off. Bedrock access remains pending.
+**The real pilot still depends on the running 0547 Mac supervisor.** Build 88 has no cloud grant flow. Supabase remains the system of record. Pilot 0549 is installed, sticker dispatch is off and the new profile and artwork gates are not deployed. Bedrock access is pending. Do not stop the pilot worker until a verified replacement and rollback are ready.
 
-Local merge checks passed for the semantic contract and suite (952 passed,
-21 skipped), the [offline staging flow](tools/test_staging_phone.sh) and
-[sticker layouts](tools/test_garden_sticker_layout.swift). These results
-cover simulated profile replies. The merge does not deploy workers or
-release a new iPhone build.
+The [hosted handoff](aws/campus/joint/routed-verified.json) passed in written-replay. A signed-in Fargate client exercised the campus admission RPC through a pinned synthetic wrapper. EventBridge and Lambda launched the profile, city and pet workers from zero. One profile receipt and both PNGs survived retry and owner isolation checks. Model and art replies were simulated. A short-lived reader replaced the production Edge broker. No Mac worker participated. Temporary accounts, access, files and stacks were removed. Six temporary secrets are scheduled for deletion with seven-day recovery.
 
-GitHub passed the application and worker tests on `30aaeb9`. Database
-replay stopped at migration 0495 because the CI image lacked account
-status fields. The [test setup](tools/ci/service_shims.sql) now supplies
-them. Two local setup passes, the full 0495 migration and six eligibility
-cases passed in isolated PostgreSQL. No hosted schema changes.
+The [internal app](semantic/docs/INTERNAL_RECALL_TESTFLIGHT.md) adds per-import consent and withdrawal behind two build flags. [Release instructions](aws/campus/profile/PROFILE-DEPLOY.md) cover the disabled Fargate stack, dispatch and budgets, current receipt checks, route ownership, monitoring and recovery. [Sticker restrictions](aws/campus/dispatch/pilot_art.sql) are a separate pilot-only install. The running Mac checkout lacks the new exclusion logic. Drain and replace it before assigning any owner.
+
+Local checks passed for three Swift build configurations, eight Swift-to-SQL probes, a 501-photo snapshot, staged consent, a 1,000-owner serial accounting exercise in bounded waves, lease expiry, revoked and ambiguous jobs, artwork isolation and the semantic suite (952 passed, 21 skipped). AWS validated the profile and sticker CloudFormation templates with placeholder metadata. The GitHub database replay on `9b94da8` still had grant and trigger-context failures. The four affected SQL contracts (0519 and 0540–0542) passed locally with the revised CI fixtures. Docker and the plpgsql_check extension were unavailable here. The full GitHub replay has not been rerun.
 
 Written uses interests and experiences from connected apps to help people discover
 what they have in common. The iOS app includes Explore, chat and profiles. The
@@ -240,15 +230,14 @@ live quota reads passed. Luna and Sol 6.1 replies were simulated. No Mac
 worker participated. The schedule and test login are disabled.
 
 The [earlier checks](aws/campus/profile/verification.json) include a 500-photo
-simulation. Before pilot cutover, confirm live access, verify ordinary app RPCs
-on a release-matched database, enforce exclusive routing and consent, reconcile
-ambiguous calls, and verify a signed iPhone reaches Memories with the Mac
-off. The [campus plan](docs/CAMPUS-AWS.md) still needs a 1,000-student load
+simulation. Before pilot cutover, confirm live access, install the reviewed gates and
+worker images on a release-matched environment, measure concurrent load, reconcile
+ambiguous provider outcomes and verify a signed iPhone reaches Memories and the notebook
+with no Mac worker. The [campus plan](docs/CAMPUS-AWS.md) still needs a 1,000-student load
 test. Pilot sticker dispatch requires a separate activation.
 The [legacy API Gateway path](Written/Services/SemanticIngestionService.swift)
 is disabled in source only. Installed builds may still send eligible records and
-Supabase tokens. Transport tests passed. Full app typechecking was blocked by
-the SwiftUI macro sandbox. Test a signed build before rollout.
+Supabase tokens. Transport tests passed. Simulator SDK typechecking passed. Test a signed build before rollout.
 
 ## Pet watercolors and artwork workers
 

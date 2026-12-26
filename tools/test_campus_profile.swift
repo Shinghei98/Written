@@ -1,0 +1,177 @@
+import Foundation
+
+// The model and request types are real. No account, uploads or transport.
+enum AccountScope {
+    static var current = UUID().uuidString.lowercased()
+    static func key(_ name: String) -> String { "\(name).test.\(current)" }
+}
+
+enum AppConfig {
+    static let internalAPIReplayEnabled = true
+    static let xReplayEnabled = true
+}
+
+enum PostgREST {
+    static var calls = [String]()
+    static var arguments = [String: Any]()
+    static var reply = "absent"
+    static var switchAccount = false
+    static var loseResponse = false
+
+    static func callFunction(_ name: String, arguments: [String: Any], expectedOwner: String?) async throws -> [[String: Any]] {
+        precondition(expectedOwner == AccountScope.current)
+        calls.append(name)
+        self.arguments = arguments
+        if loseResponse { throw URLError(.timedOut) }
+        if switchAccount { AccountScope.current = UUID().uuidString.lowercased() }
+        return [["state": reply]]
+    }
+}
+
+@main enum CampusProfileChecks {
+    static func main() async throws {
+        let owner = AccountScope.current
+        let id = UUID()
+        let request = PersonalityImportWindow.Request(owner: owner, importID: id, revision: UUID())
+        #if WRITTEN_CAMPUS_SQL
+        if CommandLine.arguments.last == "--sql" {
+            try await emitSyntheticImport(request)
+            return
+        }
+        #endif
+        let scope = CampusProfile.Scope(request: request, connections: ["photos", "user", "apple_music"])
+        let names = ["apple_music", "chatgpt", "photos"]
+        precondition(scope.supported && scope.sources == names)
+        precondition(CampusProfile.supported.count == 22)
+        let other = CampusProfile.Scope(request: .init(owner: owner, importID: UUID(), revision: UUID()),
+                                        connections: ["photos", "chatgpt"])
+        let unknown = CampusProfile.Scope(request: request, connections: ["unreviewed"])
+        precondition(!unknown.supported)
+
+        let solo = CampusProfile.Scope(request: request, connections: [])
+        precondition(solo.sources == ["chatgpt"] && solo.supported)
+        let doc = try ChatGPTImport.parse("""
+        ## 1. What I’ve come to understand about you
+        You play chess in a local club on Friday nights.
+        You also take a folding chess set to the park every weekend.
+        """)
+        for provider in [PersonalityProvider.chatGPT, .claude, .gemini] {
+            let row = ChatGPTDistiller.record(doc, id: id, provider: provider)
+            precondition(row.source == "chatgpt" && row.dataType == "personality_v4" && row.itemID == "current")
+            precondition(row.extraValue("format") == "ai_report_v1")
+            precondition(row.extraValue("import_id") == id.uuidString.lowercased())
+            precondition(row.extraValue("provider") == provider.rawValue)
+        }
+
+        // A valid story can predate admission. A pending, stale or different
+        // account's report must never short-circuit the cloud consent flow.
+        let pending = PersonalityAnalysis(importID: id, completed: false)
+        let published = PersonalityAnalysis(importID: id, completed: true)
+        let checkpoint = StoryCheckpoint(owner: owner, importID: id, revision: "current", phase: .consolidating)
+        precondition(CampusProfile.published((published, checkpoint), state: .absent, for: request, pending: pending))
+        precondition(!CampusProfile.published(nil, state: .absent, for: request, pending: pending))
+        precondition(!CampusProfile.published((pending, checkpoint), state: .absent, for: request, pending: pending))
+        precondition(!CampusProfile.published((published, checkpoint), state: .absent, for: other.request, pending: pending))
+        let wrong = PersonalityAnalysis(importID: id, completed: true, provider: .claude)
+        precondition(!CampusProfile.published((wrong, checkpoint), state: .absent, for: request, pending: pending))
+        for invalid in [StoryCheckpoint(owner: UUID().uuidString, importID: id, revision: "current", phase: .reading),
+                        StoryCheckpoint(owner: owner, importID: UUID(), revision: "current", phase: .reading),
+                        StoryCheckpoint(owner: owner, importID: id, revision: "", phase: .reading)] {
+            precondition(!CampusProfile.published((published, invalid), state: .absent, for: request, pending: pending))
+        }
+
+        for value in CampusProfile.State.allCases {
+            let decoded = try CampusProfile.State.decode([["state": value.rawValue]])
+            precondition(decoded == value)
+            let opens = CampusProfile.published((published, checkpoint), state: value, for: request, pending: pending)
+            precondition(opens == (value == .absent || value == .complete))
+        }
+        let invalid: [[[String: Any]]] = [[], [["state": "trusted"]], [["value": "queued"]],
+                                          [["state": "queued"], ["state": "running"]], [["state": true]]]
+        for rows in invalid { precondition((try? CampusProfile.State.decode(rows)) == nil) }
+
+        var client = CampusProfile()
+        let first = client.work(for: scope)
+        client.approve(scope)
+        precondition(client.begin(first) == .status) // no eligibility response
+        let status = try await CampusProfile.call(.status, scope: scope)
+        precondition(status == .absent && PostgREST.calls == ["campus_profile_status"])
+        precondition(PostgREST.arguments.keys.sorted() == ["p_import_id"])
+        client.show(.server(status), for: first)
+        client.approve(scope)
+        let approved = client.work(for: scope)
+        precondition(first != approved && client.begin(approved) == .request)
+        // An interrupted submission may only be checked, never automatically retried.
+        precondition(client.begin(approved) == .status)
+        let asset = PhotoObject(identifier: "synthetic", modified: nil, receipts: [:])
+        let photos = PhotoManifest.ready([["file": asset.file, "kind": "captured", "favourite": true,
+                                           "pixels": "3000x4000", "created": "2025-01-01T00:00:00Z"]])
+        PostgREST.reply = "queued"
+        let queued = try await CampusProfile.call(.request, scope: scope, manifest: photos)
+        precondition(queued == .queued && PostgREST.calls.last == "request_campus_profile")
+        let args = PostgREST.arguments
+        precondition(args.keys.sorted() == ["p_import_id", "p_photo_manifest", "p_policy", "p_sources"])
+        precondition(args["p_sources"] as? [String] == names)
+        precondition(args["p_policy"] as? String == "campus-profile-us-v1")
+        precondition(args["p_import_id"] as? String == id.uuidString.lowercased())
+        precondition((args["p_photo_manifest"] as? PhotoManifest.Row)?["count"] as? Int == 1)
+
+        for state in CampusProfile.State.allCases where state != .absent {
+            client.show(.server(state), for: approved)
+            client.approve(scope)
+            precondition(client.begin(client.work(for: scope)) == .status)
+        }
+        for changed in [other, CampusProfile.Scope(request: request, connections: ["health"]),
+                        CampusProfile.Scope(request: .init(owner: owner, importID: id, revision: UUID()),
+                                            connections: ["photos", "apple_music"])] {
+            client.show(.server(.absent), for: client.work(for: scope))
+            client.approve(scope)
+            precondition(client.begin(client.work(for: changed)) == .status)
+        }
+
+        // A timeout after sending must not reauthorize a new attempt.
+        client.show(.server(.absent), for: client.work(for: scope))
+        client.approve(scope)
+        let previous = client.work(for: scope)
+        PostgREST.loseResponse = true
+        do {
+            _ = try await CampusProfile.call(client.begin(previous), scope: scope, manifest: photos)
+            preconditionFailure("Expected lost response")
+        } catch let error as URLError { precondition(error.code == .timedOut) }
+        PostgREST.loseResponse = false
+        precondition(client.begin(previous) == .status)
+        client.stop(scope)
+        defer { scope.clearStop() }
+        client.show(.server(.running), for: previous)
+        precondition(client.progress(for: scope) == .stopping && !other.stopping)
+        var reopened = CampusProfile()
+        precondition(reopened.begin(reopened.work(for: scope)) == .revoke)
+        let count = PostgREST.calls.count
+        for denied in [unknown, scope] {
+            do {
+                _ = try await CampusProfile.call(.request, scope: denied, manifest: photos)
+                preconditionFailure("Unsupported or stopped admission")
+            } catch is CancellationError {}
+        }
+        precondition(PostgREST.calls.count == count)
+        PostgREST.reply = "revoked"
+        let revoked = try await CampusProfile.call(.revoke, scope: scope)
+        precondition(revoked == .revoked && PostgREST.calls.last == "revoke_campus_profile")
+        precondition(PostgREST.arguments.keys.sorted() == ["p_import_id"])
+        scope.clearStop()
+        precondition(!scope.stopping)
+
+        PostgREST.switchAccount = true
+        do {
+            _ = try await CampusProfile.call(.status, scope: scope)
+            preconditionFailure("Accepted a late response after sign-out")
+        } catch is CancellationError {}
+        do {
+            _ = try await CampusProfile.call(.request, scope: scope, manifest: photos)
+            preconditionFailure("Requested for previous account")
+        } catch is CancellationError {}
+        precondition(PostgREST.calls == ["campus_profile_status", "request_campus_profile",
+                                         "request_campus_profile", "revoke_campus_profile", "campus_profile_status"])
+        print("PASS: campus source scope, one-time approval, status, account changes and persistent stop.")
+    }
+}

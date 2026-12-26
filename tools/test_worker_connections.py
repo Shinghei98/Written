@@ -13,6 +13,11 @@ class Connections(TestCase):
         def connect(project):
             db = MagicMock(closed=False, autocommit=False)
             db.info.transaction_status = worker.psycopg.pq.TransactionStatus.IDLE
+            def execute(sql, *args):
+                cursor = MagicMock()
+                cursor.fetchone.return_value = (False, False) if "to_regclass" in sql else (True,)
+                return cursor
+            db.execute.side_effect = execute
             return db
         self.connect = self.enterContext(patch.object(worker, "database", side_effect=connect))
         self.owner = self.project()
@@ -25,7 +30,7 @@ class Connections(TestCase):
 
     def test_sockets_are_reused_only_in_one_owner_and_one_watch(self):
         p, other = self.owner, self.project()
-        with p.reuse_connections(), other.reuse_connections():
+        with p.reuse_connections(), p.mac_job(), other.reuse_connections(), other.mac_job():
             with p.connection() as first:
                 pass
             first.transaction.return_value.__exit__.assert_called_once()
@@ -49,15 +54,16 @@ class Connections(TestCase):
 
     def test_concurrent_borrows_are_exclusive_and_idle_count_is_bounded(self):
         p = self.owner
-        with p.reuse_connections():
+        with p.reuse_connections(), p.mac_job():
             with p.connection() as a, p.connection() as b, p.connection(write=True) as c:
                 self.assertEqual(len({a,b,c}), 3)
+                self.assertNotIn(p._route_db, (a, b, c))
             a.close.assert_called_once()
             b.close.assert_not_called()
             c.close.assert_not_called()
             with p.connection() as again:
                 self.assertIs(again, b)
-        self.assertEqual(self.connect.call_count, 3)
+        self.assertEqual(self.connect.call_count, 4)  # Includes the single active owner reservation.
         for db in (a,b,c):
             db.close.assert_called_once()
 

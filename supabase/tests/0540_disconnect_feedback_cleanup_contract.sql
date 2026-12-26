@@ -38,6 +38,13 @@ end;
 $$;
 
 set local role authenticated;
+do $$
+begin
+    if not exists (select from public.source_connections where user_id=auth.uid() and source='chatgpt')
+       or exists (select from public.source_connections where user_id=current_setting('written_test.other')::uuid)
+    then raise exception 'Client reads must remain scoped to the signed-in owner'; end if;
+end;
+$$;
 delete from public.distilled_records where user_id=auth.uid() and source<>'user';
 delete from public.distilled_records where user_id=auth.uid() and source<>'user';
 delete from public.source_connections where user_id=auth.uid() and source<>'user';

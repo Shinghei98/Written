@@ -21,11 +21,20 @@ class Pilot(TestCase):
         worker.ex._save(root/"owner.key", b"t"*32)
         self.base = worker.Project(root)
         self.db = MagicMock()
+        self.db.execute.return_value.fetchone.return_value = (False, False)
+        self.connect = self.enterContext(patch.object(worker, "database"))
+        self.connect.return_value.closed = False
+        def query(sql, *params):
+            cursor = MagicMock()
+            cursor.fetchone.return_value = (False, False) if "to_regclass" in sql else (True,)
+            return cursor
+        self.connect.return_value.execute.side_effect = query
         self.enterContext(patch.object(worker, "log"))
 
     def test_fleet_preflight_blocks_old_selection_before_enumerating_testers(self):
-        with patch.object(self.base, "connection") as conn, patch.object(fleet,"discover") as discover:
-            conn.return_value.__enter__.return_value.execute.return_value.fetchone.return_value = ("legacy",)
+        with patch.object(fleet,"discover") as discover:
+            db = self.connect.return_value.__enter__.return_value
+            db.execute.return_value.fetchone.return_value = ("legacy",)
             with self.assertRaises(worker.NotReady):
                 fleet.verify(self.base)
             discover.assert_not_called()
@@ -55,7 +64,7 @@ class Pilot(TestCase):
             self.db.execute.return_value.fetchall.return_value = [(self.b, "same", root)]
             replacement = fleet.discover(self.db)
             self.db.execute.return_value.fetchone.return_value = replacement[self.b]
-            with self.assertRaises(worker.NotReady):
+            with old.mac_job(), self.assertRaises(worker.NotReady):
                 old.confirm(self.db)
             thread.return_value.is_alive.return_value = False
             team.reconcile(replacement)
@@ -196,14 +205,14 @@ class Pilot(TestCase):
             with self.subTest(row=row):
                 self.db.reset_mock()
                 self.db.execute.return_value.fetchone.return_value = row
-                with self.assertRaises(worker.NotReady):
+                with b.mac_job(), self.assertRaises(worker.NotReady):
                     b.pending(self.db)
                 self.db.execute.assert_called_once()
 
     def test_withdrawal_during_write_aborts_before_commit(self):
         b = self.participant(self.b)
         self.db.execute.return_value.fetchone.side_effect = [b.marker, None]
-        with patch.object(worker.Project, "connection") as connection:
+        with b.mac_job(), patch.object(worker.Project, "connection") as connection:
             transaction = connection.return_value
             transaction.__enter__.return_value = self.db
             with self.assertRaises(worker.NotReady):
@@ -212,6 +221,76 @@ class Pilot(TestCase):
                     self.assertEqual(db.execute.call_count, 1)
             self.assertEqual(self.db.execute.call_count, 2)
             self.assertIs(transaction.__exit__.call_args.args[0], worker.NotReady)
+
+    def test_handoff_after_discovery_does_not_read_or_permanently_reject_a_marker(self):
+        b = self.participant(self.b)
+        db = self.connect.return_value
+        self.assertEqual(self.discover((self.b, b.version)), {self.b: b.marker})
+        db.execute.side_effect = None
+        db.execute.return_value.fetchone.side_effect = [(True,), (True, False), (False,)]
+        with patch.object(b.storage, "read") as read, patch.object(worker, "watch") as watch:
+            fleet.run_one(b)
+            read.assert_not_called()
+            watch.assert_not_called()
+        self.assertFalse(b.invalid_marker)
+        self.assertEqual(db.execute.call_args.args[1], (self.b,))
+        self.assertIn("from private.campus_profile_routes", db.execute.call_args.args[0])
+        self.assertIs(db.transaction.return_value.__exit__.call_args.args[0], worker.MacRouteBlocked)
+
+    def test_standalone_and_fleet_reject_owner_before_any_processing_or_writes(self):
+        b = self.participant(self.b)
+        db = self.connect.return_value
+        db.execute.side_effect = None
+        db.execute.return_value.fetchone.return_value = (False,)  # Concurrent exclusive route lock.
+        job = dict(import_id=str(uuid4()), revision="d"*64)
+        for project in (self.base, b):
+            blocked = [
+                lambda: worker.drain(project),
+                lambda: worker.drain(project, check_only=True),
+                lambda: project.pending(db),
+                lambda: project.download(project.root/"unreachable", worker.ex.IMPORT),
+                lambda: project.verifier.read(job=job),
+                lambda: worker.verify_sample(project, project.root, sources=[], images={}, since="today"),
+                lambda: worker.advance_story_phase(project, job, 2),
+            ]
+            for attempt in blocked:
+                db.execute.reset_mock()
+                with self.assertRaises(worker.MacRouteBlocked):
+                    attempt()
+                query, params = db.execute.call_args.args
+                self.assertIn("pg_try_advisory_xact_lock_shared", query)
+                self.assertIn("%s::uuid::text, 550", query)
+                self.assertEqual(params, (project.owner,))
+            with self.assertRaises(worker.MacRouteBlocked), project.connection(write=True):
+                self.fail("A routed job cannot reach the publication transaction")
+            self.assertIsNone(project._route_db)
+
+    def test_lost_reservation_blocks_cached_dispatch_and_publication_does_its_own_lookup(self):
+        b = self.participant(self.b)
+        job = dict(import_id=str(uuid4()), revision="d"*64)
+        with b.mac_job(), patch.object(b, "pending", return_value=job):
+            guard = worker.send_guard(b, job)
+            guard()
+            db = b._route_db
+            writer = MagicMock(closed=False, autocommit=False)
+            writer.execute.return_value.fetchone.side_effect = [(True,), (True, False), (False,)]
+            self.connect.return_value = writer
+            with self.assertRaises(worker.MacRouteBlocked), b.connection(write=True):
+                self.fail("The writer must recheck ownership on its own connection")
+            self.assertEqual(writer.execute.call_args.args[1], (self.b,))
+            db.execute.side_effect = worker.psycopg.OperationalError("simulated outage")
+            with self.assertRaises(worker.psycopg.OperationalError):
+                guard()
+        self.assertIsNone(b._route_db)
+
+    def test_missing_privileges_never_mean_legacy_schema(self):
+        self.db.execute.return_value.fetchone.return_value = (True, True)
+        with self.assertRaises(worker.MacRouteBlocked):
+            fleet.discover(self.db)
+        self.db.execute.side_effect = worker.psycopg.errors.InsufficientPrivilege()
+        with self.assertRaises(worker.psycopg.errors.InsufficientPrivilege):
+            fleet.discover(self.db)
+        self.db.execute.return_value.fetchall.assert_not_called()
 
     def test_login_has_no_account_list_or_secrets(self):
         with patch.object(worker.shutil,"which",return_value="/usr/bin/tool"):

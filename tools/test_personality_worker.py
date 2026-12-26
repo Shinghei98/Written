@@ -298,6 +298,8 @@ class WorkerTests(unittest.TestCase):
         self.enterContext(patch.object(worker, "published_names", return_value=None))
         self.enterContext(patch("subprocess.Popen", side_effect=AssertionError("offline only")))
         self.project = worker.Project(root)
+        # This synthetic Project replaces the database and the owner reservation together.
+        self.enterContext(patch.object(self.project, "mac_job"))
         self.folder = worker.job_folder(self.project.root, self.job)
         self.folder.mkdir()
         self.db = MagicMock()

@@ -340,10 +340,17 @@ struct AppShell: View {
         .task(id: viewModel.knownConnections.contains(where: { $0 != "user" })) {
             await resumeInternalImport()
         }
+        #if WRITTEN_CAMPUS_PROFILE
+        .task(id: campusWork) {
+            guard let work = campusWork else { return }
+            await viewModel.runCampusProfile(work)
+        }
+        #else
         .task(id: analysisRequest) {
             guard let request = analysisRequest else { return }
             await viewModel.requestProfileAnalysis(request, inBackground: scenePhase == .background)
         }
+        #endif
         #endif
         .task {
             await viewModel.refreshOrderArchives()
@@ -646,12 +653,19 @@ struct AppShell: View {
     }
 
     #if WRITTEN_INTERNAL_RECALL
+    #if WRITTEN_CAMPUS_PROFILE
+    private var campusWork: CampusProfile.Work? {
+        guard scenePhase == .active, reachability.isOnline else { return nil }
+        return viewModel.campusWork
+    }
+    #else
     private var analysisRequest: PersonalityImportWindow.Request? {
         // Passing through inactive cancels foreground polling before any
         // background handoff, then restarts a fresh check upon return.
         guard scenePhase != .inactive, reachability.isOnline else { return nil }
         return viewModel.pendingAnalysis
     }
+    #endif
 
     private func resumeInternalImport() async {
         guard !viewModel.isDisconnectingAll, let owner = SupabaseAuth.storedUserID,

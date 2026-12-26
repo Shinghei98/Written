@@ -60,6 +60,57 @@ is implemented.
 - The phone requests analysis after Personality, connection summaries and non-photo imports are ready. The updated client takes the photos ready at that point, even if the set is empty. Each tester has a separate queue, key, evidence cache and private report. Pilot participation does not grant training access or publish a profile.
 - Apple Health activity is part of the internal packet. One day and one recorded workout have distinct actions. The hourly bins describe the entire measurement window and share one undated card. Age only contributes to the coverage count. Missing workouts cannot establish inactivity.
 
+## Opt-in AWS profile route for internal builds
+
+The Written app has a separate compile-time route for a pre-enrolled campus
+account. It is **off by default**. Add `WRITTEN_CAMPUS_PROFILE` alongside
+`WRITTEN_INTERNAL_RECALL` only to a designated internal test build. Keep both
+out of public releases. The dedicated Written Staging app remains a synthetic
+fixture. This change neither enrolls an account nor deploys any workers.
+
+Install the [profile admission functions](../../aws/campus/profile/admission.sql)
+and the matching worker and route controls before enabling a test. Use a
+fresh synthetic account excluded from desktop processing. Run
+[the offline checks](../../tools/test_campus_profile.sh) first. On macOS,
+run the following from the repository root with the project's Python 3.12
+environment, Node and an installed PGlite distribution.
+
+```sh
+WRITTEN_PGLITE=/path/to/pglite/dist/index.js tools/test_campus_profile.sh --sql
+```
+
+Set `PYTHON` to the environment's interpreter if necessary. This compiles
+the phone's serializers and sends their synthetic payloads through a
+disposable local database and the worker with mock storage and model
+responses. It exercises single and paged photo snapshots, repeat syncs
+and the story receipt. It uses no live credentials or devices.
+
+Then verify the following on a release-matched test backend.
+
+1. Import Personality as usual. Source sync to Supabase is separate from
+   permission to run analysis on AWS. In Grow, tap **Review sources**.
+   **Not now** must leave cloud admission absent after relaunch.
+2. Confirm the provider, sources and US processing notice. **Allow this
+   analysis** sends the current import, exact source list, photo cutoff and
+   `campus-profile-us-v1` to `api.request_campus_profile`. The app never
+   sends a job secret or selects a model. A denied or unavailable request
+   must never start desktop analysis. The phone never persists an approval.
+   A changed source after admission requires a fresh Personality paste and
+   another approval. Automatic Duolingo and streaming refreshes pause while
+   a Personality reply is present, since even identical batches advance
+   their source timestamps. Manual refreshes and photo transfers still work.
+3. Close and reopen the app while the job is queued. Verify
+   `api.campus_profile_status` resumes the same job. Only a verified story
+   receipt opens the questions. A lost response requires a status check
+   before any new approval. Also check that upgrading with an existing,
+   verified report opens it without requesting cloud analysis. The usual
+   Grow requirements apply before either import or review.
+4. Repeat with another import. Tap **Stop analysis**, including while
+   offline, and reconnect. The account-scoped stop request survives
+   relaunch and retries through `api.revoke_campus_profile`. Verify that
+   an unconfirmed stop stays visible. A provider request already sent
+   cannot be recalled. Disconnect all remains the separate removal action.
+
 ## Automatic pilot on a Mac
 
 Apply migrations through **0533** in order before restarting the pilot worker. Verify that the worker and database both select `written-cards-15`. Migration 0528 requires a subject-level nonmusic classification for every person or group question. A supported musician or group preference can appear in private Memories. Migration 0529 exposes evidence strength separately from a user’s answer. Migration 0530 binds appended Memories to their own report. Migration 0531 stores each claim’s lists and evidence score. Apply 0533 before distributing the first build with Favourite so the phone can save strong agreement on the swipe receipt. An upgrade preserves existing decks and answers.
@@ -96,6 +147,29 @@ The service polls every two seconds for requested jobs while the Mac is awake an
 `--check` verifies the selector and requested jobs’ markers without calling Sol. Starting the watcher can immediately process a ready request. Only one watcher may own a participant directory at a time.
 
 To stop the service, run `launchctl bootout "gui/$(id -u)/com.written.private-sol"` and remove its plist to prevent relaunch at login. Keep all private files outside Git. For a single-owner maintenance check only, `python tools/personality_worker.py "$PRIVATE" --check` verifies an existing pending export. Do not run a second single-owner watcher alongside the tester service.
+
+### Handing a profile to AWS
+
+Before the first route, drain active Mac jobs and stop all older supervisor
+and single-owner processes. Check for outstanding provider calls and reconcile
+uncertain outcomes before retrying. Replace the actual service checkout and
+verify its launch path. Older copies ignore routes. Install the
+[admission schema and route trigger](../../aws/campus/profile/admission.sql)
+with no routes, then run the updated supervisor’s `--check` and restart it.
+Use a trusted database login with access to every route’s `user_id`. A
+restricted row security view or a query error blocks work. The Mac retains
+its original assignment rules on installations without the routes table.
+
+For each handoff, insert the owner route before enabling AWS submissions.
+Every route row excludes that owner from the Mac, even while paused, expired,
+out of budget or without live consent. Unassigned owners continue normally.
+During a job the Mac holds one extra database transaction with a shared
+advisory lock for that owner. The trigger rejects a conflicting route change
+with `55P03`. Wait for work to drain before retrying. After unexpected
+connection loss, check the Mac and provider for unfinished requests first.
+To return an owner, pause AWS, drain and reconcile the owner’s jobs, and
+check for old pending requests before explicitly removing the route. Route
+deletion also removes its consent rows. Keep the table and trigger installed.
 
 ### From a complete import to one sealed deck
 

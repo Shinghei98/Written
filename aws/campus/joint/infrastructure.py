@@ -105,6 +105,8 @@ def launcher(account, tag, cluster, group, subnets, tasks, lane, secrets):
     if code["ZipFile"].count(old)!=1 or started not in code["ZipFile"]:
         raise ValueError("dispatcher changed")
     code["ZipFile"]=code["ZipFile"].replace(old,new).replace(started,scoped)
+    if lane=="profile":
+        code["ZipFile"]=code["ZipFile"].replace("written_profile_heartbeat","written_joint_profile_heartbeat")
     if lane=="art":
         code["ZipFile"] += "\n_original=handler\ndef handler(event,context):\n    summary=_original(event,context)\n    print(json.dumps(summary))\n    return summary\n"
     return doc

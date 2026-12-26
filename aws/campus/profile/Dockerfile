@@ -7,7 +7,7 @@ ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1 PYTHONSAFEPA
 
 # Pin the Debian package set as well as the image. This signed snapshot is
 # used only for installing Tesseract and the English recognition data.
-RUN test "$(dpkg --print-architecture)" = amd64 \
+RUN test -x /usr/bin/timeout && test "$(dpkg --print-architecture)" = amd64 \
     && printf '%s\n' 'deb [check-valid-until=no] https://snapshot.debian.org/archive/debian/20261220T000000Z/ trixie main' > /tmp/ocr.list \
     && apt-get -o Dir::Etc::SourceList=/tmp/ocr.list -o Dir::Etc::SourceParts=- update \
     && apt-get -o Dir::Etc::SourceList=/tmp/ocr.list -o Dir::Etc::SourceParts=- install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng \

@@ -58,6 +58,10 @@ class Rebuild(NotReady):
     """Content changed under the same connection version. Preserve the old export privately."""
 
 
+class MacRouteBlocked(NotReady):
+    """An owner is reserved for AWS, changing routes or cannot be verified."""
+
+
 def check(ok, message):
     if not ok:
         raise NotReady(message)
@@ -83,6 +87,36 @@ def advance_story_phase(project, job, phase):
 def check_selection(db):
     check(db.execute("select private.personality_card_selection()").fetchone() == (card_delivery.SELECTION,),
           "Database and worker card policies differ")
+
+
+def routes_installed(db):
+    """Only an absent table means a pre-routing installation. Never mask a denied lookup."""
+    row = db.execute("""
+        select r is not null, coalesce(pg_catalog.row_security_active(r), false)
+          from (select pg_catalog.to_regclass('private.campus_profile_routes') as r) s
+    """).fetchone()
+    if row == (False, False):
+        return False
+    if row != (True, False):
+        raise MacRouteBlocked("Cannot verify all campus profile routes")
+    return True
+
+
+def require_mac_owner(db, owner):
+    """Pair with the route trigger. Use separate READ COMMITTED statements so
+    a route committed just before our lock cannot hide in an older snapshot.
+    """
+    if getattr(db, "autocommit", False) is True and db.info.transaction_status == psycopg.pq.TransactionStatus.IDLE:
+        raise MacRouteBlocked("Profile reservation requires a transaction")
+    if db.execute("""
+        select pg_catalog.pg_try_advisory_xact_lock_shared(
+            pg_catalog.hashtextextended(%s::uuid::text, 550))
+    """, (owner,)).fetchone() != (True,):
+        raise MacRouteBlocked("Profile route change in progress")
+    if routes_installed(db) and db.execute("""
+        select not exists (select from private.campus_profile_routes where user_id=%s)
+    """, (owner,)).fetchone() != (True,):
+        raise MacRouteBlocked("Profile reserved for campus processing")
 
 
 def confirmed_swipes(db, owner, sources):
@@ -195,13 +229,28 @@ def published_names(project):
     return public_names.Catalogue.published(rows, identities=identities)
 
 
+class MacVerifier(Verifier):
+    """The transfer verifier uses its own socket, including for standalone benchmarks."""
+    def __init__(self, project):
+        super().__init__(project.owner, lambda: database(project.project), project.storage)
+        self.project = project
+
+    def read(self, *, job=None):
+        with self.project.mac_access():
+            self.project.check_membership()
+            return super().read(job=job)
+
+
 class Project:
     @property
     def name_directory(self):
         return published_names(self.project)
 
     def check_membership(self):
-        """A single-owner project is already scoped by its private configuration."""
+        # SourceGuard invokes this even inside a cached send window. Never
+        # transparently replace a lost transaction in the middle of a job.
+        if self._route_db is not None:
+            self._route_db.execute("select 1")
 
     def __init__(self, root: Path):
         self.root = root.resolve()
@@ -215,7 +264,8 @@ class Project:
         self.exhausted = set()
         self.paused_job = None
         self.storage = PrivateStorage(self.project, self.owner)
-        self.verifier = Verifier(self.owner, lambda: database(self.project), self.storage)
+        self._route_db = None
+        self.verifier = MacVerifier(self)
         self.key = self.root/"owner.key"
         check(self.key.stat().st_mode & 0o077 == 0 and len(_bytes(self.key)) >= 32, "Missing private key")
         # Isolate old response, OCR, and JPEG caches even for identical requests.
@@ -275,21 +325,63 @@ class Project:
                 db.close()
 
     @contextmanager
+    def mac_access(self):
+        """Hold this owner's route stable across a read or an entire job.
+
+        Use a separate READ COMMITTED transaction so the main repeatable-read
+        snapshot starts *after* admission. Transaction pooling is supported.
+        No connection, source or job rows remain locked during model calls.
+        """
+        if self._route_db is not None:
+            if self._route_db.closed:
+                raise MacRouteBlocked("Lost Mac profile reservation")
+            yield self._route_db
+            return
+        with self.borrow_connection() as db, db.transaction():
+            db.execute("set transaction isolation level read committed, read only")
+            require_mac_owner(db, self.owner)
+            yield db
+
+    @contextmanager
+    def mac_job(self):
+        """One dedicated reservation shared by the current job's reader threads."""
+        check(self._route_db is None, "Profile already running")
+        with self.mac_access() as db:
+            self._route_db = db
+            try:
+                yield
+            finally:
+                self._route_db = None
+
+    @contextmanager
     def connection(self, *, write=False, rollback=False):
-        with self.borrow_connection() as db, db.transaction(force_rollback=rollback):
+        with ExitStack() as stack:
+            if not write:
+                stack.enter_context(self.mac_access())
+            db = stack.enter_context(self.borrow_connection())
+            stack.enter_context(db.transaction(force_rollback=rollback))
             with db.pipeline():
                 if not write:
                     db.execute("set transaction isolation level repeatable read, read only")
+                else:
+                    db.execute("set transaction isolation level read committed")
                 db.execute("set local time zone 'UTC'")
                 db.execute("set local lock_timeout = '5s'")
                 if write:
                     # Empty projections and claim reports have no card receipt.
                     # Scope this version to the transaction, including pooled connections.
                     db.execute("select set_config('written.card_selection', %s, true)", (card_delivery.SELECTION,))
+            if write:
+                # Reacquire on the actual commit socket for progress, receipts
+                # and deck publication even if the outer connection is lost.
+                require_mac_owner(db, self.owner)
+            self.check_membership()
             yield db
 
     def pending(self, db, *, lock=False):
-        # Match the RPC's lock order. No database locks during downloads or model calls.
+        # Match the RPC's lock order. Release row locks before downloads or model calls.
+        if self._route_db is None:
+            require_mac_owner(db, self.owner)
         if lock:
             db.execute("""select source from public.source_connections
                           where user_id=%s and source<>'user' order by source for update""",
@@ -331,7 +423,8 @@ class Project:
     def download(self, dest, name):
         start = workload._ms()
         try:
-            ex._save(dest, self.storage.read(name))
+            with self.mac_access():
+                ex._save(dest, self.storage.read(name))
         finally:
             if workload.ENABLED:
                 workload.event(self, "download", start=start, item=workload._tag(name),
@@ -409,6 +502,20 @@ class VerifiedLive(SnapshotReads, Live):
         return self._pages
 
 
+class _SampleGuard(SourceGuard):
+    """Keep the sample's owner reservation until the caller releases the guard."""
+    def __init__(self, project, *, since):
+        super().__init__(project, lambda: database(project.project), since=since)
+        self.reservation = ExitStack()
+        self.reservation.enter_context(project.mac_job())
+
+    def close(self):
+        try:
+            super().close()
+        finally:
+            self.reservation.close()
+
+
 def verify_sample(project, folder, *, sources, images, since, timings=None):
     """Pin a saved private sample without creating, completing or publishing a job.
 
@@ -421,7 +528,7 @@ def verify_sample(project, folder, *, sources, images, since, timings=None):
             self._scope(owner)
             return [] if source == "photos" else super().records(owner,source,kinds)
 
-    guard = SourceGuard(project, lambda: database(project.project), since=since)
+    guard = _SampleGuard(project, since=since)
     start = time.monotonic()
     try:
         db = guard.connection()
@@ -777,6 +884,7 @@ def _owner_lock(project):
 def drain(project, *, check_only=False):
     """Start a reader only after verifying a complete, requested all-source export."""
     with _owner_lock(project), ExitStack() as lifetime:
+        lifetime.enter_context(project.mac_job())
         with project.connection() as db:
             job = project.pending(db)
             if job and not check_only:

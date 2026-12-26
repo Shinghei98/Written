@@ -164,7 +164,7 @@ def run(action, report):
         report["step"] = "logout"
 
 
-def embedded_command(action, city="St. Louis"):
+def embedded_command(action, city="St. Louis", *, tag=None):
     """Return one bounded ECS command override with no user or deployment credentials."""
     require(action in ACTIONS and city in PLACES)
     # Reuse the production-shaped replay client transport, including redacted errors.
@@ -181,6 +181,9 @@ def embedded_command(action, city="St. Louis"):
     else:
         functions = [receipt, art_state, png_digest, artwork]
     source += "\n".join(inspect.getsource(fn) for fn in [App, *functions, run, profile.main])
+    if tag is not None:
+        require(isinstance(tag, str) and re.fullmatch("[a-f0-9]{8}", tag))
+        source = source.replace(ROOT, "/rest/v1/rpc/written_phone_" + tag + "_")
     raw = source.encode()
     payload = base64.b64encode(zlib.compress(raw, 9)).decode()
     code = ("import base64,hashlib,zlib\n"

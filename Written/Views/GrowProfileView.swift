@@ -1454,6 +1454,12 @@ struct GrowProfileView: View {
             Color.clear.frame(height: Self.rowsTopPadding - Self.rowSpacing).id(Self.promptsHead)
 
             #if WRITTEN_INTERNAL_RECALL
+            #if WRITTEN_CAMPUS_PROFILE
+            if !viewModel.isDisconnectingAll, let scope = viewModel.campusScope {
+                CampusProfileControl(viewModel: viewModel, scope: scope)
+                    .padding(.top, Self.rowSpacing)
+            }
+            #endif
             if let importID = revealImportID {
                 let shake = tappedRevealID != importID && rosePresentation.active && !reduceMotion
                     && pickedModality == nil && tutorialStep == nil && !isCovering

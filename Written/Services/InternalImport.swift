@@ -37,6 +37,28 @@ actor InternalImport {
 
     func finishErasure(owner: String) { erasing.remove(owner) }
 
+    private func photoManifest(_ request: PersonalityImportWindow.Request, photosConnected: Bool) async throws -> PhotoManifest.Row {
+        guard photosConnected else { return PhotoManifest.ready([]) }
+        let owner = request.owner
+        return try await LibraryPhotoUploader.readyManifest(owner: owner) { snapshotID, page, photos in
+            try await self.checkOwner(owner)
+            let result = try await PostgREST.callFunction("stage_personality_photo_page", arguments: [
+                "p_import_id": request.importID.uuidString.lowercased(),
+                "p_snapshot_id": snapshotID.uuidString.lowercased(),
+                "p_page": page, "p_photos": photos
+            ], expectedOwner: owner)
+            guard result.first?["value"] as? Bool == true else { throw URLError(.badServerResponse) }
+        }
+    }
+
+    #if WRITTEN_CAMPUS_PROFILE
+    func campusManifest(_ scope: CampusProfile.Scope) async throws -> PhotoManifest.Row {
+        try await checkOwner(scope.request.owner)
+        let manifest = try await photoManifest(scope.request, photosConnected: scope.sources.contains("photos"))
+        try await checkOwner(scope.request.owner)
+        return manifest
+    }
+    #else
     /// The server binds the first accepted photo subset to this investigation.
     /// On renewal, null asks the server to reuse it. An empty list on the
     /// first request means the run should proceed with zero photos.
@@ -47,22 +69,8 @@ actor InternalImport {
         var arguments: [String: Any] = ["p_import_id": request.importID.uuidString.lowercased(),
                                         "p_photo_manifest": NSNull()]
         if acceptedRequest != request {
-            if photosConnected {
-                do {
-                    arguments["p_photo_manifest"] = try await LibraryPhotoUploader.readyManifest(owner: owner) {
-                        snapshotID, page, photos in
-                        try await self.checkOwner(owner)
-                        let result = try await PostgREST.callFunction("stage_personality_photo_page", arguments: [
-                            "p_import_id": request.importID.uuidString.lowercased(),
-                            "p_snapshot_id": snapshotID.uuidString.lowercased(),
-                            "p_page": page, "p_photos": photos
-                        ])
-                        guard result.first?["value"] as? Bool == true else { throw URLError(.badServerResponse) }
-                    }
-                } catch { return false }
-            } else {
-                arguments["p_photo_manifest"] = PhotoManifest.ready([])
-            }
+            guard let manifest = try? await photoManifest(request, photosConnected: photosConnected) else { return false }
+            arguments["p_photo_manifest"] = manifest
         }
         guard !Task.isCancelled, AccountScope.current == owner else { return false }
         let reply = try? await PostgREST.callFunction("request_personality_analysis", arguments: arguments)
@@ -74,6 +82,7 @@ actor InternalImport {
         acceptedRequest = request
         return true
     }
+    #endif
 
     private func checkOwner(_ owner: String) async throws {
         guard await SupabaseAuth.shared.currentUserID() == owner,
@@ -85,7 +94,7 @@ actor InternalImport {
         try await checkOwner(owner)
         let rows = try await PostgREST.callFunction("personality_story_status", arguments: [
             "p_import_id": report.importID.uuidString.lowercased()
-        ])
+        ], expectedOwner: owner)
         try await checkOwner(owner)
         guard rows.count == 1, let row = rows.first,
               let key = row["import_id"] as? String, UUID(uuidString: key) == report.importID,

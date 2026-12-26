@@ -1,0 +1,75 @@
+{
+  "date": "2026-12-26",
+  "region": "us-east-1",
+  "environment": "written-replay",
+  "start_utc": "11:00:59",
+  "database_retired_by_utc": "11:08:39",
+  "scope": "Synthetic Fargate client and real Supabase Auth, Storage and PostgREST. Tagged wrapper seeds synthetic records and delegates to request_campus_profile. Lease-scoped synthetic Storage login replaces the production Edge broker.",
+  "infrastructure": "Two EventBridge rules and Lambda launchers. Three demand-started Fargate workers. No Mac worker.",
+  "inputs": {
+    "owner": 1,
+    "other": 1,
+    "reader": 1,
+    "objects": 2,
+    "photos": 1
+  },
+  "profile": {
+    "pipeline": "campus-us-sol61",
+    "jobs_reserved": 1,
+    "calls_reserved": 3,
+    "attempts": 1,
+    "vision_simulated": 1,
+    "fusion_simulated": 1,
+    "claims": 1,
+    "questions": 1,
+    "receipts": 1
+  },
+  "artwork": {
+    "transport": "simulated",
+    "city": "St. Louis",
+    "city_png": [
+      384,
+      576
+    ],
+    "pet_basis": "description",
+    "pet_png": [
+      512,
+      512
+    ],
+    "origin_jobs": 1,
+    "pet_jobs": 1
+  },
+  "readback": {
+    "other_account_denied": true,
+    "repeat_same_receipt": true,
+    "repeat_same_images": true,
+    "pet_removed": true,
+    "city_cleared": true,
+    "uploads_absent": true
+  },
+  "cleanup": {
+    "temporary_stacks_remaining": 0,
+    "active_tasks_remaining": 0,
+    "active_task_definitions_remaining": 0,
+    "schedules_remaining": 0,
+    "lambdas_remaining": 0,
+    "temporary_secrets_scheduled_for_deletion": 6,
+    "secret_recovery_days": 7,
+    "accounts_remaining": 0,
+    "identities_remaining": 0,
+    "sessions_remaining": 0,
+    "storage_objects_remaining": 0,
+    "storage_policies_remaining": 0,
+    "test_schemas_remaining": 0,
+    "public_functions_remaining": 0,
+    "test_roles_remaining": 0
+  },
+  "not_exercised": [
+    "signed iPhone",
+    "pilot installation or cutover",
+    "live Bedrock or image calls",
+    "pilot-only sticker budget overlay",
+    "concurrent campus load",
+    "production archive broker"
+  ]
+}

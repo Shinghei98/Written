@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 from uuid import uuid4
 import zlib
 
-from aws.campus.joint import phone, test_database as joint, test_infrastructure as infra
+from aws.campus.joint import phone, routed, test_database as joint, test_infrastructure as infra
 from aws.campus.profile.replay import pgcmd
 
 WINDOW = phone.PhoneWindow(infra.TAG)
@@ -100,6 +100,9 @@ class Database(TestCase):
     scoped = joint.Pipeline.scoped
 
     def setUp(self):
+        self.install()
+
+    def install(self, *, campus=False):
         self.owner, self.other, self.batch = [str(uuid4()) for _ in range(3)]
         cls = type(self)
         node = joint.contract.NODE.replace("written_profile_worker", NS + "_worker")
@@ -121,8 +124,14 @@ class Database(TestCase):
             create schema written_unified;
             create role written_joint_worker;
         """)
-        self.sql(WINDOW.build(self.owner, self.batch))
-        self.sql(WINDOW.storage_policies(self.owner))
+        if campus:
+            self.broker = str(uuid4())
+            self.sql(f"""insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data) values
+                  ('{self.broker}','joint-{WINDOW.tag}-broker@example.com',now(),'{{"written_test":"profile-v1"}}');""")
+            self.sql(routed.setup(WINDOW, self.owner, self.batch, self.broker))
+        else:
+            self.sql(WINDOW.build(self.owner, self.batch))
+            self.sql(WINDOW.storage_policies(self.owner))
         for lane in ("profile", "pet", "origin"):
             self.sql(f"create role {NS}_{lane}_job nologin;")
         self.contents = {pgcmd.PHOTO: phone.client.photo(), "internal-import.json": phone.client.marker(self.owner)}
@@ -198,8 +207,13 @@ class Database(TestCase):
 
         def read(name, *, version):
             ticket = self.sql(f"select ticket from {NS}.campus_profile_runs")[0]["ticket"]
-            obj = self.scoped("service_role", f"select public.{NS}_profile_archive_path($1,$2) as obj",
-                              [ticket, name])[0]["obj"]
+            broker = getattr(self, "broker", None)
+            obj = self.scoped("authenticated" if broker else "service_role",
+                              f"select public.{NS}_profile_archive_path($1,$2) as obj",
+                              [ticket, name], uid=broker)[0]["obj"]
+            if broker:
+                self.assertEqual(len(self.scoped("authenticated","select name from storage.objects",uid=broker)),2)
+                self.assertIsNone(self.rpc("profile_archive_path",ticket,name,uid=self.other))
             self.assertEqual(obj, dict(path=self.owner+"/"+name, version=version, bytes=len(self.contents[name])))
             return self.contents[name]
 
@@ -312,3 +326,30 @@ class Database(TestCase):
                              [dict(name=NS + keep)])
         self.assertEqual(self.sql("select 1 as ok from pg_namespace where nspname='written_unified'"), [dict(ok=1)])
         self.assertEqual(self.sql("select 1 as ok from pg_roles where rolname='written_joint_worker'"), [dict(ok=1)])
+
+
+@skipUnless(os.getenv("WRITTEN_PGLITE") and os.getenv("WRITTEN_PROFILE_MODE")==joint.contract.US,
+            "requires local PGlite and isolated US worker mode")
+class Routed(TestCase):
+    sql = Database.__dict__["sql"]
+    close = Database.__dict__["close"]
+    execute = Database.execute
+    scoped = Database.scoped
+    rpc = Database.rpc
+    rpc_rows = Database.rpc_rows
+    upload = Database.upload
+
+    def test_signed_in_cloud_grant_broker_and_teardown(self):
+        Database.install(self, campus=True)
+        token = joint.dispatch.configure(self.sql, NS, joint.contract.US)
+        self.assertFalse(self.scoped("anon", f"select public.{NS}_profile_dispatch($1) as due", [token])[0]["due"])
+        Database.finished_fixture(self)
+        self.assertTrue(self.rpc("profile_request",self.batch))
+        self.assertEqual(self.sql(f"select attempts,submitted,reserved_calls from {NS}.campus_profile_consent"),
+                         [dict(attempts=1,submitted=2,reserved_calls=3)])
+        self.assertEqual(self.scoped("authenticated","select name from storage.objects",uid=self.broker),[])
+        self.scoped("authenticated","delete from storage.objects", uid=self.owner)
+        self.sql(f"""begin; set local written.test_owner='{self.owner}';
+            set local written.test_other='{self.other}'; {routed.retire(WINDOW,self.broker)} commit;""")
+        self.assertEqual(self.sql("select * from auth.users"), [])
+        self.assertEqual(self.sql("select * from pg_policies where schemaname='storage'"), [])

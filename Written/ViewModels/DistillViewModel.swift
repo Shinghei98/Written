@@ -77,6 +77,9 @@ final class DistillViewModel: ObservableObject {
     @Published private var storyCheckpoint = StoryCheckpoint.cached()
     #if WRITTEN_INTERNAL_RECALL
     @Published private var profileImports = PersonalityImportWindow()
+    #if WRITTEN_CAMPUS_PROFILE
+    @Published private(set) var campusProfile = CampusProfile()
+    #endif
     #endif
     @Published private(set) var skeleton = TreeSkeleton.make(from: .empty, seed: DistillViewModel.treeSeed)
 
@@ -603,6 +606,9 @@ final class DistillViewModel: ObservableObject {
     private func clearInMemoryState() {
         firstLocationOwner = nil
         cancelPhotoAnalysis()
+        #if WRITTEN_INTERNAL_RECALL && WRITTEN_CAMPUS_PROFILE
+        campusProfile = CampusProfile()
+        #endif
         #if WRITTEN_INTERNAL_RECALL
         profileImports = PersonalityImportWindow()
         PersonalityImportWindow.unstagedSources = []
@@ -1075,6 +1081,110 @@ final class DistillViewModel: ObservableObject {
         return !Task.isCancelled && pendingAnalysis == request ? archives : .blocked
     }
 
+    #if WRITTEN_CAMPUS_PROFILE
+    var campusScope: CampusProfile.Scope? {
+        guard let owner = SupabaseAuth.storedUserID, AccountScope.current == owner,
+              let personality, !personality.completed else { return nil }
+        // A stop must stay available even while another upload is finishing.
+        let request = PersonalityImportWindow.Request(owner: owner, importID: personality.importID,
+                                                       revision: profileImports.revision)
+        return CampusProfile.Scope(request: request, connections: knownConnections)
+    }
+
+    var campusWork: CampusProfile.Work? {
+        guard !isDisconnectingAll, let scope = campusScope,
+              scope.stopping || pendingAnalysis == scope.request else { return nil }
+        return campusProfile.work(for: scope)
+    }
+
+    func approveCampusProfile(_ scope: CampusProfile.Scope) {
+        guard campusScope == scope, pendingAnalysis == scope.request else { return }
+        campusProfile.approve(scope)
+    }
+
+    func refreshCampusProfile(_ scope: CampusProfile.Scope) {
+        guard campusScope == scope else { return }
+        campusProfile.refresh(scope)
+    }
+
+    func stopCampusProfile(_ scope: CampusProfile.Scope) {
+        guard campusScope == scope else { return }
+        campusProfile.stop(scope)
+    }
+
+    /// Directed by the shell so returning to Grow or dismissing the consent
+    /// sheet cannot open a second job. Reconnects perform status reads only.
+    func runCampusProfile(_ work: CampusProfile.Work) async {
+        let scope = work.scope
+        let request = scope.request
+        func current() -> Bool { !Task.isCancelled && campusWork == work }
+        guard current() else { return }
+        let action = campusProfile.begin(work)
+        let ticket = UUID()
+        defer { storyWork.removeValue(forKey: ticket) }
+        do {
+            var manifest: PhotoManifest.Row?
+            if action == .request {
+                campusProfile.show(.submitting, for: work)
+                while current() {
+                    let uploads = await finishProfileUploads(request)
+                    guard current() else { return }
+                    if uploads == .ready { break }
+                    if uploads == .blocked {
+                        campusProfile.show(.syncFailed, for: work)
+                        return
+                    }
+                    try await Task.sleep(for: .seconds(3))
+                }
+                guard current() else { return }
+                manifest = try await InternalImport.shared.campusManifest(scope)
+            } else {
+                campusProfile.show(action == .revoke ? .stopping : .checking, for: work)
+            }
+            guard current() else { return }
+            var state = try await CampusProfile.call(action, scope: scope, manifest: manifest)
+            guard current() else { return }
+            if action == .revoke {
+                guard state == .revoked || state == .complete else {
+                    campusProfile.show(.stopUnconfirmed, for: work)
+                    return
+                }
+                scope.clearStop()
+            }
+            while current() {
+                // An upgrade may have a valid receipt but no cloud admission.
+                // Never consult a legacy result to bypass a hold or withdrawal.
+                if state != .absent { campusProfile.show(.server(state), for: work) }
+                let waiting = state == .queued || state == .running
+                guard waiting || state == .absent || state == .complete, let pending = personality else { return }
+                if waiting { storyWork[ticket] = (request.owner, request.importID) }
+                let revision = personalityRevision
+                let status = try await InternalImport.shared.storyStatus(owner: request.owner, report: pending)
+                guard current(), revision == personalityRevision, personality == pending else { return }
+                if let (report, checkpoint) = status,
+                   CampusProfile.published(status, state: state, for: request, pending: pending) {
+                    GardenDraw(owner: request.owner, importID: request.importID)
+                        .refreshAfterAnalysis(revision: checkpoint.revision)
+                    setPersonality(report)
+                    return
+                }
+                guard waiting else {
+                    campusProfile.show(state == .absent ? .server(.absent) : .unknown, for: work)
+                    return
+                }
+                if let (_, checkpoint) = status, checkpoint.advances(storyCheckpoint) {
+                    keepCheckpoint(checkpoint)
+                }
+                try await Task.sleep(for: .seconds(3))
+                guard current() else { return }
+                state = try await CampusProfile.call(.status, scope: scope)
+            }
+        } catch {
+            guard current() else { return }
+            campusProfile.show(scope.stopping ? .stopUnconfirmed : .unknown, for: work)
+        }
+    }
+    #else
     func requestProfileAnalysis(_ request: PersonalityImportWindow.Request, inBackground: Bool) async {
         // Hand off as soon as this revision's uploads settle.
         let background = inBackground ? BackgroundTime.begin("profile-analysis") : nil
@@ -1104,6 +1214,7 @@ final class DistillViewModel: ObservableObject {
             retry = min(retry * 2, 20)
         }
     }
+    #endif
     #endif
 
     private func setPersonality(_ value: PersonalityAnalysis?) {
@@ -1525,6 +1636,11 @@ final class DistillViewModel: ObservableObject {
     }
 
     func refreshDuolingoIfDue() {
+        #if WRITTEN_INTERNAL_RECALL && WRITTEN_CAMPUS_PROFILE
+        // Even unchanged batches advance the source timestamp, invalidating
+        // an import with one-time consent. Explicit reconnects stay available.
+        guard !isHydrating, personality == nil else { return }
+        #endif
         guard sourceTasks["duolingo"] == nil, !isDisconnectingAll, DuolingoDistiller.isDue else { return }
         let owner = AccountScope.current
         let previous = records.filter { $0.source == "duolingo" }
@@ -1989,6 +2105,11 @@ final class DistillViewModel: ObservableObject {
         // A tester's photo upload that iOS cut short carries on.
         LibraryPhotoUploader.resumeIfOwed()
         resumePhotoAnalysisIfNeeded()
+        #if WRITTEN_INTERNAL_RECALL && WRITTEN_CAMPUS_PROFILE
+        // The frozen photo set tolerates later transfers. Other source
+        // timestamps are part of the sealed report, including on relaunch.
+        guard !isHydrating, personality == nil else { return }
+        #endif
         guard !isDistilling else { return }
         refreshDuolingoIfDue()
         for source in StreamingCredentials.services {
@@ -3505,6 +3626,11 @@ final class DistillViewModel: ObservableObject {
             cleanupFailure = "Couldn’t remove queued imports from this device."
         }
         guard AccountScope.current == owner else { return }
+        #if WRITTEN_INTERNAL_RECALL && WRITTEN_CAMPUS_PROFILE
+        // The acknowledged account reset invalidates this job on the server.
+        campusScope?.clearStop()
+        campusProfile = CampusProfile()
+        #endif
         syncFailure = nil
         xArchiveAccount = nil
         records.removeAll { $0.source != "user" }

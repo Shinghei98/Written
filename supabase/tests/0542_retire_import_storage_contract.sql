@@ -58,6 +58,11 @@ begin
     exception when sqlstate 'PT409' then null;
     end;
     begin
+        insert into public.health_sports(user_id,sport) values (me,'Running');
+        raise exception 'Late health sport accepted';
+    exception when sqlstate 'PT409' then null;
+    end;
+    begin
         insert into storage.objects(bucket_id,name,owner_id,version)
         values ('raw-source-archives',me::text||'/late.gz',me::text,'late');
         raise exception 'Late upload accepted';
@@ -66,6 +71,7 @@ begin
     perform set_config('request.headers',json_build_object('x-written-import-root',active)::text,true);
     perform public.append_source_records('photos','[]');
     insert into public.health_signals(user_id,chronotype_label) values (me,'Morning person');
+    insert into public.health_sports(user_id,sport) values (me,'Running');
     insert into storage.objects(bucket_id,name,owner_id,version)
     values ('raw-source-archives',active||'/same.gz',me::text,'new');
 end;
@@ -106,6 +112,7 @@ begin
     if (select count(*) from private.current_import_objects where name like me::text||'/%' and version='new') <> 3
        or not exists (select from public.source_connections where user_id=me and source='photos')
        or not exists (select from public.health_signals where user_id=me)
+       or not exists (select from public.health_sports where user_id=me)
        or (select count(*) from private.import_cleanup_jobs where user_id=me) <> 1 then
         raise exception 'Retry erased the reconnect';
     end if;

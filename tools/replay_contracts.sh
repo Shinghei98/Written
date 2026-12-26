@@ -182,6 +182,7 @@ echo
 echo "########## LANE A — clean install, staged contracts, replay ##########"
 reset_schema
 apply_through "0044_z"
+psql_app < "$ROOT/tools/ci/disconnect_privileges.sql"
 run_contract 0044_version_rollover
 run_contract 0044_integrity_contract
 run_contract 0044_exact_revision_finalization
@@ -285,6 +286,7 @@ apply 0530_memories_report_provenance.sql && run_contract 0530_memories_report_p
 apply_twice 0531_ranked_memory_lists.sql && run_contract 0531_ranked_memory_lists_contract
 apply_twice 0532_memory_term_identity.sql && run_contract 0532_memory_term_identity_contract
 apply_after "0532_z" "0541_z"
+run_contract 0519_personality_feedback_generation_contract
 run_contract 0540_disconnect_feedback_cleanup_contract
 run_contract 0541_atomic_disconnect_contract
 apply_after "0541_z" "0546_z"
@@ -556,7 +558,7 @@ POLYMORPHIC="$(grep -v '^#' "$ROOT/tools/ci/polymorphic_trigger_functions.txt" \
 # checking one without a `relid` answers "missing trigger relation" for every
 # guard in the schema — which is most of them. So: ordinary functions plainly,
 # trigger functions once per table they are attached to.
-check_out=$(docker exec "$CONTAINER" psql -U postgres -tA -F'|' -c "
+check_out=$(docker exec -i "$CONTAINER" psql -U postgres -qtA -F'|' -v ON_ERROR_STOP=1 -f - -c "
   with checked as (
     select n.nspname, p.proname, c.message
       from pg_proc p
@@ -572,8 +574,12 @@ check_out=$(docker exec "$CONTAINER" psql -U postgres -tA -F'|' -c "
       join pg_proc p on p.oid = tg.tgfoid
       join pg_namespace n on n.oid = p.pronamespace
       join pg_language l on l.oid = p.prolang
-      cross join lateral plpgsql_check_function(p.oid, relid => tg.tgrelid,
-                                                fatal_errors => false) as c(message)
+      cross join lateral plpgsql_check_function(p.oid, relid => case
+          when p.oid = 'private.check_import_write()'::regprocedure
+               and tg.tgrelid = 'public.health_signals'::regclass then 'pg_temp.check_import_signals'::regclass
+          when p.oid = 'private.check_import_write()'::regprocedure
+               and tg.tgrelid = 'public.health_sports'::regclass then 'pg_temp.check_import_sports'::regclass
+          else tg.tgrelid end, fatal_errors => false) as c(message)
      where l.lanname = 'plpgsql' and not tg.tgisinternal
        and n.nspname in ('api', 'semantic_private', 'ontology', 'public', 'private')
        and p.proname <> all (string_to_array('$POLYMORPHIC', ','))
@@ -596,7 +602,7 @@ check_out=$(docker exec "$CONTAINER" psql -U postgres -tA -F'|' -c "
                 'create temporary table ([a-z_]+)', 'gi') as temp_name
         where n2.nspname = checked.nspname and p2.proname = checked.proname
           and (message like '%relation \"' || temp_name[1] || '\" does not exist%'
-            or message like '%is not assigned yet%'));" 2>&1 \
+            or message like '%is not assigned yet%'));" < "$ROOT/tools/ci/trigger_context.sql" 2>&1 \
   || echo "plpgsql_check could not run")
 
 # **How many bodies were examined, printed rather than assumed.** Four defects

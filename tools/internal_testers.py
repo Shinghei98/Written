@@ -34,6 +34,17 @@ DISCOVER = """
        and j.revision=(select s.input_revision from private.active_personality_input(j.user_id,j.import_id) s)
 """
 
+# Filter the owner roster before consulting Storage or active import metadata.
+# A held, expired or superseded route still belongs exclusively to AWS.
+DISCOVER_UNROUTED = """
+    with mac_jobs as materialized (
+        select j.user_id, j.import_id, j.revision, j.completed_at, j.ready_at
+          from private.personality_jobs j
+         where j.completed_at is null and j.ready_at<=now()
+           and not exists (select from private.campus_profile_routes r where r.user_id=j.user_id)
+    )
+""" + DISCOVER.replace("private.personality_jobs", "mac_jobs")
+
 
 def private_folder(base, owner):
     if owner == base.owner:
@@ -69,15 +80,20 @@ class Tester(worker.Project):
 
     def check_membership(self):
         check(not self.stop.is_set(), "Tester no longer active")
+        super().check_membership()
 
     def validate_marker(self):
         self.check_membership()
-        marker = json.loads(self.storage.read(worker.ex.IMPORT))
-        check(isinstance(marker, dict) and marker.get("schema") == IMPORT_SCHEMA, "Internal import required")
-        _grant(self.owner, marker, SUPPORTED)
+        # Discovery may already be stale. Reserve the owner before the GET.
+        with self.mac_access():
+            marker = json.loads(self.storage.read(worker.ex.IMPORT))
+            check(isinstance(marker, dict) and marker.get("schema") == IMPORT_SCHEMA, "Internal import required")
+            _grant(self.owner, marker, SUPPORTED)
 
     def confirm(self, db):
         self.check_membership()
+        if self._route_db is None:
+            worker.require_mac_owner(db, self.owner)
         row = db.execute("""select version::text,private.import_storage_root(%s)
             from private.current_import_objects
             where bucket_id='library-photos' and name=%s and owner_id=%s
@@ -103,7 +119,8 @@ class Tester(worker.Project):
 
 def discover(db):
     result = {}
-    for owner, version, root in db.execute(DISCOVER).fetchall():
+    query = DISCOVER_UNROUTED if worker.routes_installed(db) else DISCOVER
+    for owner, version, root in db.execute(query).fetchall():
         check(isinstance(owner, UUID) and owner.int and version and owner not in result,
               "Invalid internal import")
         result[owner] = (version, root)
@@ -111,7 +128,9 @@ def discover(db):
 
 
 def verify(base):
-    with base.connection() as db:
+    # The operator's own profile may have moved while others still use the Mac.
+    with worker.database(base.project) as db:
+        db.execute("set transaction read only")
         worker.check_selection(db)
         rows = discover(db)
     for owner, marker in rows.items():
@@ -126,6 +145,10 @@ def run_one(tester):
     try:
         try:
             tester.validate_marker()
+        except worker.MacRouteBlocked:
+            # A concurrent handoff isn't an invalid marker. A later explicit
+            # return to the Mac may use this exact version.
+            raise
         except (ValueError, TypeError, worker.NotReady):
             # Only a new object version can fix invalid content. Leave network
             # faults retryable and let other accounts continue immediately.
