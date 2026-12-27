@@ -239,7 +239,7 @@ class EventRuntime(TestCase):
                 with self.assertRaises(ValueError):
                     worker.event_settings({k:v for k,v in self.env.items() if k != key}, self.project)
             for change in (dict(WRITTEN_PROFILE_POOL=""), dict(WRITTEN_PROFILE_POOL_ID="0"*32),
-                           dict(WRITTEN_PROFILE_POOL_MINUTES="29"), dict(WRITTEN_PROFILE_POOL_MINUTES="91"),
+                           dict(WRITTEN_PROFILE_POOL_MINUTES="44"), dict(WRITTEN_PROFILE_POOL_MINUTES="91"),
                            dict(WRITTEN_PROFILE_POOL_MINUTES="+30")):
                 with self.subTest(change=change), self.assertRaises(ValueError):
                     worker.event_settings({**self.env, **change}, self.project)

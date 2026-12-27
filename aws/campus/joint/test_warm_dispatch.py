@@ -21,9 +21,9 @@ class PoolDispatch(TestCase):
                            now()+interval '45 minutes',16,18,false,8)""", [str(self.event)])
         self.sql("update private.campus_profile_dispatch set remaining=50")
 
-    def tick(self, active, *, token=None, event=None, role="anon"):
-        return self.app.role(role, "select public.written_profile_pool_dispatch($1,$2,$3) as n",
-                             token or self.app.token,str(event or self.event),active)[0]["n"]
+    def tick(self, active, *, capacity=16, token=None, event=None, role="anon"):
+        return self.app.role(role, "select public.written_profile_pool_dispatch($1,$2,$3,$4) as n",
+                             token or self.app.token,str(event or self.event),active,capacity)[0]["n"]
 
     def test_launches_do_not_spend_claims_or_admit_before_readiness(self):
         self.assertEqual(self.tick(0),8)
@@ -71,6 +71,14 @@ class PoolDispatch(TestCase):
             self.assertEqual(self.tick(16),0)
             self.assertFalse(self.app.store.guard(ticket,"refresh"))
             self.assertEqual(self.app.status(),status)
+
+    def test_capacity_drift_denied_before_debit(self):
+        before = self.sql("select launches_left, last_launch from private.campus_profile_pool")
+        for capacity in (None, 2, 17):
+            with self.subTest(capacity=capacity), self.assertRaises(RuntimeError):
+                self.tick(0, capacity=capacity)
+        self.assertEqual(self.sql("select launches_left, last_launch from private.campus_profile_pool"), before)
+        self.assertEqual(self.tick(0), 8)
 
     def test_denies_untrusted_requests(self):
         for bad in (dict(token="f"*64),dict(event=uuid4()),dict(active=-1),dict(active=17),

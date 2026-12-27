@@ -34,7 +34,7 @@ class PoolReadiness(TestCase):
         self.assertTrue(all(closed.values()), closed)
 
         take = "private.campus_profile_pool_take(uuid)"
-        dispatch = "public.written_profile_pool_dispatch(text,uuid,integer)"
+        dispatch = "public.written_profile_pool_dispatch(text,uuid,integer,integer)"
         for change, flag in (
             ("alter role written_profile_job login", "logins_disabled_and_limited"),
             (f"revoke execute on function {take} from written_profile_worker", "private_worker_grants_exact"),

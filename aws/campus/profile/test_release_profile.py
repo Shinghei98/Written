@@ -224,7 +224,7 @@ class PoolTemplate(TestCase):
         self.assertEqual(env['WRITTEN_PROFILE_POOL'], 'event-v1')
         self.assertEqual(env['WRITTEN_PROFILE_POOL_MINUTES'], '45')
         for bad in (dict(pool_id=''), dict(pool_id='00000000-0000-0000-0000-000000000000'),
-                    dict(pool_id=False), dict(max_active=17), dict(max_minutes=29)):
+                    dict(pool_id=False), dict(max_active=17), dict(max_minutes=30), dict(max_minutes=44)):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 properties(dict(dict(TARGET, pool_id=EVENT), **bad))
 
@@ -238,7 +238,7 @@ class PoolTick(TestCase):
             self.demand.return_value = 8
             self.ecs.run_task.return_value = dict(tasks=[worker(i) for i in range(8)])
             self.assertEqual(self.tick.handler({"count":99, "event":"ignored"}, None), "started")
-            self.demand.assert_called_once_with(release.PILOT_PROJECT, SECRETS["dispatch"], pool_id=EVENT, active=0)
+            self.demand.assert_called_once_with(release.PILOT_PROJECT, SECRETS["dispatch"], pool_id=EVENT, active=0, capacity=16)
             args = self.ecs.run_task.call_args.kwargs
             self.assertEqual(args["count"], 8)
             self.assertNotIn("overrides", args)
@@ -282,4 +282,4 @@ class PoolTick(TestCase):
             self.assertEqual(self.tick.handler({},None), "started")
             self.assertEqual(conn.request.call_args.args, ("POST","/rest/v1/rpc/written_profile_pool_dispatch"))
             self.assertEqual(json.loads(conn.request.call_args.kwargs["body"]),
-                             {"p_token":"f"*64, "p_event":EVENT, "p_active":0})
+                             {"p_token":"f"*64, "p_event":EVENT, "p_active":0, "p_capacity":2})

@@ -9,7 +9,7 @@ do $$ begin
     then raise exception 'Install with dispatch and pool closed'; end if;
 end $$;
 
-create function public.written_profile_pool_dispatch(p_token text,p_event uuid,p_active integer)
+create function public.written_profile_pool_dispatch(p_token text,p_event uuid,p_active integer,p_capacity integer)
 returns integer language plpgsql volatile security definer set search_path='' as $$
 declare
     d private.campus_profile_dispatch;
@@ -25,7 +25,8 @@ begin
      where singleton and pipeline='campus-us-sol61' and token_sha=sha256(convert_to(p_token,'UTF8')) for update;
     if not found then raise exception 'Dispatch denied' using errcode='42501'; end if;
     select * into e from private.campus_profile_pool where singleton and event_id=p_event for update;
-    if not found or p_active>e.max_active then
+    -- Reject release drift before consuming launch credits or changing the heartbeat.
+    if not found or p_capacity is distinct from e.max_active or p_active>e.max_active then
         raise exception 'Dispatch denied' using errcode='42501';
     end if;
     t:=clock_timestamp();
@@ -57,8 +58,8 @@ begin
     end if;
     return n;
 end $$;
-revoke all on function public.written_profile_pool_dispatch(text,uuid,integer)
+revoke all on function public.written_profile_pool_dispatch(text,uuid,integer,integer)
     from public,anon,authenticated,service_role,written_profile_worker;
-grant execute on function public.written_profile_pool_dispatch(text,uuid,integer) to anon;
+grant execute on function public.written_profile_pool_dispatch(text,uuid,integer,integer) to anon;
 notify pgrst,'reload schema';
 commit;

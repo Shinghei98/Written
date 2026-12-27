@@ -20,7 +20,7 @@ def limits(active, minutes, pool_id=None):
         if (not isinstance(pool_id, str)
                 or not re.fullmatch(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", pool_id)
                 or not pool_id.strip("0-") or type(active) is not int or not 1 <= active <= 16
-                or type(minutes) is not int or not 30 <= minutes <= 90):
+                or type(minutes) is not int or not 45 <= minutes <= 90):
             raise ValueError("invalid-pool")
         return active, minutes
     if type(active) is not int or type(minutes) is not int or not 1 <= active <= 4 or not 15 <= minutes <= 90:
@@ -75,7 +75,7 @@ def _public_key(key, project):
     return claims.get("role") == "anon" and claims.get("ref") == project and "sub" not in claims
 
 
-def demand(project, secret, *, heartbeat=False, pool_id=None, active=0):
+def demand(project, secret, *, heartbeat=False, pool_id=None, active=0, capacity=None):
     # Read AWSCURRENT on each invocation. The secret never enters events, tasks or logs.
     raw = client("secretsmanager").get_secret_value(SecretId=secret, VersionStage="AWSCURRENT")
     cfg = json.loads(raw["SecretString"])
@@ -88,7 +88,7 @@ def demand(project, secret, *, heartbeat=False, pool_id=None, active=0):
         params = {"p_token": cfg["token"]}
         if pool_id is not None:
             route = "/rest/v1/rpc/written_profile_pool_dispatch"
-            params.update(p_event=pool_id, p_active=active)
+            params.update(p_event=pool_id, p_active=active, p_capacity=capacity)
         conn.request("POST", route,
                      body=json.dumps(params).encode(),
                      headers={"apikey": cfg["key"], "Content-Type": "application/json"})
@@ -161,7 +161,7 @@ def dispatch(project, secret, cluster, task, network):
         # Even when full, sweep lost leases and refresh the heartbeat. SQL
         # limits launches separately from the claims made by running tasks.
         active = len(listing["taskArns"])
-        count = demand(project, secret, pool_id=event_id, active=active)
+        count = demand(project, secret, pool_id=event_id, active=active, capacity=limit)
         if type(count) is not int or not 0 <= count <= min(8, limit-active):
             raise ValueError("unapproved-batch")
         if not count:

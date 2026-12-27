@@ -23,12 +23,13 @@ class PoolClaims(TestCase):
         self.store = self.app.store
 
     def open(self, *, ready=True):
-        # Simulate the separately tested scheduler's first successful launch.
         self.sql("""insert into private.campus_profile_pool(event_id,prewarm_at,opens_at,closes_at,
-                         max_active,launches_left,last_launch,paused,starts_per_minute)
+                         max_active,launches_left,paused,starts_per_minute)
                     values($1,now()-interval '10 minutes',now()-interval '1 minute',
-                           now()+interval '45 minutes',1,0,now(),false,2)""", [str(self.event)])
-
+                           now()+interval '45 minutes',1,0,false,2)""", [str(self.event)])
+        # Simulate the separately tested scheduler's first successful launch.
+        self.sql("""update private.campus_profile_dispatch set last_tick=now();
+                    update private.campus_profile_pool set last_launch=now()""")
         if ready:
             self.assertEqual(self.claim(), {})
 
@@ -39,6 +40,59 @@ class PoolClaims(TestCase):
 
     def claim(self):
         return self.store.pool_take(self.event)
+
+    def test_one_shot_lane_must_drain_and_switches_hold_exclusive_lock(self):
+        def mode():
+            # The single PGlite backend has PID 0, exposed as null by pg_locks.
+            return self.sql("""select mode from pg_locks where coalesce(pid,0)=pg_backend_pid() and granted
+                and locktype='advisory' and classid=hashtext('written_campus')::oid
+                and objid=hashtext('profile_mode')::oid""")
+
+        for routine in ("private.campus_profile_take('campus-us-sol61')",
+                        f"public.written_profile_dispatch('{self.app.token}')",
+                        f"public.written_profile_heartbeat('{self.app.token}')"):
+            with self.subTest(routine=routine.split("(")[0]):
+                self.sql("begin")
+                try:
+                    self.sql("select "+routine)
+                    self.assertEqual(mode(), [{"mode": "ShareLock"}])
+                finally:
+                    self.sql("rollback")
+        self.sql("begin")
+        try:
+            self.open(ready=False)
+            self.assertEqual(mode(), [{"mode": "ExclusiveLock"}])
+        finally:
+            self.sql("rollback")
+        self.assertEqual(self.app.request(), "queued")
+        with self.assertRaisesRegex(RuntimeError, "Drain one-shot"):
+            self.open()
+        self.assertTrue(self.store.take()["ticket"])
+        with self.assertRaisesRegex(RuntimeError, "Drain one-shot"):
+            self.open()
+
+    def test_new_event_cannot_reuse_readiness_or_exceed_prewarm_lead(self):
+        self.open()
+        with self.assertRaisesRegex(RuntimeError, "check constraint"):
+            self.sql("update private.campus_profile_pool set prewarm_at=opens_at-interval '21 minutes'")
+        self.sql("update private.campus_profile_pool set prewarm_at=opens_at-interval '20 minutes'")
+        replacement = uuid4()
+        self.sql("""update private.campus_profile_pool set event_id=$1, paused=false,
+                    last_launch=now(),last_ready=now(),next_start=now()""", [str(replacement)])
+        self.assertTrue(self.sql("""select e.paused and e.last_launch is null and e.last_ready is null
+                and e.next_start is null and d.last_tick is null and d.last_signal is null as reset
+                from private.campus_profile_pool e join private.campus_profile_dispatch d using(singleton)""")[0]["reset"])
+        self.assertIsNone(self.claim())
+        self.assertIsNone(self.store.pool_take(replacement))
+        self.assertEqual(self.app.request(), "unavailable")
+        self.sql("""update private.campus_profile_dispatch set last_tick=now();
+                    update private.campus_profile_pool set paused=false,last_launch=now()""")
+        self.assertEqual(self.app.request(), "unavailable")
+        self.assertEqual(self.store.pool_take(replacement), {})
+        self.sql("delete from private.campus_profile_pool")
+        self.assertEqual(self.app.request(), "unavailable")
+        self.app.role("anon", "select public.written_profile_heartbeat($1)", self.app.token)
+        self.assertEqual(self.app.request(), "queued")
 
     def test_closed_defaults_ordinary_mode_and_direct_access(self):
         self.assertIsNone(self.claim())

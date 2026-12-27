@@ -36,13 +36,39 @@ async def run(options):
             await sql(script)
         accounts = (await sql(scripts[-1]))[:SESSIONS]
         event = uuid4()
-        await sql(f"""insert into private.campus_profile_pool(event_id,prewarm_at,opens_at,closes_at,
+        insert_event = f"""insert into private.campus_profile_pool(event_id,prewarm_at,opens_at,closes_at,
                         max_active,launches_left,paused,starts_per_minute)
                   values('{event}',now()-interval '10 minutes',now()-interval '1 minute',
-                         now()+interval '1 hour',2,2,false,1)""")
+                         now()+interval '1 hour',2,2,false,1)"""
+        if sessions > 1:
+            # Keep a real transaction open on a different connection. No
+            # sleeps or test-only updates simulate mutual exclusion here.
+            held = await pool.get()
+            try:
+                await held("begin; set local role written_profile_worker; "
+                           "select private.campus_profile_take('campus-us-sol61')")
+                await sql(f"""do $$ begin
+                    {insert_event};
+                    raise exception 'event raced an ordinary claim';
+                    exception when lock_not_available then
+                        if sqlerrm <> 'Profile mode busy' then raise; end if;
+                    end $$""")
+                await held("rollback")
+                await held("begin; " + insert_event)
+                await sql(f"""begin; set local lock_timeout='2s'; set local role anon;
+                    do $$ begin
+                    perform public.written_profile_heartbeat('{token}');
+                    raise exception 'ordinary heartbeat raced a mode change';
+                    exception when insufficient_privilege then
+                        if sqlerrm <> 'Dispatch denied' then raise; end if;
+                    end $$; commit""")
+            finally:
+                await held("rollback")
+                pool.put_nowait(held)
+        await sql(insert_event)
 
         def launch(active):
-            return transaction("anon", f"public.written_profile_pool_dispatch('{token}','{event}',{active})")
+            return transaction("anon", f"public.written_profile_pool_dispatch('{token}','{event}',{active},2)")
 
         take = transaction("written_profile_worker", f"private.campus_profile_pool_take('{event}')->>'ticket'")
         launches, _ = await burst(sql, [launch(0)] * SESSIONS)
@@ -95,6 +121,7 @@ async def run(options):
               from private.campus_profile_dispatch join private.campus_profile_pool using(singleton)"""),
               [0, 0, 3, 1, SESSIONS, 2*SESSIONS], "separate launch, job and spending limits")
         return dict(postgres_major=major, sessions=sessions, contenders=SESSIONS,
+                    overlapping_mode_checks=2 if sessions > 1 else 0,
                     launch_batches=1, slots=2, claims=3, held_submissions=1, expired_tickets_denied=2,
                     reservations=SESSIONS, provider_calls=0)
 

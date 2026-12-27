@@ -31,7 +31,7 @@ create table private.campus_profile_pool (
     paused boolean not null default true,
     starts_per_minute integer not null check(starts_per_minute between 1 and 60),
     next_start timestamptz,
-    check(opens_at between prewarm_at and prewarm_at+interval '30 minutes'
+    check(opens_at between prewarm_at and prewarm_at+interval '20 minutes'
        and closes_at>opens_at+interval '15 minutes' and closes_at<=prewarm_at+interval '24 hours')
 );
 alter table private.campus_profile_pool enable row level security;
@@ -39,6 +39,8 @@ revoke all on private.campus_profile_pool from public,anon,authenticated,service
 
 -- Keep the original claim, lease and payload logic private. One-shot tasks
 -- cannot bypass pool pacing or debit the event's job allowance on launch.
+-- An empty pool has no row to lock. Hold a shared transaction lock across
+-- the check AND the original routine. The mode switch takes it exclusively.
 alter function private.campus_profile_take(text) rename to campus_profile_take_once;
 alter function public.written_profile_dispatch(text) set schema private;
 alter function public.written_profile_heartbeat(text) set schema private;
@@ -48,12 +50,16 @@ revoke all on function private.campus_profile_take_once(text),private.written_pr
 create function private.campus_profile_take(p_pipeline text default 'campus-v1') returns jsonb
 language plpgsql security definer set search_path='' as $$
 begin
+    if not pg_try_advisory_xact_lock_shared(hashtext('written_campus'),hashtext('profile_mode'))
+    then return null; end if;
     if exists(select from private.campus_profile_pool) then return null; end if;
     return private.campus_profile_take_once(p_pipeline);
 end $$;
 create function public.written_profile_dispatch(p_token text) returns boolean
 language plpgsql security definer set search_path='' as $$
 begin
+    if not pg_try_advisory_xact_lock_shared(hashtext('written_campus'),hashtext('profile_mode'))
+    then raise exception 'Dispatch denied' using errcode='42501'; end if;
     if exists(select from private.campus_profile_pool) then
         raise exception 'Dispatch denied' using errcode='42501'; end if;
     return private.written_profile_dispatch(p_token);
@@ -61,6 +67,8 @@ end $$;
 create function public.written_profile_heartbeat(p_token text) returns boolean
 language plpgsql security definer set search_path='' as $$
 begin
+    if not pg_try_advisory_xact_lock_shared(hashtext('written_campus'),hashtext('profile_mode'))
+    then raise exception 'Dispatch denied' using errcode='42501'; end if;
     if exists(select from private.campus_profile_pool) then
         raise exception 'Dispatch denied' using errcode='42501'; end if;
     return private.written_profile_heartbeat(p_token);
@@ -72,6 +80,8 @@ create function private.campus_profile_pool_admit() returns trigger
 language plpgsql security definer set search_path='' as $$
 declare e private.campus_profile_pool; t timestamptz;
 begin
+    if not pg_try_advisory_xact_lock_shared(hashtext('written_campus'),hashtext('profile_mode'))
+    then raise sqlstate 'P0550'; end if;
     select * into e from private.campus_profile_pool where singleton for share;
     if not found then return new; end if;
     t:=clock_timestamp();
@@ -98,20 +108,39 @@ create function private.campus_profile_pool_cutoff() returns trigger
 language plpgsql security definer set search_path='' as $$
 declare deadline timestamptz;
 begin
-    if tg_op='DELETE' or new.event_id<>old.event_id then
+    if tg_op<>'UPDATE' or new.event_id<>old.event_id then
+        if not pg_try_advisory_xact_lock(hashtext('written_campus'),hashtext('profile_mode')) then
+            raise exception 'Profile mode busy' using errcode='55P03';
+        end if;
+        -- Claims and ticks lock dispatch before the event. Never wait for
+        -- the opposite lock order when changing modes from the event row.
+        perform from private.campus_profile_dispatch where singleton for update nowait;
+        update private.campus_profile_dispatch set last_tick=null,last_signal=null where singleton;
+        if tg_op='INSERT' and exists(select from private.campus_profile_runs
+            where state in ('queued','running') and authorized_until>clock_timestamp()) then
+            raise exception 'Drain one-shot profiles before prewarming' using errcode='55P03';
+        end if;
+        if tg_op<>'DELETE' then
+            new.last_launch:=null;
+            new.last_ready:=null;
+            new.next_start:=null;
+            if tg_op='INSERT' then return new; end if;
+            new.paused:=true;
+        end if;
         deadline:=clock_timestamp();
     elsif new.closes_at<old.closes_at then
         deadline:=new.closes_at;
     else
-        return null;
+        return new;
     end if;
     update private.campus_profile_runs set authorized_until=deadline
      where pipeline='campus-us-sol61' and state in ('queued','running') and authorized_until>deadline;
-    return null;
+    if tg_op='DELETE' then return old; end if;
+    return new;
 end $$;
 revoke all on function private.campus_profile_pool_cutoff()
     from public,anon,authenticated,service_role,written_profile_worker;
-create trigger campus_profile_pool_cutoff after update of event_id,closes_at or delete
+create trigger campus_profile_pool_cutoff before insert or update of event_id,closes_at or delete
     on private.campus_profile_pool for each row execute function private.campus_profile_pool_cutoff();
 
 -- NULL = retire, {} = wait without a ticket, otherwise one authorized job.

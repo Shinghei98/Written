@@ -127,7 +127,7 @@ def event_settings(env, ref):
     event_id = UUID(env.get(keys[1], ""))
     minutes = int(env.get(keys[2], ""))
     if (not event_id.int or str(event_id) != env[keys[1]]
-            or not 30 <= minutes <= 90 or str(minutes) != env[keys[2]]):
+            or not 45 <= minutes <= 90 or str(minutes) != env[keys[2]]):
         raise ValueError("invalid-profile-window")
     return event_id, minutes
 

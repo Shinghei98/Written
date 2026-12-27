@@ -14,7 +14,7 @@ def render():
         ("values ('profile','private.campus_profile_take(text)'::regprocedure)",
          "('profile',to_regprocedure('private.campus_profile_pool_take(uuid)'))"),
         ("('anon','public.written_profile_heartbeat(text)'::regprocedure)",
-         "('anon',to_regprocedure('public.written_profile_pool_dispatch(text,uuid,integer)'))"),
+         "('anon',to_regprocedure('public.written_profile_pool_dispatch(text,uuid,integer,integer)'))"),
     ):
         if base.count(anchor) != 1:
             raise ValueError("Review the closed readiness allowlists before checking the pool")
@@ -23,7 +23,7 @@ def render():
 {base}
 ), routines(signature,consumer,definer) as (
     values ('private.campus_profile_pool_take(uuid)','written_profile_worker',true),
-           ('public.written_profile_pool_dispatch(text,uuid,integer)','anon',true),
+           ('public.written_profile_pool_dispatch(text,uuid,integer,integer)','anon',true),
            ('private.campus_profile_take(text)','written_profile_worker',true),
            ('public.written_profile_dispatch(text)','anon',true),
            ('public.written_profile_heartbeat(text)','anon',true),
@@ -46,9 +46,9 @@ def render():
         ('campus_profile_pool','campus_spend_lane','campus_spend_month','campus_spend_ledger')
 ), gates(rel,name,fn,kind) as (
     -- pg_trigger.tgtype 7 is row BEFORE INSERT, 21 is row AFTER INSERT OR UPDATE,
-    -- and 25 is row AFTER DELETE OR UPDATE.
+    -- and 31 is row BEFORE INSERT OR DELETE OR UPDATE.
     values ('private.campus_profile_runs','campus_profile_pool_admit','private.campus_profile_pool_admit()',7),
-           ('private.campus_profile_pool','campus_profile_pool_cutoff','private.campus_profile_pool_cutoff()',25),
+           ('private.campus_profile_pool','campus_profile_pool_cutoff','private.campus_profile_pool_cutoff()',31),
            ('private.campus_profile_runs','spend_profile','private.spend_profile()',21),
            ('private.pet_art','spend_pet','private.spend_art()',21),
            ('private.origin_art','spend_origin','private.spend_art()',21)
