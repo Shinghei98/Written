@@ -28,4 +28,4 @@ esac
 "$py" -B aws/campus/profile/rehearse_mac_race.py "${args[@]}"
 "$py" -B aws/campus/budget/race.py "${args[@]}"
 "$py" -B aws/campus/recovery/pool_race.py "${args[@]}"
-"$py" -B aws/campus/recovery/cohort.py "${args[@]}" --compare-spending
+"$py" -B aws/campus/recovery/cohort.py "${args[@]}" --compare-spending --repeat-pairs

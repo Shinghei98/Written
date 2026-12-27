@@ -1,0 +1,87 @@
+{
+  "date": "2026-12-27",
+  "source": "db29d56",
+  "environment": "isolated hosted Supabase PostgreSQL 17 and private Storage",
+  "state": "cleaned up",
+  "pilot_changes": false,
+  "model_calls": 0,
+  "student_data": false,
+  "synthetic": true,
+  "spending": {
+    "source": "budget/spending.sql, selected functions and profile trigger in a private schema with stub job and artwork tables",
+    "units": "synthetic",
+    "ceiling": 21,
+    "students": 7,
+    "per_student": 3,
+    "denials": [
+      "closed month",
+      "student exhausted",
+      "pet reserve floor",
+      "city reserve floor",
+      "eighth profile",
+      "paused profile send",
+      "new admission after restore",
+      "resend after restore"
+    ],
+    "settled_once": true,
+    "conflicting_receipt_denied": true
+  },
+  "recovery": {
+    "scope": "Logical table snapshot restored to a separate isolated schema, private object backup and restore in a disposable bucket",
+    "database_rows_retained": 5,
+    "ledger_entries": 7,
+    "exposure_after_receipt": 20,
+    "uncertain_held": 2,
+    "active_grants_after_restore": 0,
+    "ledger_differences": 0,
+    "storage_files_backed_up": 7,
+    "anonymous_download_denied": true,
+    "verified_objects_restored": 5,
+    "excluded": [
+      "deletion",
+      "withdrawal"
+    ],
+    "object_wipe_restore_verify_seconds": 116.51
+  },
+  "hosted_text_admission": {
+    "sent": 0,
+    "owners": 1000,
+    "total_ms": 10078.6,
+    "withdrawals": 1000,
+    "first_queued": 119,
+    "first_pass_ms": 2007.5,
+    "reserved_calls": 2000,
+    "retries_checked": 100,
+    "serial_sessions": 1,
+    "first_unavailable": 881,
+    "serial_rpc_p95_ms": 6.56,
+    "foreign_imports_absent": 100,
+    "serial_accepted_p95_ms": 10.172
+  },
+  "hosted_photo_metadata": {
+    "sent": 0,
+    "owners": 100,
+    "retries": 100,
+    "reserved": 300,
+    "total_ms": 2264.1,
+    "own_status": 100,
+    "files_modeled": 2500,
+    "storage_after": 3391488,
+    "foreign_absent": 100,
+    "storage_before": 1884160,
+    "serial_sessions": 1,
+    "admission_rpc_p95_ms": 11.609,
+    "first_50_serial_total_ms": 566.9
+  },
+  "cleanup": {
+    "test_schemas": 0,
+    "buckets": 0,
+    "objects": 0
+  },
+  "limits": [
+    "Serial SQL with synthetic identities and adapted invoker functions",
+    "No full platform restore, provider billing, devices, network load or AWS tasks",
+    "Storage timing covers synthetic objects only",
+    "100-owner workload models photo metadata only, 25 files per owner"
+  ]
+}

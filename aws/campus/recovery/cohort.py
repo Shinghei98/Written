@@ -143,15 +143,26 @@ async def clients(pool, material, *, spending=False):
                 # One second of random spread added to the common poll delay.
                 await asyncio.sleep(delay)
             start = perf_counter()
-            response = await sql(query)
-            return response, (perf_counter()-start)*1000
+            execute = await pool.get()
+            acquired = perf_counter()
+            try:
+                response = await execute(query)
+            finally:
+                pool.put_nowait(execute)
+            end = perf_counter()
+            return response, (end-start)*1000, (acquired-start)*1000, (end-acquired)*1000
 
         results = await asyncio.gather(*(one(q) for q in queries))
-        replies, elapsed = zip(*results)
+        replies, elapsed, waiting, executing = zip(*results)
         check(Counter(replies), {expected: len(queries)}, label)
         timings[label] = dict(n=len(queries), **{f"p{p}_ms": round(percentile(elapsed, p), 1)
                                                 for p in (50, 95, 99)},
                               p95_ok=percentile(elapsed, 95) <= RPC_MS)
+        if label.startswith("admission_"):
+            # Diagnostic percentiles are independent. The target always uses
+            # each caller's whole time, including waiting for a connection.
+            timings[label].update(pool_wait_ms_p95=round(percentile(waiting, 95), 1),
+                                  connection_ms_p95=round(percentile(executing, 95), 1))
 
     for wave in (0, 1):
         await measure(f"admission_{wave+1}", [request(a) for a in cohort[wave*50:wave*50+50]], "queued")
@@ -195,7 +206,11 @@ async def main(material=None):
     mode.add_argument("--pg-bin", type=Path, help="local PostgreSQL bin, private socket only")
     parser.add_argument("--compare-spending", action="store_true",
                         help="repeat the 100-owner workload in a fresh database with spending controls")
+    parser.add_argument("--repeat-pairs", action="store_true",
+                        help="measure three independent pairs, alternating which configuration goes first")
     options = parser.parse_args()
+    if options.repeat_pairs and not options.compare_spending:
+        parser.error("--repeat-pairs requires --compare-spending")
     fixture = material or admission.fixture()
     async with admission.local_database(options) as pool:
         cohort = await clients(pool, fixture)
@@ -210,6 +225,22 @@ async def main(material=None):
     if options.compare_spending:
         async with admission.local_database(options) as pool:
             result["sql_100_with_spending"] = await clients(pool, fixture, spending=True)
+    if options.repeat_pairs:
+        # No rerunning until green. Always report all three samples, including
+        # misses in the original trial. Never reuse a warmed data directory.
+        samples = {"baseline": [cohort], "spending": [result["sql_100_with_spending"]]}
+        for mode in ("spending", "baseline", "baseline", "spending"):
+            async with admission.local_database(options) as pool:
+                samples[mode].append(await clients(pool, fixture, spending=mode == "spending"))
+        summary = {}
+        for mode, runs in samples.items():
+            waves = [[r["timings"][label] for label in ("admission_1", "admission_2")] for r in runs]
+            summary[mode] = dict(
+                waves_ms=[[w["p95_ms"] for w in pair] for pair in waves],
+                pool_wait_ms=[[w["pool_wait_ms_p95"] for w in pair] for pair in waves],
+                connection_ms=[[w["connection_ms_p95"] for w in pair] for pair in waves],
+                waves_missing_target=sum(not w["p95_ok"] for pair in waves for w in pair))
+        result["repeated_admission_p95"] = summary
     # Keep the portable runner's aggregate result below its environment limit.
     print(json.dumps(result, separators=(",", ":")) if material else json.dumps(result, indent=2))
 
