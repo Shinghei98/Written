@@ -196,6 +196,32 @@ class Admission(AdmissionFixture):
             self.assertEqual(grants, dict(request=expected, status=expected, withdraw=expected,
                                           budget=False, route=False, consent=False))
 
+    def test_student_probe_reads_only_the_invitation(self):
+        def probe():
+            # This is the same fresh import ID check the iPhone makes before each transfer.
+            return self.rpc("select state from api.campus_profile_status($1)", [str(uuid4())])["state"]
+
+        self.assertEqual(probe(), "denied")
+        self.enable()
+        self.assertEqual(probe(), "absent")
+        self.sql("update private.campus_profile_routes set allowed_sources=array['chatgpt']")
+        self.assertEqual(probe(), "absent")
+        # Invitation and source approval are independent. The fixture has two
+        # additional connections and cannot request just a subset to bypass review.
+        for sources in (SOURCES, ["chatgpt"], SOURCES + ["health"], SOURCES + ["location"]):
+            with self.subTest(sources=sources):
+                self.assertEqual(self.request(sources=sources), "denied")
+        self.sql("update private.campus_profile_routes set paused=true")
+        self.assertEqual(probe(), "denied")
+        self.sql("update private.campus_profile_routes set paused=false,expires_at=now()")
+        self.assertEqual(probe(), "expired")
+        self.assertEqual(self.sql("select 1 from private.campus_profile_consent where user_id=$1",
+                                  [self.owner]), [])
+        self.assertEqual(self.sql("select 1 from private.personality_jobs where user_id=$1",
+                                  [self.owner]), [])
+        self.assertEqual(self.budget(), dict(jobs_left=1, calls_left=3))
+        self.send.assert_not_called()
+
     def test_wrong_scope_expired_and_unknown_owners_fail_closed(self):
         self.enable()
         for bad in (dict(batch=str(uuid4())), dict(batch="0"*32),

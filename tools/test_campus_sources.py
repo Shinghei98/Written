@@ -84,6 +84,46 @@ class CampusSources(unittest.TestCase):
         self.assertIn('accessibilityIdentifier("campus.continuePersonality")', grow)
         self.assertIn('"Continue with text only"', grow)
 
+    def test_student_saving_and_cloud_review_remain_separate(self):
+        view = read("Written/Views/CampusProfileControl.swift")
+        grow = read("Written/Views/GrowProfileView.swift")
+        reply = read("Written/Views/ChatGPTImportSheet.swift")
+        photos = read("Written/Views/CampusPhotoSheet.swift")
+        approval, picker = view.split("struct CampusConnectionPicker:", 1)
+        self.assertIn("CampusConnectionPicker(modality:", grow)
+        self.assertIn("campusPickerOwner = AccountScope.current", grow)
+        start = grow.split("private func startChosenSource() {", 1)[1].split("\n    }", 1)[0]
+        self.assertLess(start.index("guard owner == AccountScope.current"), start.index("viewModel.distill("))
+        self.assertIn("self.review = nil", picker)
+        self.assertIn("review = CampusConnectionReview(source: source, owner: owner)", picker)
+        self.assertIn("approveCampusProfile(scope)", approval)
+        self.assertIn("stopCampusProfile(scope)", approval)
+        self.assertIn("CampusConnectionReview.details[source]", approval)
+        self.assertIn("ForEach(scope.sources,", approval)
+        self.assertIn("scope.supported && progress == .server(.absent)", approval)
+        self.assertIn('.onChange(of: scope) { _ in reviewing = false }', approval)
+        self.assertIn('Button("Not now") { reviewing = false }', approval)
+        self.assertLess(picker.index("Text(review.records)"), picker.index('Button("Connect and save")'))
+        self.assertLess(picker.index("review.canConnect("), picker.index("onChoose(review.source)"))
+        self.assertLess(photos.index("map and location services"), photos.index("connectCampusPhotos("))
+        for text, action in [(picker, 'Button("Connect and save")'), (photos, "connectCampusPhotos("),
+                             (reply, "pasteButton")]:
+            with self.subTest(action=action):
+                before_save = text.split(action, 1)[0]
+                for term in ["Supabase", "United States", "separately", "Disconnect all"]:
+                    self.assertIn(term, before_save)
+                self.assertNotIn("approveCampusProfile(", text)
+
+    def test_no_automatic_new_connections_for_students(self):
+        shell = read("Written/Views/AppShell.swift")
+        for name in ("refreshDuolingoIfDue", "refreshStreamingIfDue", "importSafariIfDelivered"):
+            with self.subTest(name=name):
+                for call in re.finditer(r"viewModel\." + name + r"\(", shell):
+                    prefix = shell[:call.start()].split("#if !WRITTEN_CAMPUS_STUDENT")[-1]
+                    self.assertNotIn("#endif", prefix)
+                    self.assertNotIn("#else", prefix)
+        self.assertIn("LibraryPhotoUploader.resumeIfOwed()", shell)
+
     def test_local_references(self):
         for path in re.findall(r'\]\(([^)]+)\)', read("docs/CAMPUS-SOURCES.md")):
             if not path.startswith(("https://", "mailto:")):

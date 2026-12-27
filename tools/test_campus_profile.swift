@@ -52,6 +52,27 @@ enum PostgREST {
         precondition(!complete.canReview(owner: "local", tree: .empty))
         precondition(!AppConfig.semanticIngestionEnabled && AppConfig.semanticIngestionURL == nil)
         precondition(!Modality.lifestyle.sources.contains("health"))
+        // Every analysis source needs a description. Only sources offered for a
+        // new, ordinary connection may reach Connect and save.
+        precondition(Set(CampusConnectionReview.details.keys) ==
+                     CampusProfile.supported.subtracting(["health", "location"]))
+        let reviewed = Set(Modality.allCases.filter { $0 != .personality }.flatMap { $0.sources })
+            .subtracting(["petsmart", "photos"])
+        precondition(reviewed.count == 14)
+        for source in reviewed {
+            let notice = CampusConnectionReview(source: source, owner: owner)!
+            precondition(!notice.records.isEmpty)
+            precondition(notice.canConnect(currentOwner: owner, available: [source]))
+            precondition(!notice.canConnect(currentOwner: UUID().uuidString, available: [source]))
+            precondition(!notice.canConnect(currentOwner: owner, available: []))
+            precondition(notice.savesLogin ==
+                         ["amazon", "prime_video", "crunchyroll", "chewy", "petco"].contains(source))
+            precondition(CampusConnectionReview(source: source, owner: "local") == nil)
+        }
+        for source in ["health", "location", "music_library", "netflix", "petsmart", "twitter",
+                       "chatgpt", "claude", "gemini", "photos", "user", "unknown"] {
+            precondition(CampusConnectionReview(source: source, owner: owner) == nil)
+        }
         for sensitive in ["health", "location"] {
             let restored = CampusProfile.Scope(request: request, connections: [sensitive, "photos"])
             precondition(!restored.supported && restored.sources.contains(sensitive))

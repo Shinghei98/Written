@@ -1,6 +1,6 @@
 # Campus source review · 8a
 
-Reviewed the December 27, 2026 student candidate based on `ab23813`. The copy below is a draft. It changes no public policy or account access. Keep enrollment closed.
+Reviewed the December 27, 2026 student candidate at `03fb17b`. The [website supplement and store worksheet](CAMPUS-DISCLOSURE-DRAFT.md) remain unpublished. The student app now shows a source-specific notice before saving. No public policy, server grants or enrollment settings changed.
 
 ## Student copy for review
 
@@ -29,6 +29,13 @@ The [client](../Written/Services/CampusProfile.swift) and [database](../aws/camp
 | Hidden in new student connections | `netflix`, `petsmart`, `twitter` | Test restored accounts and outstanding uploads from earlier builds. Keep new connections off. |
 | Excluded from student analysis | `health`, `location` | Exclude from server route grants. Check both new and restored accounts. Photo place labels need separate review. |
 
+## What the student client enforces
+
+- [Connection review](../Written/Services/CampusEnrollment.swift) covers 14 ordinary source types before device and provider filtering. The [picker](../Written/Views/CampusProfileControl.swift) shows the records, storage provider and country, optional login storage where applicable, and a separate analysis choice. **Back** abandons the selection. **Connect and save** rechecks the account and current availability. Grow checks the account again when the sheet closes. Unknown identifiers cannot proceed.
+- The [reply sheet](../Written/Views/ChatGPTImportSheet.swift) and [photo picker](../Written/Views/CampusPhotoSheet.swift) have separate save actions. The [app shell](../Written/Views/AppShell.swift) excludes automatic Duolingo and streaming refresh and the old Safari import on return. Previously requested transfers can resume.
+- Review lists the actual import scope, including any previously connected sources. A changed scope closes the sheet. **Not now** does not submit a request. **Stop analysis** withdraws a pending request and can be retried after reconnecting. The analysis receipt covers one import and its source set.
+- A fresh status probe checks the account’s invitation. It grants no source permission and creates no job. The server separately enforces the source set at analysis admission. The pre-save notices do not create server-side per-source collection receipts. Before opening access, verify collection permissions and enforce approved source, processor, purpose, region and retention terms before transfer. The two-hour analysis window does not determine file retention.
+
 ## Release decisions and verification
 
 - **Before collection.** The student client checks invitation status when connecting and rechecks before uploads. [Saving a reply](../Written/ViewModels/DistillViewModel.swift) and [uploading photos](../Written/Views/CampusPhotoSheet.swift) precede [analysis consent](../Written/Views/CampusProfileControl.swift). Confirm source-specific permission and server enforcement for each connection. Test [archive retries](../Written/Services/RawArchive.swift) after upgrade, sign-out and withdrawal with staged files. Student builds skip old internal activity files and [Health retries](../Written/Services/SyncService.swift). The legacy API and Supabase archives use different paths.
@@ -36,4 +43,8 @@ The [client](../Written/Services/CampusProfile.swift) and [database](../aws/camp
 - **Audience.** The student build skips [automatic discovery card publication](../Written/ViewModels/DistillViewModel.swift). This leaves old cards and [social navigation](../Written/Views/AppShell.swift) unchanged. Decide whether social features are offered under 8f. [Discovery cards](../Written/Services/DiscoveryCardService.swift) can include interests, display name, age, district and profile photo paths. Verify reading and writing from a second account and confirm the visibility choice before publication.
 - **Before publication.** Approve retention and deletion intervals for source copies, [photo locations](../Written/Services/PhotoPlaces.swift), generated results, provider requests and backups. Confirm provider settings, training exclusions, contact ownership and any separate art choices. Add the verified terms to the notice, [website](../web/en-us/privacy/index.html), store disclosures and [release plan](CAMPUS-AWS.md). The website currently describes server photo copies for internal testers and describes OpenAI for profile assistance. Neither describes this student path completely.
 
-Run `python3 -B -m unittest tools.test_campus_sources` to compare this inventory with the Swift and SQL contracts and photo limits. A passing comparison cannot verify account eligibility, provider terms or real device behavior.
+## Offline verification
+
+- `python3 -B -m unittest tools.test_campus_sources` compares the inventory, transfer notices, exclusions and invitation checks with the app and SQL contracts.
+- [Swift and SQL tests](../tools/test_campus_profile.sh) run in both student and internal modes with `--sql` and a local PGlite installation. They cover the 14 source choices, account changes, stale or unavailable choices, the text-only import, photo cutoff, retries and stop persistence.
+- [Admission tests](../aws/campus/profile/test_admission.py) use synthetic identities and a disposable database. They exercise missing, active, paused and expired invitations, disallowed and incomplete scopes, cross-account denial, withdrawal before admission and revocation during provider work. They do not verify hosted storage rules, real provider terms or a physical device.
