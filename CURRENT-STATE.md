@@ -1,6 +1,8 @@
 # Written — current state
 
-Updated 2026-12-27 · Branch `main` · Digital-only campus release preparation following `63c41bd`. Both [semantic checks](https://github.com/Shinghei98/Written/actions/runs/52066905146) and the [unsigned campus archive](https://github.com/Shinghei98/Written/actions/runs/52066905034) passed on that base. Internal TestFlight remains at 90 from `1154051`.
+Updated 2026-12-27 · Branch `main` · Digital-only campus code at `75e81bc`. Internal TestFlight remains at 90 from `1154051`.
+
+The [database replay](https://github.com/Shinghei98/Written/actions/runs/52085805625/job/161052858699) passed on that revision. The [semantic integration manifest](semantic/integration/written_repository_baseline.json) records the reviewed changes to student imports, photo selection and queue polling. The vault writer and semantic source allowlist are unchanged. The local suite passed with 952 tests and 21 skips. The deterministic demo and compiled contract check passed.
 
 **The campus pilot is disabled.** The [deployed profile and sticker images](aws/campus/release-verified.json) passed fresh ECR Basic OS package scans with zero Critical and High findings. Both stacks reported UPDATE_COMPLETE. The profile, pet and city task definitions use the verified digests. Both scheduled rules remain disabled, with zero running or pending tasks and zero services. The temporary builder was deleted. The private alert inbox and ten alarms remain active. No model calls, student enrollment or key changes in this release. See [closed state](aws/campus/pilot-closed.json).
 
