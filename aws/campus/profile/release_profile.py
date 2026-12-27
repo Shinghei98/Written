@@ -43,7 +43,7 @@ def validate(account, project, vpc, subnets, image, secrets, alert_topic, armed)
         raise ValueError("invalid-pilot-alert-topic")
 
 
-def worker_resources(account, vpc, image, secrets, minutes, armed):
+def worker_resources(account, vpc, image, secrets, minutes, armed, pool_id=None):
     worker = us_role(account)
     worker_policy, = worker["Properties"]["Policies"]
     worker_policy["PolicyName"] = "ProfileUSRuntime"
@@ -61,6 +61,8 @@ def worker_resources(account, vpc, image, secrets, minutes, armed):
         for definition in (worker, pull):
             del definition["Properties"]["Policies"]
     env = dict(MODE=PIPELINE, REF=PILOT_PROJECT, POOLER=POOLER)
+    if pool_id is not None:
+        env.update(POOL="event-v1", POOL_ID=pool_id, POOL_MINUTES=str(minutes))
     container = dict(
         Name="profile", Image=image, Essential=True, User="65534:65534", StopTimeout=120,
         # GNU timeout bounds a running worker even when EventBridge is off.
@@ -107,15 +109,17 @@ def monitors(topic):
 
 
 def render(*, account, project, vpc, subnets, image, secrets, alert_topic=None, max_active=1,
-           max_minutes=45, armed=False, shared_pool=False):
+           max_minutes=45, armed=False, shared_pool=False, pool_id=None):
     """Create one stack with no invocation grants by default. Arming never enables the clock."""
     validate(account, project, vpc, subnets, image, secrets, alert_topic, armed)
-    profile_dispatch.limits(max_active, max_minutes)
-    resources = worker_resources(account, vpc, image, secrets, max_minutes, armed)
+    profile_dispatch.limits(max_active, max_minutes, pool_id)
+    resources = worker_resources(account, vpc, image, secrets, max_minutes, armed, pool_id)
     variables = dict(PROFILE_TARGET="armed-pilot" if armed else "disabled", PROJECT=project,
                      CLUSTER=att("Cluster"), GROUP=att("Group", "GroupId"), SUBNETS=",".join(subnets),
                      PROFILE_TASK=ref("Task"), DISPATCH_SECRET=secrets["dispatch"],
                      MAX_ACTIVE=str(max_active), MAX_MINUTES=str(max_minutes))
+    if pool_id is not None:
+        variables["PROFILE_POOL_ID"] = pool_id
     resources.update(dispatch_task.dispatcher_resources(account, variables, [att("Pull"), att("Worker")],
         enabled=False, reserved=armed, armed=armed,
         task_arns=f"arn:aws:ecs:{REGION}:{account}:task/{FAMILY}/*"))
@@ -126,7 +130,7 @@ def render(*, account, project, vpc, subnets, image, secrets, alert_topic=None, 
                    Pull=att("Pull"), Worker=att("Worker"), WorkerLogs=ref("WorkerLogs"),
                    Tick=ref("Tick"), Rule=ref("Heartbeat"), DispatchLogs=ref("Logs"))
     return dict(AWSTemplateFormatVersion="2010-09-09", Resources=resources,
-                Description="Written pilot, one admitted profile per task. Schedule disabled.",
+                Description="Written pilot, bounded profile dispatch. Schedule disabled.",
                 Outputs={key: dict(Value=value) for key, value in outputs.items()})
 
 

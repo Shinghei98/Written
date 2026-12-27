@@ -218,3 +218,82 @@ class Template(TestCase):
                      ("pooler","example.com"),("digest","latest"),("anon_arn","RAW_KEY")):
             with self.assertRaises(ValueError):
                 template(**dict(args, **{k:v}))
+
+
+class EventRuntime(TestCase):
+    def setUp(self):
+        self.event = uuid4()
+        self.env = dict(WRITTEN_PROFILE_POOL="event-v1", WRITTEN_PROFILE_POOL_ID=str(self.event),
+                        WRITTEN_PROFILE_POOL_MINUTES="45")
+        self.project = worker.profile_replay.PROJECT
+
+    def test_explicit_binding_or_one_shot(self):
+        self.assertIsNone(worker.event_settings({}, self.project))
+        with patch.object(worker, "PIPELINE", "campus-us-sol61"):
+            self.assertEqual(worker.event_settings(self.env, self.project), (self.event, 45))
+            from profile_dispatch import PILOT_PROJECT
+            self.assertEqual(worker.event_settings(self.env, PILOT_PROJECT), (self.event, 45))
+            with self.assertRaises(ValueError):
+                worker.event_settings(self.env, "x"*20)
+            for key in self.env:
+                with self.assertRaises(ValueError):
+                    worker.event_settings({k:v for k,v in self.env.items() if k != key}, self.project)
+            for change in (dict(WRITTEN_PROFILE_POOL=""), dict(WRITTEN_PROFILE_POOL_ID="0"*32),
+                           dict(WRITTEN_PROFILE_POOL_MINUTES="29"), dict(WRITTEN_PROFILE_POOL_MINUTES="91"),
+                           dict(WRITTEN_PROFILE_POOL_MINUTES="+30")):
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    worker.event_settings({**self.env, **change}, self.project)
+        with patch.object(worker, "PIPELINE", "campus-v1"), self.assertRaises(ValueError):
+            worker.event_settings(self.env, self.project)
+
+    def test_idle_window_polling_and_stop(self):
+        store, stop = Mock(), Mock()
+        stop.is_set.return_value = False
+        lease = {"ticket": str(uuid4()), "data": {"pipeline":"campus-us-sol61"}}
+        store.pool_take.side_effect = [{}, lease, {}, None]
+        with patch.object(worker, "monotonic", return_value=5):
+            self.assertIsNone(worker.await_job(store, self.event, 5, stop))
+            store.pool_take.assert_not_called()
+            self.assertIs(worker.await_job(store, self.event, 10, stop), lease)
+            self.assertIsNone(worker.await_job(store, self.event, 10, stop))
+            self.assertEqual(stop.wait.call_count, 2)
+            stop.is_set.return_value = True
+            self.assertIsNone(worker.await_job(store, self.event, 10, stop))
+            self.assertEqual(store.pool_take.call_count, 4)
+            store.take.assert_not_called()
+
+    def test_never_relaunch_after_failure_drain_or_stop(self):
+        stop = Event()
+        with patch.object(worker, "isolated_turn", side_effect=[10, -9, 10]) as turn:
+            result = worker.run_pool(Mock(), worker.monotonic()+60, stop)
+            self.assertEqual(result, dict(status="held", stage="pool", completed=1))
+            self.assertEqual(turn.call_count, 2)
+            self.assertEqual(worker.run_pool(Mock(), 0, stop)["completed"], 0)
+            stop.set()
+            self.assertEqual(worker.run_pool(Mock(), worker.monotonic()+60, stop)["completed"], 0)
+            self.assertEqual(turn.call_count, 2)
+
+    def test_fresh_process_per_profile_and_redacted_errors(self):
+        # Independent interpreter, no database, SDK, identifiers or network.
+        # A pipe supplies deterministic fixture turns to successive children.
+        code = """
+import os, json, profile_worker as w
+r, q = os.pipe()
+os.write(q, b'ccx')
+os.close(q)
+local_state = []
+def process():
+    print("private helper detail")
+    assert not local_state
+    local_state.append("private owner")
+    if os.read(r, 1) == b'c':
+        return dict(status="complete")
+    raise RuntimeError("private owner")
+print(json.dumps(w.run_pool(process, w.monotonic()+10, w.Event())))
+os.close(r)
+"""
+        raw = subprocess.check_output([sys.executable, "-B", "-c", code], timeout=20,
+            env={"PYTHONPATH":os.pathsep.join(sys.path), "PATH":os.environ["PATH"]}, text=True)
+        self.assertEqual([json.loads(row) for row in raw.splitlines()],
+                         [dict(status="complete"),dict(status="complete"),
+                          dict(status="held",stage="worker"),dict(status="held",stage="pool",completed=2)])

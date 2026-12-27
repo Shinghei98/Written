@@ -1,10 +1,15 @@
 """Print the closed 7e admission patch for 8f6db03. Never connect or apply it."""
+from hashlib import sha256
 from pathlib import Path
 
 
 def render():
     # pg_get_functiondef pins the complete installed definitions, including
     # signatures and security settings. A different deparser must be reviewed.
+    source = Path(__file__).with_name("admission.sql").read_text()
+    request = source.split("create function api.request_campus_profile(", 1)[1].split("as $$", 1)[1].split("$$;", 1)[0]
+    if sha256(request.encode()).hexdigest() != "798bdf3c45de2ab8afdbf2bcd293b840ee9314f4b4a86bc06480976a8a51459c":
+        raise ValueError("Review the revised admission function first")
     readiness = Path(__file__).with_name("closed_readiness.sql").read_text().strip().removesuffix(";")
     return f"""begin;
 set local lock_timeout='3s';
@@ -20,6 +25,7 @@ declare
     target regprocedure;
     expected text;
     original text;
+    old_source text;
     revised text;
     owner_id oid;
     grants aclitem[];
@@ -46,15 +52,20 @@ begin
         ('api.revoke_campus_profile(uuid)'::regprocedure,
          'ab10d9a81a2426b1063c149fd6d1705f3fe8122459b5f1ea58656d639e3a8600')
     loop
-        select pg_get_functiondef(p.oid),p.proowner,p.proacl into strict original,owner_id,grants
+        select pg_get_functiondef(p.oid),p.prosrc,p.proowner,p.proacl
+          into strict original,old_source,owner_id,grants
           from pg_proc p where p.oid=target;
         if encode(sha256(convert_to(original,'UTF8')),'hex') is distinct from expected
            or owner_id<>'postgres'::regrole or grants is null
            or exists(select from aclexplode(grants) where grantee not in (owner_id,'authenticated'::regrole)
                        or is_grantable)
         then raise exception 'Unexpected installed function or access for %',target; end if;
-        revised:=replace(original,'private.active_personality_input(me,p_import_id)',
-                                  'private.active_personality_reply(me,p_import_id)');
+        if target='api.request_campus_profile(uuid,jsonb,text[],text)'::regprocedure then
+            revised:=replace(original,old_source,$reviewed${request}$reviewed$);
+        else
+            revised:=replace(original,'private.active_personality_input(me,p_import_id)',
+                                      'private.active_personality_reply(me,p_import_id)');
+        end if;
         if revised=original then raise exception 'Missing eligibility check for %',target; end if;
         execute revised;
         if not exists(select from pg_proc p where p.oid=target and p.proowner=owner_id

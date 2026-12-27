@@ -59,7 +59,7 @@ def projections(tick):
     return output
 
 
-def with_spending(scripts, count):
+def with_spending(scripts, count, *, closed_overlays=()):
     """Install the closed overlay before seeding this disposable fixture.
 
     Use exactly three synthetic units per student. No art or real prices.
@@ -69,7 +69,7 @@ def with_spending(scripts, count):
     campus = Path(__file__).resolve().parents[1]
     overlay = [path.read_text() for path in (
         next(MIGRATIONS.glob("0549_*.sql")), campus/"dispatch/pilot_art.sql",
-        campus/"budget/spending.sql")]
+        campus/"budget/spending.sql", *closed_overlays)]
     overlay.append(f"""
         insert into private.campus_spend_month(month_start,enabled,ceiling,per_student,approval)
             values(private.spend_month(),true,{3*count},3,gen_random_uuid());

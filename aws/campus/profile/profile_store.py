@@ -37,6 +37,15 @@ class Store:
             raise PermissionError("profile-pipeline")
         return job
 
+    def pool_take(self, event_id):
+        """No ticket while waiting. A null result retires the process."""
+        if self.pipeline != "campus-us-sol61":
+            raise PermissionError("profile-pipeline")
+        job = self._scalar("select private.campus_profile_pool_take(%s)", (event_id,))
+        if job is not None and job != {} and job["data"].get("pipeline") != self.pipeline:
+            raise PermissionError("profile-pipeline")
+        return job
+
     def guard(self, ticket, action, phase=None):
         return self._scalar("select private.campus_profile_guard(%s,%s,%s::integer)",
                             (ticket, action, phase))

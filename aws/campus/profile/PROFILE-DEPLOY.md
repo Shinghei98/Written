@@ -1,6 +1,6 @@
 # Ordinary campus profile deployment
 
-[release_profile.py](release_profile.py) renders a single CloudFormation stack for Written's pilot in us-east-1. It performs no network calls. The stack has a dedicated ECS cluster, a one-shot Fargate worker, isolated execution and task roles and a disabled one-minute rule. The renderer pins the US Sol 6.1 and Luna route. It cannot select a staging project, replay mode or arbitrary entry point.
+[release_profile.py](release_profile.py) renders a single CloudFormation stack for Written's pilot in us-east-1. It performs no network calls. The stack has a dedicated ECS cluster, a Fargate worker that defaults to one job per task, isolated execution and task roles and a disabled one-minute rule. The renderer pins the US Sol 6.1 and Luna route. It cannot select a staging project, replay mode or arbitrary entry point.
 
 **Leave the pilot unarmed until live model access is confirmed.** The [last US probe](../inference/us-access.json) received HTTP 403. Positive quotas alone do not establish access. Verify model access, costs, retention, routing isolation and consent with an authorized canary before opening enrollment.
 
@@ -148,3 +148,13 @@ gate flags and inventory together. Both queries support read-only sessions
 and neither triggers an alarm or claims a job.
 
 Install the [pilot sticker gate](../dispatch/pilot_art.sql) before opening either artwork lane. Keep the database caps at zero until worker credentials and alarms pass. A profile grant alone does not authorize a pet portrait.
+
+## Scheduled event pool
+
+This optional path is source only. The existing disabled release still runs once per task. The Lambda concurrency lock named `--shared-pool` is independent of profile reuse.
+
+1. Keep all access closed. For a reviewed upgrade use [upgrade_admission.py](upgrade_admission.py) against its pinned predecessor. Check the original [closed snapshot](closed_readiness.sql) before installing [spending](../budget/spending.sql), then [pool claims](warm_pool.sql) and [pool dispatch](warm_dispatch.sql) once, in order. Review the SELECT from [pool_readiness.py](pool_readiness.py) and require all 15 flags. An absent overlay must fail this check.
+2. For a separately approved rehearsal, build and scan the worker, then bind one fresh nonzero canonical UUID as `pool_id` in the renderer input. Match `max_active` (1–16) to the database event and set `max_minutes` (30–90) for each task. Omitting the ID preserves single-job behavior. Both template variants leave scheduling off. Never run an older dispatcher against the pool.
+3. Set an explicit event end, finite task launch allowance, job allowance, per-minute pace, rates, and spend limits before opening. Prewarm about 15 minutes ahead. The dispatcher requests at most eight starts per tick. Unknown launches consume capacity. Inventory can lag. The database separately fences active claims and spaces them globally. A launch or heartbeat alone cannot admit a profile. Verify healthy slots and actual headroom before opening invitations.
+4. A worker polls every two seconds and uses a fresh child for each job. No new claims in the final 15 minutes of an event or task. After the last job, the slot retires. The task timeout is the backstop. A pause blocks new claims. Shortening or removing the event also cuts existing authorization. In an emergency stop new admissions and sends, disable the rule, stop tasks, verify zero pending and running, and reconcile every possibly submitted attempt before restarting. Do not reissue a ticket or refund a missing response.
+5. Run [the contention rehearsal](../recovery/pool_race.py) through [the operations suite](../../../tools/test_campus_operations.sh). Independently measure hosted worker startup, real model throughput, throttling, drain and zero idle compute before selecting capacity.

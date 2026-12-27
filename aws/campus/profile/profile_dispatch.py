@@ -1,4 +1,4 @@
-"""One launch at most per minute. No event fields select work or a target."""
+"""One bounded batch per tick. Only trusted deployment settings select a pool."""
 from base64 import urlsafe_b64decode
 from contextlib import closing
 from datetime import datetime
@@ -15,7 +15,14 @@ PILOT_PROJECT = "fwnezkbesjoazlpaflbq"
 PILOT_FAMILY = "written-campus-pilot-profile"
 
 
-def limits(active, minutes):
+def limits(active, minutes, pool_id=None):
+    if pool_id is not None:
+        if (not isinstance(pool_id, str)
+                or not re.fullmatch(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", pool_id)
+                or not pool_id.strip("0-") or type(active) is not int or not 1 <= active <= 16
+                or type(minutes) is not int or not 30 <= minutes <= 90):
+            raise ValueError("invalid-pool")
+        return active, minutes
     if type(active) is not int or type(minutes) is not int or not 1 <= active <= 4 or not 15 <= minutes <= 90:
         raise ValueError("invalid-limits")
     return active, minutes
@@ -39,8 +46,8 @@ def settings(env):
         if (env.get("PROFILE_TARGET") != "armed-pilot" or env.get("AWS_REGION") != REGION
                 or not cluster.endswith(":cluster/" + PILOT_FAMILY)):
             raise ValueError("pilot-not-armed")
-        limits(int(env["MAX_ACTIVE"]), int(env["MAX_MINUTES"]))
-    elif "PROFILE_TARGET" in env:
+        limits(int(env["MAX_ACTIVE"]), int(env["MAX_MINUTES"]), env.get("PROFILE_POOL_ID"))
+    elif "PROFILE_TARGET" in env or "PROFILE_POOL_ID" in env:
         raise ValueError("wrong-project")
     path = "pilot/profile/dispatch" if pilot else r"staging/profile/dispatch(?:-[0-9a-f]{8})?"
     family = PILOT_FAMILY if pilot else r"[a-zA-Z0-9_-]+"
@@ -68,7 +75,7 @@ def _public_key(key, project):
     return claims.get("role") == "anon" and claims.get("ref") == project and "sub" not in claims
 
 
-def demand(project, secret, *, heartbeat=False):
+def demand(project, secret, *, heartbeat=False, pool_id=None, active=0):
     # Read AWSCURRENT on each invocation. The secret never enters events, tasks or logs.
     raw = client("secretsmanager").get_secret_value(SecretId=secret, VersionStage="AWSCURRENT")
     cfg = json.loads(raw["SecretString"])
@@ -78,8 +85,12 @@ def demand(project, secret, *, heartbeat=False):
         raise ValueError("invalid-secret")
     with closing(HTTPSConnection(host, timeout=6)) as conn:
         route = "/rest/v1/rpc/written_profile_heartbeat" if heartbeat else "/rest/v1/rpc/written_profile_dispatch"
+        params = {"p_token": cfg["token"]}
+        if pool_id is not None:
+            route = "/rest/v1/rpc/written_profile_pool_dispatch"
+            params.update(p_event=pool_id, p_active=active)
         conn.request("POST", route,
-                     body=json.dumps({"p_token": cfg["token"]}).encode(),
+                     body=json.dumps(params).encode(),
                      headers={"apikey": cfg["key"], "Content-Type": "application/json"})
         reply = conn.getresponse()
         if reply.status != 200:
@@ -88,7 +99,10 @@ def demand(project, secret, *, heartbeat=False):
         if len(raw) > 64:
             raise ValueError("oversized-demand")
         due = json.loads(raw)
-        if type(due) is not bool:
+        if pool_id is not None:
+            if type(due) is not int or not 0 <= due <= 8:
+                raise ValueError("invalid-pool-demand")
+        elif type(due) is not bool:
             raise ValueError("invalid-demand")
         return due
 
@@ -134,23 +148,38 @@ def dispatch(project, secret, cluster, task, network):
     listing = ecs.list_tasks(cluster=cluster, startedBy=started_by)
     if not isinstance(listing["taskArns"], list):
         raise ValueError("invalid-list")
+    event_id = os.environ.get("PROFILE_POOL_ID") if pilot else None
     if pilot:
-        if pilot_full(ecs, listing, cluster, task, int(os.environ["MAX_ACTIVE"]), int(os.environ["MAX_MINUTES"])):
-            # Keep admission liveness fresh without spending a launch. A
-            # heartbeat response can never authorize another task.
+        limit = int(os.environ["MAX_ACTIVE"])
+        full = pilot_full(ecs, listing, cluster, task, limit, int(os.environ["MAX_MINUTES"]))
+        if full and event_id is None:
             demand(project, secret, heartbeat=True)
             return "active"
     elif listing["taskArns"] or listing.get("nextToken"):
         return "active"
-    # The RPC debits a bounded signal. A busy slot must not spend one.
-    if not demand(project, secret):
-        return "idle"
-    result = ecs.run_task(cluster=cluster, taskDefinition=task, launchType="FARGATE", count=1,
+    if event_id is not None:
+        # Even when full, sweep lost leases and refresh the heartbeat. SQL
+        # limits launches separately from the claims made by running tasks.
+        active = len(listing["taskArns"])
+        count = demand(project, secret, pool_id=event_id, active=active)
+        if type(count) is not int or not 0 <= count <= min(8, limit-active):
+            raise ValueError("unapproved-batch")
+        if not count:
+            return "active" if full else "idle"
+        token = f"pool-{event_id}-{int(time()) // 60}"
+    else:
+        if not demand(project, secret):
+            return "idle"
+        count = 1
+        token = f"{started_by}-{int(time()) // 60}"
+    result = ecs.run_task(cluster=cluster, taskDefinition=task, launchType="FARGATE", count=count,
                           networkConfiguration=network, enableExecuteCommand=False,
-                          startedBy=started_by, clientToken=f"{started_by}-{int(time()) // 60}")
-    launched, = result["tasks"]
-    if (result.get("failures") or not launched.get("taskArn") or launched.get("clusterArn") != cluster
-            or launched.get("taskDefinitionArn") != task):
+                          startedBy=started_by, clientToken=token)
+    launched = result["tasks"]
+    if (result.get("failures") or len(launched) != count
+            or len({t.get("taskArn") for t in launched}) != count
+            or any(not t.get("taskArn") or t.get("clusterArn") != cluster
+                   or t.get("taskDefinitionArn") != task for t in launched)):
         raise ValueError("invalid-task")
     return "started"
 

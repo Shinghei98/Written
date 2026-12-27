@@ -206,3 +206,80 @@ class PilotTick(TestCase):
         self.deny()
         self.ecs.stop_task.assert_not_called()
         self.assertEqual(self.output.getvalue(), "")
+
+
+EVENT = "ad245071-887a-455d-a55c-c24c289ca70b"
+
+
+class PoolTemplate(TestCase):
+    def test_event_stays_closed_and_requires_bounded_settings(self):
+        res = properties(dict(TARGET, pool_id=EVENT, max_active=16))
+        self.assertEqual(res['Heartbeat']['State'], 'DISABLED')
+        self.assertNotIn('Permit', res)
+        self.assertNotIn('Policies', res['Worker'])
+        self.assertNotIn('ecs:RunTask', json.dumps(res))
+        self.assertEqual(res['Tick']['Environment']['Variables']['PROFILE_POOL_ID'], EVENT)
+        env = {i['Name']: i['Value'] for i in res['Task']['ContainerDefinitions'][0]['Environment']}
+        self.assertEqual(env['WRITTEN_PROFILE_POOL_ID'], EVENT)
+        self.assertEqual(env['WRITTEN_PROFILE_POOL'], 'event-v1')
+        self.assertEqual(env['WRITTEN_PROFILE_POOL_MINUTES'], '45')
+        for bad in (dict(pool_id=''), dict(pool_id='00000000-0000-0000-0000-000000000000'),
+                    dict(pool_id=False), dict(max_active=17), dict(max_minutes=29)):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                properties(dict(dict(TARGET, pool_id=EVENT), **bad))
+
+
+class PoolTick(TestCase):
+    setUp = PilotTick.setUp
+    inventory = PilotTick.inventory
+
+    def test_bounded_replenishment_and_heartbeat(self):
+        with patch.dict(os.environ, PROFILE_POOL_ID=EVENT, MAX_ACTIVE="16"):
+            self.demand.return_value = 8
+            self.ecs.run_task.return_value = dict(tasks=[worker(i) for i in range(8)])
+            self.assertEqual(self.tick.handler({"count":99, "event":"ignored"}, None), "started")
+            self.demand.assert_called_once_with(release.PILOT_PROJECT, SECRETS["dispatch"], pool_id=EVENT, active=0)
+            args = self.ecs.run_task.call_args.kwargs
+            self.assertEqual(args["count"], 8)
+            self.assertNotIn("overrides", args)
+            self.assertFalse(args["enableExecuteCommand"])
+            self.inventory(*(worker(i) for i in range(16)))
+            self.demand.return_value = 0
+            self.assertEqual(self.tick.handler({}, None), "active")
+            self.assertEqual(self.demand.call_args.kwargs["active"],16)
+            self.assertEqual(self.ecs.run_task.call_count,1)
+
+    def test_pool_rejects_bad_demand_and_partial_launch(self):
+        with patch.dict(os.environ, PROFILE_POOL_ID=EVENT):
+            self.inventory(worker(1))
+            for number in (True, False, -1, 2, 9, "1"):
+                with self.subTest(number=number), self.assertRaises(RuntimeError):
+                    self.demand.return_value = number
+                    self.tick.handler({}, None)
+            self.ecs.run_task.assert_not_called()
+            self.inventory()
+            self.demand.return_value = 2
+            for tasks in ([worker(1)], [worker(1), worker(1)]):
+                self.ecs.run_task.return_value = dict(tasks=tasks)
+                with self.assertRaises(RuntimeError):
+                    self.tick.handler({}, None)
+
+    def test_pool_http_contract(self):
+        self.demand.side_effect = self.rpc
+        config = dict(url="https://" + release.PILOT_PROJECT + ".supabase.co",
+                      key="sb_publishable_fixture", token="f"*64)
+        self.ecs.get_secret_value.return_value = {"SecretString":json.dumps(config)}
+        with patch.dict(os.environ, PROFILE_POOL_ID=EVENT), patch.object(self.tick,"HTTPSConnection") as https:
+            conn = https.return_value
+            reply = conn.getresponse.return_value
+            reply.status = 200
+            for value in (b"true", b"9", b"1.0", b"-1"):
+                reply.read.return_value = value
+                with self.assertRaises(RuntimeError):
+                    self.tick.handler({},None)
+            self.ecs.run_task.assert_not_called()
+            reply.read.return_value = b"1"
+            self.assertEqual(self.tick.handler({},None), "started")
+            self.assertEqual(conn.request.call_args.args, ("POST","/rest/v1/rpc/written_profile_pool_dispatch"))
+            self.assertEqual(json.loads(conn.request.call_args.kwargs["body"]),
+                             {"p_token":"f"*64, "p_event":EVENT, "p_active":0})

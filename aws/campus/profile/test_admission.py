@@ -358,6 +358,69 @@ class Admission(AdmissionFixture):
         self.assertEqual(self.sql("select from private.personality_jobs where user_id=$1", [self.owner]), [])
         self.assertEqual(self.sql("select jobs_left from private.campus_profile_routes"), [{"jobs_left":1}])
 
+    def test_lost_capacity_after_snapshot_restores_all_owner_data(self):
+        # A local trigger simulates a control change after the initial unlocked
+        # check. SQL failures here must roll back even a superseded held run.
+        self.enable()
+        self.sql("""insert into public.source_connections(user_id,source,record_count,last_distilled_at)
+                     values ($1,'photos',0,now())""", [self.owner])
+        request = dict(sources=SOURCES+["photos"], manifest=dict(
+            visibility="visible-only-v1", selection="visible-library-v1", photos=[], count=0))
+        for held in (False, True):
+            for change in ("delete from private.campus_profile_dispatch",
+                           "update private.campus_profile_dispatch set remaining=0",
+                           "update private.campus_profile_dispatch set last_tick=null",
+                           "delete from private.campus_profile_budget",
+                           "update private.campus_profile_budget set jobs_left=0",
+                           "update private.campus_profile_budget set seconds_per_start=3600"):
+                with self.subTest(held=held, change=change):
+                    self.sql("begin")
+                    try:
+                        if held:
+                            self.sql("""insert into private.personality_jobs(user_id,import_id,revision,ready_at)
+                                        values($1,gen_random_uuid(),repeat('a',64),now())""", [self.owner])
+                            self.sql("""insert into private.campus_profile_runs(user_id,import_id,revision,
+                                        sources,authorized_until,call_limit,pipeline,state)
+                                        select user_id,import_id,revision,array['chatgpt'],now()+interval '1 hour',
+                                           2,'campus-us-sol61','held'
+                                        from private.personality_jobs where user_id=$1""", [self.owner])
+                        self.sql(f"""
+                            create function private.fixture_race() returns trigger language plpgsql as $$
+                            begin {change}; return new; end $$;
+                            create trigger fixture_race after insert or update on private.personality_jobs
+                                for each row execute function private.fixture_race();
+                        """)
+                        self.assertEqual(self.request(**request), "unavailable")
+                        state, = self.sql("""select
+                            (select count(*)::int from private.personality_jobs where user_id=$1) jobs,
+                            (select count(*)::int from private.campus_profile_runs
+                                where user_id=$1 and state='held' and revision=repeat('a',64)) held,
+                            (select count(*)::int from private.personality_photo_inputs where user_id=$1) photos,
+                            (select count(*)::int from private.campus_profile_consent where user_id=$1) grants,
+                            (select jobs_left from private.campus_profile_routes where user_id=$1) remaining""",
+                            [self.owner])
+                        self.assertEqual(state, dict(jobs=int(held), held=int(held), photos=0, grants=0, remaining=1))
+                        self.assertEqual(self.budget(), dict(jobs_left=1, calls_left=3))
+                    finally:
+                        self.sql("rollback")
+        self.assertEqual(self.request(**request), "queued")
+
+    def test_already_saturated_window_does_not_prepare_a_snapshot(self):
+        self.enable()
+        self.sql("begin")
+        try:
+            # One hour is too short for a start and its reserved finish interval.
+            self.sql("""
+                update private.campus_profile_budget set seconds_per_start=3600;
+                create or replace function api.request_personality_analysis(p_import_id uuid,p_photo_manifest jsonb)
+                returns boolean language plpgsql set search_path='' as $$
+                begin raise exception 'Unexpected snapshot preparation'; end $$;
+            """)
+            self.assertEqual(self.request(), "unavailable")
+            self.assertEqual(self.budget(), dict(jobs_left=1, calls_left=3))
+        finally:
+            self.sql("rollback")
+
     def test_backlog_rechecks_signal_and_time_limits_before_charging(self):
         self.enable()
         other, batch = str(uuid4()), str(uuid4())
@@ -573,9 +636,7 @@ class AdmissionUpgrade(TestCase):
         # Recreate the pinned 8f6db03 definitions in this disposable fixture.
         expected = definitions()
         self.assertEqual(len(expected), 2)
-        for row in expected:
-            app.sql(row["body"].replace("private.active_personality_reply(me,p_import_id)",
-                                        "private.active_personality_input(me,p_import_id)"))
+        app.sql((contract.HERE / "fixtures" / "admission_8f6db03.sql.txt").read_text())
         before = definitions()
         self.assertTrue(all(app.snapshot().values()))
 

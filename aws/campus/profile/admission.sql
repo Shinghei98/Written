@@ -208,30 +208,36 @@ begin
        or exists(select from private.campus_profile_runs r where r.user_id=me and r.state in ('queued','running')
            and private.campus_profile_eligible(r)) then return next; return; end if;
     state:='unavailable';
-    -- Serialize the backlog snapshot with both other admissions and launch debits.
-    select * into dispatcher from private.campus_profile_dispatch where singleton
-        and pipeline='campus-us-sol61' and enabled_until>clock_timestamp()
-        and last_tick>clock_timestamp()-interval '3 minutes' and remaining>0 for update;
-    if not found or route.jobs_left=0 then return next; return; end if;
-    select * into budget from private.campus_profile_budget where singleton
-        and opens_at<=clock_timestamp() and closes_at>clock_timestamp() and jobs_left>0 for update;
-    if not found then return next; return; end if;
+    -- When the backlog is already full, avoid building snapshots just to
+    -- discard them. This unlocked read can only refuse. Recheck every limit
+    -- at the locked reservation below, including any newly arrived work.
     as_of:=clock_timestamp();
-    deadline:=least(route.expires_at,budget.closes_at,dispatcher.enabled_until,as_of+interval '2 hours');
-    -- Keep a signal for each queued import and each live pre-send attempt
-    -- that could be requeued. Charge all active jobs against predicted time
-    -- and leave one interval after the last start for work to finish.
-    select count(*) filter(where r.calls=0),count(*) into waiting,outstanding
-      from private.campus_profile_runs r
-     where r.pipeline='campus-us-sol61' and r.state in ('queued','running')
-       and r.authorized_until>as_of;
-    if waiting>=dispatcher.remaining
-       or as_of+make_interval(secs=>(outstanding+2)*budget.seconds_per_start)>deadline
-       then return next; return; end if;
+    if route.jobs_left=0 or not exists(
+        select from private.campus_profile_dispatch d
+        join private.campus_profile_budget b using(singleton)
+        where d.singleton and d.pipeline='campus-us-sol61' and d.enabled_until>as_of
+          and d.last_tick>as_of-interval '3 minutes' and d.remaining>0
+          and b.opens_at<=as_of and b.closes_at>as_of and b.jobs_left>0
+          and (select count(*) filter(where r.calls=0)<d.remaining
+                   and as_of+make_interval(secs=>(count(*)+2)*b.seconds_per_start)
+                       <=least(route.expires_at,b.closes_at,d.enabled_until,as_of+interval '2 hours')
+                 from private.campus_profile_runs r
+                where r.pipeline='campus-us-sol61' and r.state in ('queued','running')
+                  and r.authorized_until>as_of)
+    ) then return next; return; end if;
+    -- Superseding an existing job can delete even a stale running row via
+    -- campus_profile_reset. Take dispatch first in that case, as lease
+    -- recovery does. New owners can prepare their private cutoff in parallel:
+    -- the route and source locks exclude same-owner enqueues, and no job or
+    -- run is visible to a worker until this transaction commits.
+    if exists(select from private.personality_jobs where user_id=me) then
+        perform from private.campus_profile_dispatch where singleton for update;
+        if not found then return next; return; end if;
+    end if;
     -- Use the same snapshot as the normal phone. A refused reservation rolls
     -- back the cutoff, supersession and job together with the consent record.
     if api.request_personality_analysis(p_import_id,p_photo_manifest) is not true then
-        state:='denied'; return next; return;
+        raise sqlstate 'P0551';
     end if;
     select * into strict job from private.personality_jobs where user_id=me for update;
     if job.import_id<>p_import_id or job.completed_at is not null then raise sqlstate 'P0550'; end if;
@@ -248,11 +254,35 @@ begin
          and case when o.metadata->>'size' ~ '^[1-9][0-9]{0,6}$'
                   then (o.metadata->>'size')::bigint<=5242880 else false end
      where i.user_id=me;
-    if n>budget.max_photos or bytes>budget.max_bytes or n<>(select count(*) from private.personality_photo_items where user_id=me)
+    if n<>(select count(*) from private.personality_photo_items where user_id=me)
        then raise sqlstate 'P0550'; end if;
     -- At most 25 photos per Luna call, one global Sol call and one city check.
     reserve:=2+(n+24)/25;
-    if budget.calls_left<reserve or deadline<=clock_timestamp() then raise sqlstate 'P0550'; end if;
+    -- No early returns after snapshot creation. A refusal has to undo the
+    -- entire cutoff and job. Lock in dispatch then budget order and sample the
+    -- clock after any wait. Count the backlog while launch debits are fenced.
+    select * into dispatcher from private.campus_profile_dispatch where singleton for update;
+    if not found then raise sqlstate 'P0550'; end if;
+    select * into budget from private.campus_profile_budget where singleton for update;
+    if not found then raise sqlstate 'P0550'; end if;
+    as_of:=clock_timestamp();
+    deadline:=least(route.expires_at,budget.closes_at,dispatcher.enabled_until,as_of+interval '2 hours');
+    if dispatcher.pipeline<>'campus-us-sol61' or dispatcher.remaining=0
+       or dispatcher.last_tick is null or dispatcher.last_tick<=as_of-interval '3 minutes'
+       or budget.opens_at>as_of or budget.jobs_left=0 or budget.calls_left<reserve
+       or n>budget.max_photos or bytes>budget.max_bytes
+       then raise sqlstate 'P0550'; end if;
+    -- Keep a signal for each queued import and each live pre-send attempt
+    -- that could be requeued. Charge all active jobs against predicted time
+    -- and leave one interval after the last start for work to finish.
+    select count(*) filter(where r.calls=0),count(*) into waiting,outstanding
+      from private.campus_profile_runs r
+     where r.pipeline='campus-us-sol61' and r.state in ('queued','running')
+       and r.authorized_until>as_of;
+    if waiting>=dispatcher.remaining
+       or as_of+make_interval(secs=>(outstanding+2)*budget.seconds_per_start)>deadline
+       or deadline<=clock_timestamp()
+       then raise sqlstate 'P0550'; end if;
     update private.campus_profile_routes set jobs_left=jobs_left-1 where user_id=me;
     update private.campus_profile_budget set calls_left=calls_left-reserve,jobs_left=jobs_left-1 where singleton;
     insert into private.campus_profile_consent(user_id,import_id,policy,sources,revision,granted_at,valid_until,reserved_calls)

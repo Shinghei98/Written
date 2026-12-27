@@ -2,6 +2,8 @@
 
 Reviewed the December 27, 2026 student candidate at `03fb17b`. The [website supplement and store worksheet](CAMPUS-DISCLOSURE-DRAFT.md) remain unpublished. The student app now shows a source-specific notice before saving. No public policy, server grants or enrollment settings changed.
 
+The local 1.0.2 (92) student archive includes this revision and the updated notebook and Story layouts. Apple Development signatures, bundle and team identifiers, the notification extension, push environment and debug symbols were verified. Test invitation, account switching, withdrawal and photo selection on the distribution candidate before inviting students. No build was uploaded.
+
 ## Student copy for review
 
 **Before connecting.** Joining is optional. Written saves the information you connect and your pasted Personality reply in your account using Supabase in the United States. Some connections also save copies of source records. Saving happens before you decide about AI analysis. Review the information on each connection screen and leave out anything you do not want to share. Avoid other people’s private information.
