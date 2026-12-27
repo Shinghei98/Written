@@ -1,6 +1,6 @@
 # Written’s campus launch on AWS
 
-**WashU · 26 December 2026 · AWS migration decision and proposed release criteria**
+**WashU · 27 December 2026 · AWS migration decision and proposed release criteria**
 
 **Keep Supabase. Move profile inference and generated stickers to AWS.** The dedicated [AWS staging environment](../aws/campus/README.md) passed three one-off Fargate checks and a [connected import rehearsal](../aws/campus/integration/verified.json) with a disposable database. The rehearsal exercised real application code using synthetic model responses. The [hosted Supabase rehearsal](../aws/campus/hosted/verified.json) passed with synthetic outputs. The regional Luna and Sol 6.2 agreements are active. [Live Bedrock checks](../aws/campus/inference/access.json) returned HTTP 401 for both Luna and Sol after activation. The account has zero input and output tokens per minute for both models on Mantle. AWS Support received separate requests for account access and test quotas of 50,000 input and 10,000 output tokens per minute per model. The requested input quota is below the measured size of a typical full Sol call. Both cases were unassigned after the 26 December follow-ups with the 403 request IDs. On 26 December, the [US cross-region test](../aws/campus/inference/us-access.json) found nonzero quotas for Luna and Sol 6.1, but the final requests both returned HTTP 403. Resolve account access before any rollout. Staging has processed no student data. Keep the current pilot on its existing Mac inference worker until cutover. Leave both Mac artwork consumers off. [Live sticker tests](../aws/campus/hosted/stickers-recheck.json) passed for a description-only pet and St. Louis. Photo-based pet delivery remains open. Verify the [separate ECS services](../aws/stickers/README.md#verify-the-aws-pet-worker) against stable hosted connections before cutover. The phone keeps rendering Music, Hobby and bundled artwork.
 
@@ -94,6 +94,20 @@ Two 1 vCPU / 2 GiB profile tasks and two 0.5 vCPU / 1 GiB art tasks running 730 
 With one private image per student and 250 city jobs, the $3,000 reference leaves about $0.79 per image job before reserve. At the base mix an extra full run costs about $0.91 before reserve and any new art. A new hometown or notebook open must never trigger a full profile rebuild. The calculator’s $3,000 comparison is an editable reference. No spending limit has been approved. Track actual dollars per completed investigation, per accepted image and per activated student.
 
 ## Capacity and admission control
+
+### Scheduled campus sessions · 7e
+
+**Decision, December 27.** Prewarm AWS profile workers about 15 minutes before a scheduled pilot session. Confirm ready capacity before invitations. Aim to pick up each ready import immediately. Measure upload, admission, queue wait, inference and publication separately. At the end of the session, stop accepting new jobs, drain authorized work and return to zero. Use on-demand workers outside events.
+
+The [dispatcher](../aws/campus/profile/profile_dispatch.py) currently starts at most one task per minute, and the [worker](../aws/campus/profile/profile_worker.py) exits after one attempt. The disabled release cannot yet provide this pool. Before using it, test the following in isolation.
+
+- Set a finite event window, worker count, starts per minute and compute budget. Verify headroom for the actual 1 vCPU and 4 GiB [profile task](../aws/campus/profile/release_profile.py), database connections, and approved Luna and Sol quotas. The older 2 GiB examples above are cost scenarios.
+- Count only ready workers. Wait without holding a user ticket. Require a fresh dispatcher heartbeat, per-job authorization and a spending reservation for each pickup. Use fresh per-owner storage and provider state. Pause on throttle or stale heartbeat. Reconcile expired leases even when the pool is full.
+- Stop admitting work before task expiry. Prove drain, emergency stop and return to zero. Stagger starts if fewer slots are ready than the measured arrival rate needs.
+
+The [offline rehearsal](../aws/campus/recovery/README.md) tests the first 25 students. Eight and sixteen slots are scenarios. Choose the final count from hosted measurements under the approved limits. No live resources or enrollment were authorized by this decision.
+
+### Planning assumptions
 
 Count **ready imports**, independently of registrations. Start the compute clock when the server accepts the snapshot. Track the time from tapping Connect to acceptance separately. At 175 MB per student, a steady 5 megabits/s upload alone takes about 4 minutes 40 seconds. Fifty such uploads spread across half an hour average about 39 megabits/s in aggregate, before overhead and retransmissions. A 5,000-photo library can take over 23 minutes on that link. The snapshot can finish earlier.
 

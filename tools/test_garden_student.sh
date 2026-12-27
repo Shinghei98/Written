@@ -19,6 +19,16 @@ for check in identity hobby notebook pet sticker_layout; do
     "$scratch/$check"
 done
 
+# Exercise the actual footer against SwiftUI on the Mac without an iOS
+# scene, account, or pet status request.
+{
+    echo 'import SwiftUI'
+    sed -n '/^struct NotebookControlArea</,/^}/p' Written/Views/GardenCardReveal.swift
+} > "$scratch/NotebookControlArea.swift"
+swiftc "${flags[@]}" Written/Views/GardenStickerLayout.swift "$scratch/NotebookControlArea.swift" \
+    tools/test_garden_notebook_alignment.swift -o "$scratch/alignment"
+"$scratch/alignment"
+
 # Demonstrate that the earlier local JSON / PNG reader is excluded from both
 # campus builds without reading or modifying any real Application Support file.
 prep=Written/Services/GardenStickerPreparation.swift

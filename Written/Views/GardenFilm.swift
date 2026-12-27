@@ -33,6 +33,13 @@ struct GardenFront: View {
         .accessibilityHidden(true)
     }
 
+    /// The printed card uses the same tilt on the notebook and both Story pages.
+    func tilted(height: CGFloat) -> some View {
+        frame(width: height * Self.ratio, height: height)
+            .rotationEffect(.degrees(-5))
+            .shadow(color: GardenPalette.ink.opacity(0.14), radius: 5, y: 3)
+    }
+
     var movieFace: CGImage? {
         UIImage(named: identity.artworkName)?.cgImage
     }

@@ -5,13 +5,44 @@ import Photos
 import SwiftUI
 import UIKit
 
+/// The page is already printed, so scaling the composition cannot reflow
+/// handwriting or change dragged sticker positions. The card sits in front.
+private struct GardenNotebookStory: View {
+    let identity: GardenIdentity
+    let page: Image
+    let pageSize: CGSize
+    static let shadowInset: CGFloat = 8
+
+    var body: some View {
+        // Keep the notebook as wide as possible while leaving space for the
+        // card and the Story chrome. Only overlap the unprinted top margin.
+        let scale = min(344 / pageSize.width, 396 / pageSize.height)
+        let width = pageSize.width * scale
+        let height = pageSize.height * scale
+        let coverWidth = (pageSize.width - 2 * Self.shadowInset) * scale
+        let overlap = Self.shadowInset * scale + min(14, coverWidth * 0.04)
+        let cardHeight = min(212, 516 - height + overlap)
+
+        ZStack(alignment: .top) {
+            page.resizable()
+                .frame(width: width, height: height)
+                .padding(.top, cardHeight - overlap)
+            GardenFront(identity: identity).tilted(height: cardHeight)
+        }
+        .frame(width: 360, height: 640)
+        .background(GardenPalette.parchment)
+        .environment(\.colorScheme, .light)
+        .environment(\.displayScale, 3)
+    }
+}
+
 @MainActor
 enum GardenStickerExport {
     static func image(reading: GardenReading, stickers: [GardenSticker], positions: [String: CGPoint],
                       stickerPage: Bool, bookSize: CGSize, typeSize: DynamicTypeSize) -> UIImage? {
         let page = ToonNotebook(reading: reading, showingStickers: .constant(stickerPage), reduceMotion: true,
                                 bookSize: bookSize, stickers: stickers, positions: positions, printing: true)
-            .padding(8) // Preserve the soft shadow outside the back cover.
+            .padding(GardenNotebookStory.shadowInset)
             .environment(\.colorScheme, .light)
             .environment(\.dynamicTypeSize, typeSize)
             .environment(\.displayScale, 3)
@@ -19,11 +50,8 @@ enum GardenStickerExport {
         renderer.scale = 3
         guard let image = renderer.uiImage else { return nil }
 
-        let story = Image(uiImage: image).resizable().scaledToFit()
-            .frame(width: 344, height: 516)
-            .frame(width: 360, height: 640, alignment: .center)
-            .background(GardenPalette.parchment)
-            .environment(\.colorScheme, .light)
+        let story = GardenNotebookStory(identity: reading.identity, page: Image(uiImage: image),
+                                         pageSize: image.size)
         let storyRenderer = ImageRenderer(content: story)
         storyRenderer.scale = 3
         storyRenderer.isOpaque = true
@@ -56,7 +84,7 @@ struct GardenInstagramStorySheet: View {
         VStack(spacing: 12) {
             Text("Instagram Story").font(.custom("Noteworthy-Bold", size: 26))
             Image(uiImage: image).resizable().scaledToFit()
-                .accessibilityLabel("Your notebook page in a vertical Story")
+                .accessibilityLabel("Your tilted character card above the selected notebook page")
             Text(message ?? "Save the image, then choose it when you create a Story in Instagram.")
                 .font(.subheadline).multilineTextAlignment(.center)
             Button(saved ? "Saved to Photos" : "Save Story image") {

@@ -47,12 +47,14 @@ in Xcode. The debug console records caption changes under `[GrowSubtitle]`.
    with the switch on. Work now finishes two seconds after leaving and
    requests an immediate alert. Returning before that work finishes should
    produce no alert. Use Home, not force-quit.
-2. Return and press **Preview sample**. Check Nomad, the Tokyo stamp and the
-   corgi watercolor on the 1080 × 1920 page. The pet is a bundled copy of the
-   [December 26 synthetic artwork](verified.json), used only in this preview.
-   **Open draft in Instagram** passes this sample to the
-   Stories editor. Discard the draft. The app cannot confirm publication,
-   grant discounts or create orders in this test.
+2. Return and press **Preview sample**. Switch between **Note** and
+   **Stickers**. Check that the tilted Nomad card stays in the same place
+   above both 1080 × 1920 pages and leaves both titles clear. The sticker
+   page should show Nomad, the Tokyo stamp and the corgi watercolor. The
+   pet is a bundled copy of the [December 26 synthetic artwork](verified.json)
+   used only in this preview. For each page choose **Open draft in Instagram**,
+   check the Stories editor and discard the draft. The app cannot confirm
+   publication, grant discounts or create orders in this test.
 3. Choose **Check Music and Hobby**. Verify that the synthetic tracks
    produce Jazz and the reviewed interest produces Henna Design. Record
    whether the device model or fallback provided the label. This sample

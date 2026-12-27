@@ -59,7 +59,28 @@ def projections(tick):
     return output
 
 
-async def clients(pool, material):
+def with_spending(scripts, count):
+    """Install the closed overlay before seeding this disposable fixture.
+
+    Use exactly three synthetic units per student. No art or real prices.
+    A duplicate debit would either exhaust the pool or fail the ledger check.
+    """
+    from test_fixture import MIGRATIONS
+    campus = Path(__file__).resolve().parents[1]
+    overlay = [path.read_text() for path in (
+        next(MIGRATIONS.glob("0549_*.sql")), campus/"dispatch/pilot_art.sql",
+        campus/"budget/spending.sql")]
+    overlay.append(f"""
+        insert into private.campus_spend_month(month_start,enabled,ceiling,per_student,approval)
+            values(private.spend_month(),true,{3*count},3,gen_random_uuid());
+        insert into private.campus_spend_lane
+            (month_start,lane,enabled,ceiling,unit_max,max_units,student_units,review)
+            values(private.spend_month(),'profile',true,{3*count},1,{3*count},3,gen_random_uuid());
+    """)
+    return scripts[:-2] + overlay + scripts[-2:]
+
+
+async def clients(pool, material, *, spending=False):
     async def sql(script):
         execute = await pool.get()
         try:
@@ -69,6 +90,8 @@ async def clients(pool, material):
 
     token, original = material
     scripts = list(original)
+    if spending:
+        scripts = with_spending(scripts, CLIENTS)
     if await sql("select current_setting('server_version_num')::integer/10000 as v") == 16:
         # Same isolated 0547 city collation adaptation as rehearse_admission.
         check(scripts[0].count("pg_catalog.pg_c_utf8"), 2, "0547 collation references")
@@ -152,6 +175,12 @@ async def clients(pool, material):
     await measure("withdraw", [app(a, "revoke") for a in cohort], "revoked")
     check(await sql(dispatch), False, "withdrawal drain")
     check(await sql("select count(*) as v from private.campus_profile_runs where state<>'held'"), 0, "idle")
+    if spending:
+        # Withdrawal alone cannot establish a final provider charge. Preserve
+        # the original holds until reconciliation, even on the last balance.
+        holds = await sql("""select json_build_array(count(*),count(distinct student),
+            sum(units),sum(reserved),count(actual)) as v from private.campus_spend_ledger""")
+        check(holds, [CLIENTS, CLIENTS, 3*CLIENTS, 3*CLIENTS, 0], "unique unsettled reservations")
     return dict(sessions=pool.qsize(), seconds_per_start=tick, clients=CLIENTS, timings=timings,
                 grants=ledger[2], call_reservations=ledger[3], submissions=ledger[4], photo_rows=ledger[5],
                 photo_bytes_per_owner_modeled=PHOTOS*BYTES, selected_table_bytes_before=before,
@@ -164,6 +193,8 @@ async def main(material=None):
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--pglite", type=Path, help="PGlite dist/index.js, one serialized connection")
     mode.add_argument("--pg-bin", type=Path, help="local PostgreSQL bin, private socket only")
+    parser.add_argument("--compare-spending", action="store_true",
+                        help="repeat the 100-owner workload in a fresh database with spending controls")
     options = parser.parse_args()
     fixture = material or admission.fixture()
     async with admission.local_database(options) as pool:
@@ -176,6 +207,9 @@ async def main(material=None):
                   live_calls=0, sql_100=cohort, text_burst_1000=burst,
                   proposed_targets=dict(rpc_ms=RPC_MS, wait_s=WAIT_SECONDS, finish_s=PROFILE_SECONDS),
                   modeled_one_worker_by_busy_seconds=projections(cohort["seconds_per_start"]))
+    if options.compare_spending:
+        async with admission.local_database(options) as pool:
+            result["sql_100_with_spending"] = await clients(pool, fixture, spending=True)
     # Keep the portable runner's aggregate result below its environment limit.
     print(json.dumps(result, separators=(",", ":")) if material else json.dumps(result, indent=2))
 

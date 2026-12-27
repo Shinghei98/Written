@@ -75,6 +75,8 @@ struct StagingNotebook: View {
     @Environment(\.scenePhase) private var scene
     @Environment(\.dynamicTypeSize) private var type
 
+    @ScaledMetric(relativeTo: .subheadline) private var statusHeight: CGFloat = 88
+
     var body: some View {
         let book = snapshot.notebook(stickersVisible: stickersOpen && scene == .active)
         if film != .finished && !reduceMotion {
@@ -95,16 +97,18 @@ struct StagingNotebook: View {
                 HStack {
                     Button(action: memories) { Label("Memories", systemImage: "book.closed") }
                     Spacer()
-                    Button(stickersOpen ? "Read note" : "Your stickers") { stickersOpen.toggle() }
-                        .accessibilityIdentifier("stage.turn")
+                    Button { stickersOpen.toggle() } label: {
+                        // Keep the header the same height even when one label wraps.
+                        ZStack(alignment: .trailing) {
+                            Text("Your stickers").opacity(stickersOpen ? 0 : 1)
+                            Text("Read note").opacity(stickersOpen ? 1 : 0)
+                        }
+                    }
+                    .accessibilityLabel(stickersOpen ? "Read note" : "Your stickers")
+                    .accessibilityIdentifier("stage.turn")
                 }
                 .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
                 notebook(book)
-                if stickersOpen { controls }
-                else {
-                    Button("View your stickers") { stickersOpen = true }
-                        .buttonStyle(.borderedProminent).controlSize(.large)
-                }
                 Text("STAGING  ·  Synthetic profile").font(.caption2).foregroundStyle(.secondary)
             }
             .padding(.horizontal, 14).padding(.bottom, 4)
@@ -122,11 +126,13 @@ struct StagingNotebook: View {
 
     private func notebook(_ reading: GardenReading) -> some View {
         let stickers = GardenSticker.collection(reading)
-        return GeometryReader { geometry in
-            let width = geometry.size.width
-            let heroHeight = min(345, geometry.size.height * (type.isAccessibilitySize ? 0.22 : 0.35))
-            let bookSize = CGSize(width: width, height: max(1, geometry.size.height - heroHeight - 8))
-            VStack(spacing: 8) {
+        return GeometryReader { proxy in
+            let geometry = NotebookGeometry(available: proxy.size, accessibility: type.isAccessibilitySize,
+                                            controls: .staging(statusHeight: statusHeight))
+            let bookSize = geometry.bookSize
+            let width = bookSize.width
+            let heroHeight = geometry.heroHeight
+            VStack(spacing: geometry.gap) {
                 ZStack {
                     if stickersOpen {
                         GardenStickerCover(stickers: stickers, positions: lid) { lid = $0 }
@@ -134,8 +140,7 @@ struct StagingNotebook: View {
                             .frame(width: min(width, heroHeight * 1.5), height: heroHeight)
                     } else {
                         GardenFront(identity: reading.identity)
-                            .frame(height: max(1, heroHeight - 8)).rotationEffect(.degrees(-5))
-                            .shadow(color: GardenPalette.ink.opacity(0.14), radius: 5, y: 3)
+                            .tilted(height: max(1, heroHeight - 8))
                     }
                 }
                 .frame(width: width, height: heroHeight)
@@ -145,6 +150,14 @@ struct StagingNotebook: View {
                              bookSize: bookSize, stickers: stickers, positions: paper,
                              onStickerMove: { id, point in paper[id] = point })
                     .frame(width: bookSize.width, height: bookSize.height)
+                NotebookControlArea(height: geometry.controlHeight) {
+                    if stickersOpen {
+                        controls
+                    } else {
+                        Button("View your stickers") { stickersOpen = true }
+                            .buttonStyle(.borderedProminent).controlSize(.large)
+                    }
+                }
             }
         }
     }

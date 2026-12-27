@@ -33,23 +33,36 @@ With the same environment, run [cohort.py](cohort.py) from the repository root.
 
 ```sh
 AWS_EXECUTION_ENV=AWS_ECS_FARGATE AWS_REGION=us-east-1 WRITTEN_PROFILE_MODE=campus-us-sol61 \
-  python3.12 -B aws/campus/recovery/cohort.py --pglite "$WRITTEN_PGLITE"
+  python3.12 -B aws/campus/recovery/cohort.py --pglite "$WRITTEN_PGLITE" --compare-spending
 ```
 
-For 16 independent PostgreSQL sessions, substitute `--pg-bin "$(pg_config --bindir)"` on a host with PostgreSQL 16 or 17 binaries. The [local database runner](../profile/rehearse_admission.py) creates a temporary cluster listening on a private Unix socket. Use an unprivileged user and no PG environment settings. This new test ran here with serialized PGlite 17.5 on December 27. Native execution remains unverified for this script.
+For 16 independent PostgreSQL sessions use `--pg-bin "$(pg_config --bindir)"` instead of `--pglite "$WRITTEN_PGLITE"`. The [local database runner](../profile/rehearse_admission.py) creates a temporary cluster listening on a private Unix socket. Use an unprivileged user and no PG environment settings. [The operations suite](../../../tools/test_campus_operations.sh) now runs the comparison in both modes.
 
-Both local runs accepted two synchronized waves of 50 clients. Each requested 25 photos, represented by metadata declaring 1,000,000 bytes each. The 100 reconnect attempts left exactly 100 grants, 300 reserved calls, 2,500 frozen rows and zero submissions. All 100 attempts to read another import returned absent. All withdrawals drained. The measured growth of selected tables and indexes was 2.43–2.44 MB over 100 existing synthetic accounts. This excludes image bytes, original account creation and later model outputs.
+Each of two waves submits 50 simultaneous requests for 25 synthetic photo records per owner. The test repeats the same 100 accounts in a fresh database with [spending controls](../budget/spending.sql) installed before seeding. The fixture has exactly three arbitrary accounting units per student. Retries and withdrawal must leave one unsettled reservation per student, 300 reserved calls, 2,500 frozen records and no submissions. All 100 cross-account reads must return absent.
 
-| Local SQL request | 95th percentile across two runs |
-| --- | ---: |
-| First 50 admissions | 487–498 ms |
-| Second 50 admissions | 462–468 ms |
-| 100 status reads together | 215–242 ms |
-| Same reads spread across one second | 8–9 ms |
-| 100 reconnect submissions | 228–259 ms |
-| Separate 1,000-owner text-only burst | 1,370–1,543 ms |
+The previous native PostgreSQL run on `8f6db03` measured 751 and 437 ms p95 against the proposed 500 ms target. In the new source, [admission and withdrawal](../profile/admission.sql) check that a valid reply exists without computing a full input revision before the photo selection is frozen. The job still pins the final revision. Repeat the native check on the changed code before considering a hosted change.
 
-Times include local connection waits. The poll spread excludes the intentional delay before making each query. The [1,000-owner fixture](../profile/ADMISSION-REHEARSAL.md) admitted 119 on the initial burst, returned unavailable to 881 and admitted everyone over nine waves as prior owners withdrew. This measures admission rather than completed work.
+| 27 December local PGlite 17.5 run | First 50 p95 | Second 50 p95 |
+| --- | ---: | ---: |
+| Updated eligibility check | 215 ms | 155 ms |
+| Same check with spending controls | 268 ms | 205 ms |
+
+Three additional comparisons rotated the order of the original, optimized and optimized-with-spending runs in fresh databases. The median of their first-wave p95 results was 517, 245 and 228 ms respectively. Second-wave medians were 468, 157 and 173 ms. Small timing differences between the optimized variants can reflect run-to-run variation.
+
+This is a serialized, single-connection test with simulated metadata. It cannot establish multi-session or hosted latency. In the separate [1,000-owner overload](../profile/ADMISSION-REHEARSAL.md) the first burst took 766 ms p95. It admitted 119 and returned unavailable to 881. All were eventually admitted over nine waves as earlier accounts withdrew. This measures admission only.
+
+### Prewarming decision and rehearsal
+
+The [event plan](../../../docs/CAMPUS-AWS.md#capacity-and-admission-control) calls for ready workers before scheduled arrivals. The [offline reuse test](test_warm_pool.py) starts eight threads before queuing 25 simulated imports, with fresh worker state for each job. It checks one reservation and receipt per account, replay of lost acknowledgments, access isolation and retirement of tickets. Only the previous dispatch signal timestamp is accelerated. The worker authorization, consent, lease and spend checks remain active. No live models or ECS tasks are used.
+
+Run the [queue model](warm_capacity.py) with and without a global start limit.
+
+```sh
+python3.12 -B aws/campus/recovery/warm_capacity.py
+python3.12 -B aws/campus/recovery/warm_capacity.py --starts-per-minute 1
+```
+
+With the older planning assumption of 537 seconds per profile, eight ready slots and 25 evenly spaced imports in 30 minutes yield zero simulated p95 queue time. With 25 simultaneous imports and sixteen slots the projected p95 wait is 537 seconds. With a one-start-per-minute limit, even sixteen ready slots and 45-second jobs give 1,128 seconds p95 for 50 evenly spaced arrivals in 30 minutes. The extra 60 seconds in the one-shot baseline below comes from missing the first tick. These scenarios assume no provider stalls, retries or task rotation. The live worker still exits after one attempt.
 
 **Pacing decision.** The [proposed targets](../../../docs/CAMPUS-AWS.md#proposed-release-gates-and-response) include 120 seconds p95 to start and 900 seconds p95 to finish. At one signal per minute, even a simulated 45-second worker puts the 50-in-30-minute queue at 1,188 seconds p95. With one slot and a 90-second worker, spacing 25 arrivals two minutes apart yields 60 seconds p95 to start and 150 to finish. A 150-second worker needs three minutes between starts. These projections use regular arrivals just missing coincident ticks and no launch failures. Delays past the consent deadline would fail in practice. Pace by actual slot availability and measured occupancy, including startup and shutdown. Neither the script nor this estimate changes live settings.
 

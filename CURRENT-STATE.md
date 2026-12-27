@@ -1,14 +1,14 @@
 # Written — current state
 
-Updated 2026-12-27 · Branch `main` · Student 92 and operations changes in this revision, based on `ab23813`. Internal TestFlight remains at 90 from `1154051`.
+Updated 2026-12-27 · Branch `main` · Notebook, Story and 7e performance revision based on `8f6db03`. Internal TestFlight remains at 90 from `1154051`.
 
-Both [backend](https://github.com/Shinghei98/Written/actions/runs/52087518842) and [unsigned 91 and 92](https://github.com/Shinghei98/Written/actions/runs/52087678048) checks passed on `ab23813`. Run both again for this candidate. Local semantic results were 952 passed and 21 skipped. The demo, compiled contract, term policy and [reviewed file hashes](semantic/integration/written_repository_baseline.json) passed. Source mappings and the vault writer remain unchanged.
+Both [backend](https://github.com/Shinghei98/Written/actions/runs/52095106902) and [unsigned archives 91 and 92](https://github.com/Shinghei98/Written/actions/runs/52095106946) passed on `8f6db03` before the local UI and 7e changes. The [semantic integration manifest](semantic/integration/written_repository_baseline.json), demo, compiled contract and term policy passed. Source mappings and the vault writer remain unchanged.
 
 **The campus pilot is disabled.** The [deployed profile and sticker images](aws/campus/release-verified.json) passed fresh ECR Basic OS package scans with zero Critical and High findings. Both stacks reported UPDATE_COMPLETE. The profile, pet and city task definitions use the verified digests. Both scheduled rules remain disabled, with zero running or pending tasks and zero services. The temporary builder was deleted. The private alert inbox and ten alarms remain active. No model calls, student enrollment or key changes in this release. See [closed state](aws/campus/pilot-closed.json).
 
 **Digital-only cohort.** After 0550 and the original closed installation, Supabase received [the order restriction](aws/campus/profile/digital_notebook.sql) and [checkout](supabase/functions/sticker-checkout/index.ts) version 13. Both handler files matched local source and all ten [database checks](aws/campus/profile/closed_readiness.sql) passed. No owner routes, budget or dispatch windows. No open art gates. Unrouted accounts retain their sandbox path. Do not reinstall either migration.
 
-**2a · Legacy Mac reload pending.** The [reviewed 0547 backport](aws/campus/profile/prepare_mac_routes.py) is installed and backed up. [Selection and publication](aws/campus/profile/test_mac_supervisor.py) passed for both the repository worker and the same two file hashes as installed, including paused and exhausted routes. The sandbox denied the reload. The old process still had one run, with zero eligible local jobs. Verify replacement, fresh startup with an empty roster and the [concurrent routing test](aws/campus/profile/rehearse_mac_race.py) before routing any student. A file check alone cannot establish what is in memory.
+**2a · Legacy Mac reload verified.** The [reviewed 0547 backport](aws/campus/profile/prepare_mac_routes.py) restarted idle at 21:03 Taipei time with no eligible accounts or watchers. [Selection and publication](aws/campus/profile/test_mac_supervisor.py) passed on the installed files. The [concurrency test](aws/campus/profile/rehearse_mac_race.py) blocked a stale writer in both transaction orderings on PostgreSQL 18.
 
 The [hosted handoff](aws/campus/joint/routed-verified.json) passed in written-replay. A signed-in Fargate client exercised the campus admission RPC through a pinned synthetic wrapper. EventBridge and Lambda launched the profile, city and pet workers from zero. One profile receipt and both PNGs survived retry and owner isolation checks. Model and art replies were simulated. A short-lived reader replaced the production Edge broker. No Mac worker participated. Temporary accounts, access, files and stacks were removed. Six temporary secrets are scheduled for deletion with seven-day recovery.
 
@@ -16,13 +16,15 @@ The [hosted handoff](aws/campus/joint/routed-verified.json) passed in written-re
 
 [The student photo picker](Written/Views/CampusPhotoSheet.swift) requires an explicit selection and upload action. The provisional per-selection limit is 25 images, each JPEG at most 1 MB. The saved selection is scoped to the owner and upload generation. Earlier full-library uploads cannot authorize this path. Test on a real device with iCloud and interrupted transfers. Finish permissions, provider retention, website and store disclosures before release.
 
-**8c · [Student build 92](tools/student_archive.py) remains unsigned.** The [workflow](.github/workflows/campus-ios.yml) separates internal 91 from student 92. Both passed nine Swift-to-SQL cases each. All 238 files parsed in four configurations and four core files type-checked against the iOS SDK for both campus variants. [Transfer checks](tools/test_campus_transfers.sh) include 0, 501 and 5,001 queue entries. Local Xcode hit SwiftPM cache access, then a nested sandbox denial with an isolated cache. Verify both signatures, entitlements, the text-only entry and signed device behavior before distribution.
+**8c · [Student build 92](tools/student_archive.py) signed locally.** The app and its notification extension passed Apple Development signature and entitlement checks at 21:05 on `8f6db03`. This archive predates both notebook changes. No upload or distribution signing occurred. Build a fresh candidate and check the page turn and both Story drafts on an iPhone before distribution.
 
-**7b–7d · Offline only.** [Spending controls](aws/campus/budget/README.md) passed eleven tests. All rates and limits remain unapproved and the overlay is absent on Supabase. The AWS alert does not cap spending. [Recovery](aws/campus/recovery/README.md) restored the test database and 10 of 14 object copies, replayed deletions and withdrawal, held both ambiguous sends and resumed only the verified safe request. Verify native database concurrency, hosted restore and billing reconciliation in isolation before enabling processing. Assign an operator and confirm the inbox response path.
+**7b–7d · Offline only.** [Spending controls](aws/campus/budget/README.md) passed eleven tests and the [100-account rehearsal](aws/campus/recovery/cohort.py) with one reservation per student. All rates and limits remain unapproved and the overlay is absent on Supabase. The AWS alert does not cap spending. [Recovery](aws/campus/recovery/README.md) restored the test database and 10 of 14 object copies, replayed deletions and withdrawal, held both ambiguous sends and resumed only the verified safe request. On 16 PostgreSQL sessions, only one request won the last balance and 16 retries kept one debit. Verify hosted restore and billing reconciliation in isolation before enabling processing. Assign an operator and confirm the inbox response path.
 
-**7e · Capacity remains unproven.** The earlier [admission](aws/campus/profile/admission-verified.json) and [processing](aws/campus/profile/processing-verified.json) rehearsals used 1,000 synthetic users. The [new local test](aws/campus/recovery/cohort.py) exercised two 50-owner waves, reconnects and account isolation. One start per minute yields a projected p95 queue wait of 1,188 seconds at 50 arrivals per half hour, exceeding the 120-second target. [Run native transaction checks](tools/test_campus_operations.sh) separately from hosted load and real worker timing. Do not authorize a rate from the simulation.
+**7e · Prewarm for scheduled sessions.** [Plan](docs/CAMPUS-AWS.md#capacity-and-admission-control) to have healthy workers ready about 15 minutes before students arrive, then drain back to zero. [Eight local threads](aws/campus/recovery/test_warm_pool.py) processed 25 synthetic profiles with one reservation and receipt per owner under an accelerated dispatch clock. The AWS worker still runs once and exits. One start per minute still projects 1,188 seconds p95 wait at 50 arrivals per half hour against the 120-second target. [Scenarios](aws/campus/recovery/warm_capacity.py) for 8 and 16 ready workers assume immediate reuse. Verify bounded pickup, recovery, shutdown, real quotas and hosted load before choosing a worker count or start rate.
 
-The [minimal candidates](aws/campus/minimal-verified.json) were rebuilt from identical source ZIPs into both pilot repositories. [The release review](aws/campus/WORKER-IMAGES.md) explains the scope of package scans. The old digests remain historical and are no longer pinned in the pilot. The Linux OCR build fixture passed. Mac Vision did not confirm the same synthetic text in this sandbox, so cross-platform OCR parity is open. Repeat the checks after a version change.
+**7e · Admission fix tested locally.** [The previous native test](tools/test_campus_operations.sh) measured 751 and 437 ms p95. The [updated check](aws/campus/profile/admission.sql) avoids computing a redundant library revision before the photo cutoff. In [three local comparisons](aws/campus/recovery/README.md), first-wave median p95 fell from 517 to 245 ms in single-session PGlite. Both waves stayed below 500 ms with spending controls in those tests. The separate 1,000-user burst measured 766 ms p95. Repeat both workloads on native PostgreSQL and verify hosted performance in isolation. The [targeted upgrade](aws/campus/profile/upgrade_admission.py) is tested locally only. Never rerun the original installer. No Supabase or AWS changes were made.
+
+The [minimal candidates](aws/campus/minimal-verified.json) were rebuilt from identical source ZIPs into both pilot repositories. [The release review](aws/campus/WORKER-IMAGES.md) explains the scope of package scans. The old digests remain historical and are no longer pinned in the pilot. The Linux OCR build fixture passed. Mac Vision read the expected text in all four synthetic samples. A representative cross-platform comparison remains open. Repeat the checks after a version change.
 
 Three existing AWS secrets were paired to disabled database roles using PostgreSQL SCRAM verifiers. The versions remained unchanged. All four worker roles retain NOLOGIN and all nine checks passed after pairing. A live login remains untested. The two pilot artwork keys remain empty.
 
@@ -102,7 +104,7 @@ includes all four private Grow objects. Six [Edge tests](tools/test_grow_push.mj
 intercept APNs calls and now run in CI. The deployed handler matches the tested source.
 The signed [staging device checks](aws/campus/joint/PHONE.md#check-the-device-without-a-run-code)
 launched on the connected iPhone. The first offline Story sample omitted the pet.
-The updated preview now requires all three stickers. The tester confirmed Nomad,
+The sticker preview requires all three stickers. The tester confirmed Nomad,
 Tokyo and the [December 26 fictional corgi](aws/campus/joint/verified.json) on the phone.
 The [bundle check](tools/check_staging_bundle.py) verifies the corgi's exact bytes.
 This sample never fills a missing pet in a signed-in notebook. A [separate live test](aws/campus/joint/pet-delivery-verified.json)
@@ -163,7 +165,9 @@ remained disabled and both clusters had zero running or pending tasks.
    pickup and mail totals, contact requirements and address handling.
    Sandbox authorization in Wallet is unverified.
 
-## Sticker sizing
+## Sticker sizing and sharing
+
+The [notebook](Written/Views/GardenCardReveal.swift) and [staging preview](WrittenStaging/StagingGarden.swift) now reserve the same footer height on both pages. Pet status loading and longer messages stay inside that area. Only page 2 requests pet status. The [SwiftUI footer test](tools/test_garden_notebook_alignment.swift) passed 180 measurements. Check the top and bottom of the binding during a page curl, return swipe and pet refresh on the next signed build.
 
 The [layout](Written/Views/GardenStickerLayout.swift) enlarges
 the Toon and city frames by 30% in both dimensions on the notebook and
@@ -176,10 +180,13 @@ width and height. Its 341 pt lid and 240 pt decal template scale together
 to preserve the intended print proportions. Actual [printer dimensions and
 physical proof](docs/CAMPUS-AWS.md) remain open.
 
-[Geometry checks](tools/test_garden_sticker_layout.swift) passed for the
-lid, 112 paper layouts, saved positions and dragging. Verified the updated
-five-sticker page on the simulator and in the 1080 × 1920 Story export.
-The phone received only the separate staging app for these checks. No Instagram post was made.
+Both Story pages show the [tilted character card](Written/Views/GardenFilm.swift)
+above the selected notebook page. The laptop stays in the app. [Device checks](WrittenStaging/StagingDeviceChecks.swift)
+can preview either page offline. Across 12 local macOS SwiftUI sample renders
+at 1080 × 1920, the card region matched pixel for pixel between pages for
+Nomad and Gunner at three notebook sizes. The [offline suite](tools/test_garden_student.sh)
+passed for Instagram handoff, the lid, 112 paper layouts, saved positions and dragging.
+The updated composition still needs an iPhone draft check. No Instagram post was made.
 
 ## Hobby sticker
 

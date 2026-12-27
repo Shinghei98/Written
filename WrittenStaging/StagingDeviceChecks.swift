@@ -7,6 +7,7 @@ struct StagingDeviceChecks: View {
     @EnvironmentObject private var probe: StagingGrowProbe
     @Environment(\.dynamicTypeSize) private var type
     @State private var story: UIImage?
+    @State private var stickerPage = true
     @State private var handoff = ""
     private var check: StagingGrowCheck { probe.check }
 
@@ -50,11 +51,20 @@ struct StagingDeviceChecks: View {
                 }
             }
             Section("Instagram Story") {
-                Text("Preview Nomad, Tokyo and a sample corgi. Discard the draft in Instagram without sharing it.")
+                Text("Preview the Nomad card above either page. Discard the draft in Instagram without sharing it.")
+                Picker("Notebook page", selection: $stickerPage) {
+                    Text("Note").tag(false)
+                    Text("Stickers").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .disabled(check != .idle)
+                .onChange(of: stickerPage) { _ in if story != nil { preview() } }
                 Button("Preview sample") { preview() }.disabled(check != .idle)
                 if let story {
                     Image(uiImage: story).resizable().scaledToFit().frame(maxHeight: 240)
-                        .accessibilityLabel("Sticker page with Nomad, the Tokyo stamp and a corgi watercolor")
+                        .accessibilityLabel(stickerPage
+                            ? "Nomad card above the stickers, including Tokyo and the corgi"
+                            : "Nomad card above the handwritten note")
                     Button("Open draft in Instagram") {
                         Task {
                             let opened = await GardenStickerExport.openInstagram(story)
@@ -92,13 +102,13 @@ struct StagingDeviceChecks: View {
             return
         }
         let image = GardenStickerExport.image(reading: book, stickers: stickers,
-            positions: [:], stickerPage: true, bookSize: CGSize(width: 350, height: 450), typeSize: type)
+            positions: [:], stickerPage: stickerPage, bookSize: CGSize(width: 350, height: 450), typeSize: type)
         guard let image, image.cgImage?.width == 1080, image.cgImage?.height == 1920 else {
             handoff = "Unexpected Story size."
             return
         }
         story = image
-        handoff = "3 stickers · 1080 × 1920 px"
+        handoff = stickerPage ? "Nomad and 3 stickers · 1080 × 1920 px" : "Nomad and note · 1080 × 1920 px"
     }
 }
 

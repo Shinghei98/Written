@@ -32,6 +32,7 @@ struct GardenCardReveal: View {
     }
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .footnote) private var petRowHeight: CGFloat = 44
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @State private var reading: GardenReading?
@@ -191,42 +192,55 @@ struct GardenCardReveal: View {
         return true
     }
 
+    private func notebookButtons(sharePage: @escaping () -> Void) -> some View {
+        HStack(spacing: 10) {
+            Button(action: sharePage) { stickerAction("Instagram Story", icon: "camera") }
+                .buttonStyle(.plain)
+                .disabled(openingStory)
+#if !WRITTEN_CAMPUS_PROFILE
+            if showingStickers {
+                Button { stickerPanel = .purchase } label: {
+                    stickerAction("Get sticker pack", icon: "bag")
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("stickers.purchase")
+            }
+#endif
+            if !showingStickers {
+                Button { showingStickers = true } label: {
+                    stickerAction("View stickers", icon: "rectangle.on.rectangle")
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("stickers.open")
+            }
+        }
+        .frame(height: NotebookGeometry.buttonHeight)
+    }
+
     private func notebookActions(height: CGFloat, headerGap: CGFloat, sharePage: @escaping () -> Void) -> some View {
         VStack(spacing: 5) {
 #if !WRITTEN_CAMPUS_PROFILE
-            if !stickerPayment.hasShareDiscount {
-                StickerShareOffer(openingStory: openingStory, isPresented: showingStickers,
-                                  accessibilityID: "stickers.notebookOffer", action: sharePage)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .shadow(color: GardenPalette.ink.opacity(0.12), radius: 3, y: 2)
-                    .padding(.horizontal, 8)
-                    .padding(.top, -(headerGap + 24))
-                    .allowsHitTesting(showingStickers && !openingStory)
-                    .accessibilityHidden(!showingStickers || stickerPanel != nil)
-            }
+            // A restored discount can arrive mid-turn. Keep measuring the same
+            // hidden offer, just as on the note, without starting its timer.
+            let offerVisible = showingStickers && !stickerPayment.hasShareDiscount
+            StickerShareOffer(openingStory: openingStory, isPresented: offerVisible,
+                              accessibilityID: "stickers.notebookOffer", action: sharePage)
+                .fixedSize(horizontal: false, vertical: true)
+                .shadow(color: GardenPalette.ink.opacity(0.12), radius: 3, y: 2)
+                .padding(.horizontal, 8)
+                .padding(.top, -(headerGap + 24))
+                .allowsHitTesting(offerVisible && !openingStory)
+                .accessibilityHidden(!offerVisible || stickerPanel != nil)
 #endif
-            HStack(spacing: 10) {
-                Button(action: sharePage) { stickerAction("Instagram Story", icon: "camera") }
-                    .buttonStyle(.plain)
-                    .disabled(openingStory)
-#if !WRITTEN_CAMPUS_PROFILE
-                if showingStickers {
-                    Button { stickerPanel = .purchase } label: {
-                        stickerAction("Get sticker pack", icon: "bag")
+            NotebookControlArea(height: height) {
+                VStack(spacing: NotebookGeometry.controlGap) {
+                    notebookButtons(sharePage: sharePage)
+                    // Only the visible sticker page may start a pet status request.
+                    if showingStickers && self.reading?.petWatercolor == nil {
+                        GardenPetControl(draw: draw, sticker: $pet)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("stickers.purchase")
-                }
-#endif
-                if !showingStickers {
-                    Button { showingStickers = true } label: {
-                        stickerAction("View stickers", icon: "rectangle.on.rectangle")
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("stickers.open")
                 }
             }
-            .frame(height: height)
         }
     }
 
@@ -236,11 +250,12 @@ struct GardenCardReveal: View {
                 let stickers = GardenSticker.collection(reading)
                 GeometryReader { proxy in
                     let width = max(1, proxy.size.width)
-                    let headerGap: CGFloat = 10
-                    let actionHeight: CGFloat = 46
-                    let artHeight = max(1, proxy.size.height - actionHeight - 2 * headerGap)
-                    let fullHeroHeight = min(360, artHeight * (typeSize.isAccessibilitySize ? 0.24 : 0.38))
-                    let bookSize = CGSize(width: width, height: max(1, artHeight - fullHeroHeight))
+                    // The original reading is stable across turns. The displayed
+                    // copy adds or removes the private watercolor on each page.
+                    let geometry = NotebookGeometry(available: proxy.size, accessibility: typeSize.isAccessibilitySize,
+                                                    controls: .app(petRow: self.reading?.petWatercolor == nil ? petRowHeight : nil))
+                    let headerGap = geometry.gap
+                    let bookSize = geometry.bookSize
                     VStack(spacing: headerGap) {
                         GeometryReader { hero in
                             let heroHeight = hero.size.height
@@ -253,11 +268,7 @@ struct GardenCardReveal: View {
                                     .id(stickers.map(\.displayID))
                                     .frame(width: min(width, heroHeight * 1.5), height: heroHeight)
                                 } else {
-                                    front(reading)
-                                        .frame(width: cardHeight * GardenFront.ratio, height: cardHeight)
-                                        .rotationEffect(.degrees(-5))
-                                        .shadow(color: GardenPalette.ink.opacity(0.14), radius: 5, y: 3)
-                                        .accessibilityHidden(true)
+                                    front(reading).tilted(height: cardHeight)
                                 }
                             }
                             .frame(width: width, height: heroHeight, alignment: showingStickers ? .center : .bottom)
@@ -276,7 +287,7 @@ struct GardenCardReveal: View {
                             share(sticker.printedArtwork.frame(width: 280, height: 280).padding(10))
                         })
                         .accessibilityFocused($titleFocused)
-                        notebookActions(height: actionHeight, headerGap: headerGap) {
+                        notebookActions(height: geometry.controlHeight, headerGap: headerGap) {
                             let stickerPage = showingStickers
                             Task {
                                 _ = await openStory(reading, stickers: stickers, bookSize: bookSize, stickerPage: stickerPage)
@@ -310,9 +321,6 @@ struct GardenCardReveal: View {
                         Button("OK", role: .cancel) {}
                     }
                 }
-                if showingStickers && self.reading?.petWatercolor == nil {
-                    GardenPetControl(draw: draw, sticker: $pet)
-                }
                 Button("Continue to Memories", action: onContinue)
                     .buttonStyle(PressShrinkButtonStyle(fill: GardenPalette.ink, foreground: GardenPalette.card))
                     .fixedSize(horizontal: false, vertical: true)
@@ -327,6 +335,26 @@ struct GardenCardReveal: View {
     }
 }
 #endif
+
+/// A page turn never changes the space reserved for controls. Long messages
+/// can scroll at larger type sizes without squeezing the binding or the paper.
+struct NotebookControlArea<Content: View>: View {
+    let height: CGFloat
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        let area = ScrollView(.vertical) {
+            content
+                .frame(maxWidth: .infinity, minHeight: height)
+        }
+        .frame(height: height)
+        if #available(iOS 16.4, *) {
+            area.scrollBounceBehavior(.basedOnSize, axes: .vertical)
+        } else {
+            area
+        }
+    }
+}
 
 private struct NotebookTurnCorner: View {
     let animated: Bool

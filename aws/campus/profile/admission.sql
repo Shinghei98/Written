@@ -1,5 +1,8 @@
 -- Application cutover. Install once, AFTER profile/catalogue/archive/dispatch.
 -- No route, credential, budget, worker or provider is enabled by installation.
+-- Existing installations need a separate review of upgrade_admission.py
+-- for request_campus_profile and revoke_campus_profile after the 7e checks.
+-- Never rerun this installer against the closed pilot.
 begin;
 set local lock_timeout='3s';
 do $$ begin
@@ -152,6 +155,8 @@ language sql stable security definer set search_path='' as $$
     left join private.campus_profile_runs r on (r.user_id,r.import_id,r.revision)=(c.user_id,c.import_id,c.revision)
 $$;
 
+-- 0544's reply helper checks eligibility without hashing the whole library.
+-- Enqueue still computes the authoritative revision after the photo cutoff.
 create function api.request_campus_profile(p_import_id uuid,p_photo_manifest jsonb,p_sources text[],p_policy text)
 returns table(state text)
 language plpgsql security definer set search_path='' as $$
@@ -197,7 +202,7 @@ begin
        or not 'chatgpt'=any(inputs)
        or ('photos'=any(inputs) and exists(select from private.personality_photo_inputs i
                where (i.user_id,i.import_id)=(me,p_import_id)))
-       or not exists(select from private.active_personality_input(me,p_import_id))
+       or not exists(select from private.active_personality_reply(me,p_import_id))
        or exists(select from storage.objects where bucket_id='library-photos'
            and name=private.import_storage_root(me)||'/recall-consent.json')
        or exists(select from private.campus_profile_runs r where r.user_id=me and r.state in ('queued','running')
@@ -272,7 +277,7 @@ begin
     if exists(select from private.campus_profile_runs r where r.user_id=me and r.import_id=p_import_id and r.state='complete')
         then return query select s.state from api.campus_profile_status(p_import_id) s; return; end if;
     if not exists(select from private.campus_profile_consent where user_id=me and import_id=p_import_id)
-       and not exists(select from private.active_personality_input(me,p_import_id)) then return next; return; end if;
+       and not exists(select from private.active_personality_reply(me,p_import_id)) then return next; return; end if;
     insert into private.campus_profile_consent(user_id,import_id,policy,sources,revoked_at,reserved_calls)
         values(me,p_import_id,'campus-profile-us-v1','{}',clock_timestamp(),0)
         on conflict(user_id,import_id) do update set revoked_at=coalesce(private.campus_profile_consent.revoked_at,excluded.revoked_at);

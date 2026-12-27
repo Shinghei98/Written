@@ -2,6 +2,42 @@
 import Foundation
 import CoreGraphics
 
+/// The note and sticker collection share one binding. Neither the active
+/// page nor an asynchronous status message is an input to its geometry.
+struct NotebookGeometry {
+    enum Controls {
+        case app(petRow: CGFloat?)
+        case staging(statusHeight: CGFloat)
+    }
+
+    static let buttonHeight: CGFloat = 46
+    static let controlGap: CGFloat = 8
+    let gap: CGFloat
+    let controlHeight: CGFloat
+    let heroHeight: CGFloat
+    let bookSize: CGSize
+
+    init(available: CGSize, accessibility: Bool, controls: Controls) {
+        let fraction: CGFloat
+        let maximum: CGFloat
+        switch controls {
+        case .app(let petRow):
+            gap = 10
+            controlHeight = Self.buttonHeight + (petRow.map { Self.controlGap + min(104, max(44, $0)) } ?? 0)
+            fraction = accessibility ? 0.24 : 0.38
+            maximum = 360
+        case .staging(let statusHeight):
+            gap = 8
+            controlHeight = min(128, max(88, statusHeight))
+            fraction = accessibility ? 0.22 : 0.35
+            maximum = 345
+        }
+        let artwork = max(1, available.height - controlHeight - 2 * gap)
+        heroHeight = min(maximum, artwork * fraction)
+        bookSize = CGSize(width: max(1, available.width), height: max(1, artwork - heroHeight))
+    }
+}
+
 /// The December five-sticker design has two independent coordinate systems.
 /// A center is a fraction of the available surface. Size is always in points.
 enum GardenStickerLayout: Equatable {

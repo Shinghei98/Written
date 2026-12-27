@@ -1,7 +1,7 @@
 """Authenticated app admission through the real US worker in disposable PGlite."""
 import json
 import os
-from unittest import skipUnless
+from unittest import TestCase, skipUnless
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -380,6 +380,36 @@ class Admission(AdmissionFixture):
         self.sql("update private.campus_profile_dispatch set enabled_until=now()")
         self.assertFalse(heartbeat(self.token))
 
+    def test_only_request_full_personality_input_after_photo_cutoff(self):
+        self.enable()
+        self.sql("""insert into public.source_connections(user_id,source,record_count,last_distilled_at)
+                  values ($1,'photos',0,now())""", [self.owner])
+        # Instrument only this disposable transaction. The authentic revision
+        # must still be computed for the frozen selection, including zero photos.
+        self.sql("begin")
+        try:
+            self.sql("""
+                alter function private.active_personality_input(uuid,uuid) rename to fixture_input;
+                create function private.active_personality_input(p_owner uuid,p_import_id uuid)
+                returns table(input_revision text,fingerprint text)
+                language plpgsql stable strict set search_path='' as $$
+                begin
+                    if not exists(select from private.personality_photo_inputs
+                                   where user_id=p_owner and import_id=p_import_id)
+                    then raise exception 'Unexpected pre-cutoff input'; end if;
+                    return query select * from private.fixture_input(p_owner,p_import_id);
+                end $$;
+                savepoint before_withdrawal;
+            """)
+            self.assertEqual(self.revoke(), "revoked")
+            self.sql("rollback to before_withdrawal")
+            manifest = dict(visibility="visible-only-v1", selection="visible-library-v1", photos=[], count=0)
+            self.assertEqual(self.request(sources=SOURCES+["photos"], manifest=manifest), "queued")
+            self.assertEqual(self.sql("""select revision=private.personality_revision(user_id) as pinned
+                from private.campus_profile_consent where user_id=$1""", [self.owner]), [{"pinned": True}])
+        finally:
+            self.sql("rollback")
+
     def test_matching_legacy_job_without_photo_cutoff_never_reserves(self):
         self.enable()
         self.sql("""insert into public.source_connections(user_id,source,record_count,last_distilled_at)
@@ -492,3 +522,65 @@ class Operator(AdmissionFixture):
         self.assertEqual(stats()["profile_dispatch"], "stale")
         self.sql("update private.campus_profile_dispatch set last_tick=now()+interval '4 minutes'")
         self.assertEqual(stats()["profile_dispatch"], "invalid")
+
+
+@skipUnless(os.getenv("WRITTEN_PGLITE") and os.getenv("WRITTEN_PROFILE_MODE") == contract.US,
+            "use the US worker mode and an offline PGlite distribution")
+class AdmissionUpgrade(TestCase):
+    def test_upgrade_only_closed_known_baseline_and_preserve_access(self):
+        from aws.campus.dispatch.test_pilot_art import ClosedPilot
+        import upgrade_admission
+
+        app = ClosedPilot()
+        self.addCleanup(app.doClassCleanups)
+        app.setUpClass()
+        app.sql(app.stage)
+        app.sql((contract.HERE.parent / "dispatch/pilot_art.sql").read_text())
+        app.sql((contract.HERE / "digital_notebook.sql").read_text())
+        upgrade = upgrade_admission.render()
+
+        def definitions():
+            return app.sql("""select oid::text,proowner::text,proacl::text,pg_get_functiondef(oid) as body
+                from pg_proc where pronamespace='api'::regnamespace
+                and proname in ('request_campus_profile','revoke_campus_profile') order by proname""")
+
+        # Recreate the pinned 8f6db03 definitions in this disposable fixture.
+        expected = definitions()
+        self.assertEqual(len(expected), 2)
+        for row in expected:
+            app.sql(row["body"].replace("private.active_personality_reply(me,p_import_id)",
+                                        "private.active_personality_input(me,p_import_id)"))
+        before = definitions()
+        self.assertTrue(all(app.snapshot().values()))
+
+        app.sql("""insert into private.campus_profile_budget(closes_at,jobs_left,calls_left,max_photos,max_bytes)
+                   values(now()+interval '1 hour',1,3,10,50000)""")
+        with self.assertRaisesRegex(RuntimeError, "fully closed"):
+            app.sql(upgrade)
+        app.sql("delete from private.campus_profile_budget")
+        app.sql("alter function private.active_personality_reply(uuid,uuid) set statement_timeout='1s'")
+        with self.assertRaisesRegex(RuntimeError, "eligibility helpers"):
+            app.sql(upgrade)
+        app.sql("alter function private.active_personality_reply(uuid,uuid) reset statement_timeout")
+
+        # A mismatch on the second RPC must undo the first replacement too.
+        for change, reset in (
+            ("alter function api.revoke_campus_profile(uuid) set statement_timeout='1s'",
+             "alter function api.revoke_campus_profile(uuid) reset statement_timeout"),
+            ("grant execute on function api.revoke_campus_profile(uuid) to authenticated with grant option",
+             "revoke grant option for execute on function api.revoke_campus_profile(uuid) from authenticated"),
+        ):
+            app.sql(change)
+            drifted = definitions()
+            with self.assertRaisesRegex(RuntimeError, "Unexpected installed function"):
+                app.sql(upgrade)
+            self.assertEqual(definitions(), drifted)
+            app.sql(reset)
+            self.assertEqual(definitions(), before)
+
+        app.sql(upgrade)
+        self.assertEqual(definitions(), expected)
+        self.assertTrue(all(app.snapshot().values()))
+        with self.assertRaisesRegex(RuntimeError, "Unexpected installed function"):
+            app.sql(upgrade)
+        self.assertEqual(definitions(), expected)
