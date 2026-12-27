@@ -1,0 +1,152 @@
+{
+  "workerSourceRevision": "63e1aae1014cc82f1262b7102e895e2b4eaf4256",
+  "scope": "Disabled pilot. The builder consumed profile.zip only. The combined source hash is for reproducibility. The sticker image was retained and its existing scan was read again.",
+  "sourceZipSHA256": "0ad7ffda55d0ef4fe307f7e6683a48edcc93074307e5e5479c6733983a3cd4a6",
+  "verificationSHA256": {
+    "worker_components.py": "9c20ce08bf7f326c69541811f81d9f931d7923587a6554f3c98d5ee2b81b9514",
+    "native_inventory.py": "ffde73a64badd310a9867b8635ef4911f87c077716af0306e190b051b29c30a4",
+    "rebuild_images.py": "1f3e748d3d3759227e4c18d6e1e89e40dda68d6127aee29962b8728373d4bbb2",
+    "worker_root.py": "85633613be26dfc7d6bf2855c48dc708923b12f7b9f6661f1d78313945c40ae3"
+  },
+  "build": {
+    "status": "SUCCEEDED",
+    "started": "2026-12-27T15:34:41.591000+00:00",
+    "smoke": "POOLED_SMOKE_OK 2 simulated jobs, distinct children, clean retirement, no network"
+  },
+  "scans": {
+    "profile": {
+      "contextZipSHA256": "424d7d71563a9deaae0585bd60df5c296cd7205e8b3f580f3b36bbeaa91e3015",
+      "digest": "sha256:4f8e7c154637a0eca9f90f4cecd6716b881a1c82bbe1398d780ffd599ebda0f3",
+      "repository": "written-campus-pilot/profile",
+      "pushed": "2026-12-27T15:39:15.172000+00:00",
+      "scanCompleted": "2026-12-27T15:39:29+00:00",
+      "scanType": "ECR Basic",
+      "critical": 0,
+      "high": 0,
+      "ecrResponse": {
+        "repositoryName": "written-campus-pilot/profile",
+        "imageId": {
+          "imageDigest": "sha256:4f8e7c154637a0eca9f90f4cecd6716b881a1c82bbe1398d780ffd599ebda0f3"
+        },
+        "imageScanStatus": {
+          "status": "COMPLETE",
+          "description": "The scan was completed successfully."
+        },
+        "imageScanFindings": {
+          "imageScanCompletedAt": "2026-12-27T15:39:29+00:00",
+          "vulnerabilitySourceUpdatedAt": "2026-12-27T15:39:29+00:00",
+          "findingSeverityCounts": {},
+          "findings": []
+        }
+      },
+      "tasks": [
+        "Task"
+      ]
+    },
+    "stickers": {
+      "contextZipSHA256": "ba57d175ee5ab47ffddab9c225ce201d486d77a170775cdf9937985177050539",
+      "digest": "sha256:c849d837a926bed964f7983536ffb17f98a37d7921de1815bbee940e65becafd",
+      "repository": "written-campus-pilot/stickers",
+      "pushed": "2026-12-27T08:40:28.670000+00:00",
+      "scanCompleted": "2026-12-27T08:40:36+00:00",
+      "scanType": "ECR Basic",
+      "critical": 0,
+      "high": 0,
+      "ecrResponse": {
+        "repositoryName": "written-campus-pilot/stickers",
+        "imageId": {
+          "imageDigest": "sha256:c849d837a926bed964f7983536ffb17f98a37d7921de1815bbee940e65becafd"
+        },
+        "imageScanStatus": {
+          "status": "COMPLETE",
+          "description": "The scan was completed successfully."
+        },
+        "imageScanFindings": {
+          "imageScanCompletedAt": "2026-12-27T08:40:36+00:00",
+          "vulnerabilitySourceUpdatedAt": "2026-12-27T08:40:36+00:00",
+          "findingSeverityCounts": {},
+          "findings": []
+        }
+      },
+      "tasks": [
+        "PetJob",
+        "OriginJob"
+      ]
+    }
+  },
+  "previousProfileDigest": "sha256:5601845f6ee9d79860eeddc6ec7716c3ed4ea4666d576d7bb8c1e7ef05591ff5",
+  "closedProfile": {
+    "template": "cfdb8f810a4a1586f3b1c235f831877251b267d29b2f5186e272149feaccfc0e",
+    "status": "UPDATE_COMPLETE",
+    "task": 4,
+    "digest": "sha256:4f8e7c154637a0eca9f90f4cecd6716b881a1c82bbe1398d780ffd599ebda0f3",
+    "target": "disabled",
+    "bound": false,
+    "lambda": "Successful",
+    "rule": "DISABLED",
+    "idle": true,
+    "network": "awsvpc",
+    "user": "65534:65534"
+  },
+  "observations": {
+    "taskDefinitions": 3,
+    "nonRoot": 3,
+    "rolesWithNoPermissions": 5,
+    "rolesWithLogWritesOnly": 1,
+    "disabledSchedules": 2,
+    "runningTasks": 0,
+    "pendingTasks": 0,
+    "services": 0,
+    "alarmsOK": 10
+  },
+  "temporaryBuildCleanup": {
+    "builder": "DELETE_COMPLETE",
+    "projects": 0,
+    "logs": 0,
+    "source_buckets": 0
+  },
+  "hostedSQL": {
+    "scope": "Isolated synthetic database work only. Phase 1 measures admission with 25 photo records per owner. Phase 2 measures status reads amid retries and cross-owner checks. Each of four sessions handles 25 owners per transaction. This excludes client, network, worker and model time.",
+    "startingUTC": "2026-12-27T15:43:40.731833Z",
+    "waves": [
+      {
+        "phase": 1,
+        "wave_ms": 1461.74,
+        "sessions": 4,
+        "last_seat_max_ms": null,
+        "tuple_wait_observed": true
+      },
+      {
+        "phase": 2,
+        "wave_ms": 1209.97,
+        "sessions": 4,
+        "last_seat_max_ms": 491.5,
+        "tuple_wait_observed": true
+      }
+    ],
+    "sql_ms": [
+      {
+        "p50": 9.68,
+        "p95": 31.29,
+        "phase": 1,
+        "worst": 1151.1,
+        "samples": 100
+      },
+      {
+        "p50": 8.75,
+        "p95": 19.2,
+        "phase": 2,
+        "worst": 24.5,
+        "samples": 100
+      }
+    ],
+    "withdrawn": 101,
+    "provider_calls": 0,
+    "synthetic_units": 303,
+    "queued_last_seat": 1,
+    "refused_last_seat": 3,
+    "retries_and_cross_owner_checks": 100,
+    "schemaRemoved": true,
+    "testSchedulesRemaining": 0
+  }
+}

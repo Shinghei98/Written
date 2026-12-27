@@ -43,6 +43,12 @@ begin
                       then 'queued' else 'held' end,
            expires=null,ticket=null,pinned=null
      where r.pipeline=d.pipeline and r.state='running' and r.expires<=t;
+    -- The ordinary attempt trigger may requeue an expired pre-send lease.
+    -- Apply the pool's stricter pickup deadline after that trigger has run.
+    -- Leave active leases free to finish during the drain.
+    update private.campus_profile_runs r set state='held'
+     where r.pipeline=d.pipeline and r.state='queued'
+       and least(e.closes_at,r.authorized_until)<=t+interval '15 minutes';
     if e.closes_at<=t+interval '15 minutes' or d.remaining=0
        or e.last_launch>t-interval '45 seconds'
        or not exists(select from private.campus_profile_budget b where b.singleton

@@ -1,14 +1,18 @@
 # Campus worker image review
 
-The [closed release record](pilot-closed.json) pins two Linux amd64 manifests. Keep the pilot disabled. The results below apply only to the named digests.
+The [current record](pool-release-verified.json) covers the two installed Linux amd64 manifests. Keep the pilot disabled. The results below apply only to the named digests.
 
-## December 27 closed release
+## December 27 event worker update
 
-[Release evidence](release-verified.json) ties both installed digests to the minimal
+The [profile update](pool-release-verified.json) replaced only the profile image and dispatcher. The builder checked Linux OCR and ran two simulated jobs in separate child processes without network access. ECR Basic reported zero Critical or High OS package findings on the pushed digest. The sticker source ZIP and destination digest were unchanged. Its earlier scan was read again. Both closed templates matched their renderers. The live dispatcher has no event ID and remains disabled. Keep the combined source ZIP hash separate from the profile ZIP actually submitted to CodeBuild.
+
+## Earlier December 27 closed release
+
+[Release evidence](release-verified.json) ties the earlier digests to the minimal
 candidate source. The temporary builder verified the combined ZIP, non-root
 containers, offline OCR, sticker checks and exported files. Both immutable
 destination images passed fresh ECR Basic scans with zero Critical or High OS
-package findings. The three task definitions now use those images. Both
+package findings. The three task definitions initially used those images. Both
 stacks reported UPDATE_COMPLETE, their worker schedules stayed disabled,
 and the temporary build stack reported DELETE_COMPLETE. Old images remain
 historical evidence only. Do not redeploy them without a new review.

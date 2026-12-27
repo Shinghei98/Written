@@ -1,6 +1,6 @@
 # Campus provider spending controls · checklist 7b
 
-**Local release candidate, disabled.** [spending.sql](spending.sql) is a separate, one-time PostgreSQL overlay for an already closed installation of [admission.sql](../profile/admission.sql) and [pilot_art.sql](../dispatch/pilot_art.sql). It refuses existing routes, profile controls, dispatch windows or active artwork leases. It creates no approval, budget, grant, login, schedule or key. Keep the pilot closed. A reviewed rollout and verification in the target database are still required.
+**Installed on December 27 with zero authorized spending.** [spending.sql](spending.sql) is a separate, one-time PostgreSQL overlay for an already closed installation of [admission.sql](../profile/admission.sql) and [pilot_art.sql](../dispatch/pilot_art.sql). It refuses existing routes, profile controls, dispatch windows or active artwork leases. It creates no approval, budget, grant, login, schedule or key. Keep the pilot closed. Migration `20261227152417` included this overlay. Do not reapply it. All 15 [closed checks](../profile/pool_readiness.py) passed, and the [operator report](operations.sql) showed three unfunded lanes with zero exposure.
 
 ## What the database controls
 

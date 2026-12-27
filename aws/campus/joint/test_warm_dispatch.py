@@ -72,6 +72,30 @@ class PoolDispatch(TestCase):
             self.assertFalse(self.app.store.guard(ticket,"refresh"))
             self.assertEqual(self.app.status(),status)
 
+    def test_drain_holds_unclaimed_and_expired_presend_without_losing_a_live_lease(self):
+        self.assertEqual(self.tick(0), 8)
+        self.assertEqual(self.app.store.pool_take(self.event), {})
+        self.assertEqual(self.app.request(), "queued")
+        for case in ("queued", "lost", "active"):
+            with self.subTest(case=case):
+                self.sql("begin")
+                try:
+                    if case != "queued":
+                        ticket = self.app.store.pool_take(self.event)["ticket"]
+                    if case == "lost":
+                        self.sql("update private.campus_profile_runs set expires=now()-interval '1 second'")
+                    self.sql("""update private.campus_profile_pool set closes_at=now()+interval '14 minutes'""")
+                    self.assertEqual(self.tick(16), 0)
+                    self.assertEqual(self.app.status(), "running" if case == "active" else "held")
+                    if case != "queued":
+                        self.assertEqual(self.app.store.guard(ticket, "current"), case == "active")
+                    self.assertIsNone(self.app.store.pool_take(self.event))
+                    self.assertEqual(self.app.counters()["submitted"], 0)
+                    self.assertEqual(self.sql("select count(*)::int as n from private.campus_spend_ledger"),
+                                     [{"n": 1}])
+                finally:
+                    self.sql("rollback")
+
     def test_capacity_drift_denied_before_debit(self):
         before = self.sql("select launches_left, last_launch from private.campus_profile_pool")
         for capacity in (None, 2, 17):

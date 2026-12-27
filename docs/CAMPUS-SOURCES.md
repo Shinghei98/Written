@@ -2,7 +2,7 @@
 
 Reviewed the December 27, 2026 student candidate at `03fb17b`. The [website supplement and store worksheet](CAMPUS-DISCLOSURE-DRAFT.md) remain unpublished. The student app now shows a source-specific notice before saving. No public policy, server grants or enrollment settings changed.
 
-The local 1.0.2 (92) student archive includes this revision and the updated notebook and Story layouts. Apple Development signatures, bundle and team identifiers, the notification extension, push environment and debug symbols were verified. Test invitation, account switching, withdrawal and photo selection on the distribution candidate before inviting students. No build was uploaded.
+Written 1.0.2 (92) reached internal TestFlight on December 27 with this revision and the updated notebook and Story layouts. Xcode verified Apple Distribution signing for the app and notification extension. One iPhone opened 92 and blocked analysis for an unenrolled account. This internal-only build cannot go to external testers. Verify invited access, account switching, withdrawal, photo selection and both Story drafts on a device before offering a subsequent build to students.
 
 ## Student copy for review
 
