@@ -92,6 +92,23 @@ import UserNotifications
         precondition(sample.deck.rows.first?.id == "games")
         sample.advance()
         precondition(sample.stage == .summary)
+
+        // Reopen with corrections in both stages. Undoing one must not
+        // restore an unrelated statement or strand the user on an empty deck.
+        sample.undo(.club)
+        sample.replay()
+        sample.answer(chess, .no)
+        sample.answer(sample.deck.rows.first!, .no)
+        sample = StagingAnchorSample(defaults: defaults)
+        precondition(sample.corrections == [.chess, .games] && sample.deck.rows.isEmpty)
+        sample.advance()
+        precondition(sample.stage == .personality && sample.deck.rows.isEmpty)
+        sample.undo(.games)
+        precondition(sample.deck.rows.first?.id == "games" && sample.corrections == [.chess])
+        sample.replay()
+        precondition(sample.deck.rows.isEmpty)
+        sample.undo(.chess)
+        precondition(sample.deck.rows.first == chess && sample.corrections.isEmpty)
         print("PASS frozen staging review, branching, skip, persistent False and undo")
     }
 }

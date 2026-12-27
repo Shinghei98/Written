@@ -4,9 +4,6 @@ from pathlib import Path
 from unittest import TestCase, skipUnless
 from uuid import uuid4
 
-from aws.campus.budget import test_budget as budget
-
-
 POLICY = "campus-anchors-us-v1"
 
 
@@ -24,6 +21,10 @@ REPORT = {
             "requires the local PGlite package and US mode")
 class AnchorSQL(TestCase):
     def setUp(self):
+        # Only the PGlite test stage includes the dispatch and hosted fixtures.
+        # Profile-only discovery must still run the independent worker tests.
+        from aws.campus.budget import test_budget as budget
+
         f = budget.Spending()
         self.addCleanup(f.doCleanups)
         f.setUp()
