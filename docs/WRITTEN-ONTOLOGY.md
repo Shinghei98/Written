@@ -39,3 +39,9 @@ Musicians and music groups can appear in private Memories when the evidence supp
 | Place | One destination across visits. A specific branch is a Place. The business is an Organization. |
 | Event | A recurring public festival, convention or competition across editions. A private outing is an episode in the evidence. |
 | Character | A public fictional individual or collective across portrayals. Keep the character separate from the actor and the Work. |
+
+## Owner corrections and ambiguity
+
+An explicit **False** records the owner's rejection of the exact proposition. Treat it as false while that correction applies. Never turn it into a positive finding based on indirect evidence. Rejecting “I play chess” leaves “I enjoy watching chess” open. A skipped question supplies no truth value. A Favourite counts as one affirmative answer.
+
+When asked to estimate the value of a question, consider how much either answer would clarify other uncertain claims. Count distinct propositions once. An answer can change an inference about a related claim, but confirming that claim still requires its own support.

@@ -44,7 +44,8 @@ def check(app: Path) -> None:
                  b"set_grow_notification", b"sticker_share_checkout", b"sticker-checkout"):
         if word in binary:
             raise ValueError("unexpected account, payment or production services")
-    for word in (b"StagingDeviceChecks", b"GardenStickerExport", b"GrowNotifications",
+    for word in (b"StagingDeviceChecks", b"StagingAnchorPreview", b"PersonalitySwipeView",
+                 b"GardenStickerExport", b"GrowNotifications",
                  b"com.instagram.sharedSticker.backgroundImage", b"StagingGarden", b"RoseGarden", b"GardenFilm", b"ToonNotebook", b"ClaimCards",
                  b"StagingMemories", b"personality_story_status", b"personality_claim_evidence",
                  b"edit_personality_claim", b"memory_hometown", b"pet_sticker"):

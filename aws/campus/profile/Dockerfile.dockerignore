@@ -5,6 +5,7 @@
 !aws/campus/inference/smoke.py
 !aws/campus/profile/Dockerfile
 !aws/campus/profile/Dockerfile.dockerignore
+!aws/campus/profile/anchor_review.py
 !aws/campus/profile/bedrock_provider.py
 !aws/campus/profile/profile_job.py
 !aws/campus/profile/profile_replay.py
@@ -18,6 +19,7 @@
 !aws/ingestion/supabase-ca.pem
 !docs/WRITTEN-ONTOLOGY.md
 !semantic/src/written_ontology/__init__.py
+!semantic/src/written_ontology/anchor_selection.py
 !semantic/src/written_ontology/calendar_semantics.py
 !semantic/src/written_ontology/export_adapter.py
 !semantic/src/written_ontology/granularity.py

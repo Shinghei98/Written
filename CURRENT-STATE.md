@@ -1,8 +1,12 @@
 # Written — current state
 
-Updated 2026-12-27 · Branch `main` · Pool drain correction and release evidence on top of `63e1aae`. Student build 92 reached internal TestFlight.
+Updated 2026-12-28 · Branch `main` · Ambiguity-card changes based on `ac5577d`. Student build 92 on internal TestFlight predates this change.
 
-[Backend](https://github.com/Shinghei98/Written/actions/runs/52123186441) and [iOS](https://github.com/Shinghei98/Written/actions/runs/52123186612) passed on `63e1aae`. Check the [native operations run](https://github.com/Shinghei98/Written/actions/workflows/semantic.yml) for the scheduler correction. Neither workflow deploys.
+**Optional ambiguity cards · disabled by default.** The [student flow](Written/Views/CampusAnchorControl.swift) offers up to three questions per eligible saved connection with separate consent. After Personality the [worker](aws/campus/profile/anchor_review.py) uses all authorized evidence and answers for up to eight global questions. Luna extracts literal claims. Sol handles both inference passes. [Selection](semantic/src/written_ontology/anchor_selection.py) ranks how much either answer could clarify other tentative claims. A False is a private correction to the exact statement. Users can retract it in [Grow](Written/Views/CampusCorrections.swift). Skips carry no truth value.
+
+[Offline database](aws/campus/profile/test_anchor_sql.py) and [worker tests](aws/campus/profile/test_anchor_review.py) passed with synthetic replies, including three successive imports with a False and a retraction. Swift fixtures and the staging phone integration test passed. The signed [Written Staging sample](WrittenStaging/StagingAnchorPreview.swift) passed bundle checks and launched on a physical iPhone. Device checks → Preview ambiguity cards uses fictional Amazon and Personality data. Only False choices persist locally. No hosted database, live model or TestFlight changes. See [activation boundaries and remaining checks](aws/campus/profile/ANCHORS.md).
+
+The scheduler correction on `ac5577d` passed [backend](https://github.com/Shinghei98/Written/actions/runs/52133124530) and [iOS](https://github.com/Shinghei98/Written/actions/runs/52133124502) checks. Check the [latest main runs](https://github.com/Shinghei98/Written/actions?query=branch%3Amain) for the new SQL tests and unsigned student archives with and without ambiguity cards. Neither workflow deploys.
 
 **The campus pilot is disabled.** The [new profile image and unchanged sticker image](aws/campus/pool-release-verified.json) have zero Critical and High findings in their ECR Basic OS scans. The profile stack reached UPDATE_COMPLETE. All three tasks pin those digests, both schedules are disabled, both clusters are idle and the six roles have logging permissions or none. Ten alarms reported OK. The temporary build stack, source bucket, project and logs were removed. No model calls, enrollment or new keys. Retain the [earlier image pair](aws/campus/release-verified.json) for rollback review.
 
@@ -141,7 +145,7 @@ remained disabled and both clusters had zero running or pending tasks.
    [Progress](Written/Views/GrowProfileView.swift) follows Gathering, Reading,
    Understanding and Consolidating. The app checks the completion receipt before
    opening the result.
-2. **Review.** A new deck needs 30 distinct playable cards. Shorter decks go
+2. **Review.** Build 92 needs 30 distinct playable cards. Shorter decks go
    straight to bloom and claim review. True can unlock a follow-up, Favourite
    records strong agreement and “I don’t care” leaves the claim unresolved.
    [Memories](Written/Views/ClaimReviewView.swift) groups related entries and

@@ -13,6 +13,10 @@ struct StagingDeviceChecks: View {
 
     var body: some View {
         List {
+            Section("Offline sample") {
+                NavigationLink("Preview ambiguity cards") { StagingAnchorPreview() }
+                    .disabled(check != .idle)
+            }
             Section("Grow progress") {
                 NavigationLink("Preview Grow subtitles") { StagingGrowSubtitlePreview() }
                     .disabled(check != .idle)

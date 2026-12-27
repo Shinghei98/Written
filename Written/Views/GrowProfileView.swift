@@ -1494,6 +1494,17 @@ struct GrowProfileView: View {
                     .padding(.top, Self.rowSpacing)
             }
             #endif
+            #if WRITTEN_CAMPUS_STUDENT && WRITTEN_CAMPUS_ANCHORS
+            if !viewModel.isDisconnectingAll {
+                ForEach(viewModel.campusAnchors.offers) { offer in
+                    if offer.owner == AccountScope.current {
+                        CampusAnchorControl(viewModel: viewModel, offer: offer)
+                            .padding(.top, Self.rowSpacing)
+                            .onAppear { proxy.scrollTo(Self.promptsHead, anchor: .top) }
+                    }
+                }
+            }
+            #endif
             if let importID = revealImportID {
                 let shake = tappedRevealID != importID && rosePresentation.active && !reduceMotion
                     && pickedModality == nil && tutorialStep == nil && !isCovering
@@ -1572,6 +1583,13 @@ struct GrowProfileView: View {
                     // Keep the unconnected choice in the visible part of the
                     // list, directly below Personality and above completed rows.
                     optionalBranches
+
+                    #if WRITTEN_CAMPUS_STUDENT && WRITTEN_CAMPUS_ANCHORS
+                    if !viewModel.isDisconnectingAll, let owner = SupabaseAuth.storedUserID,
+                       owner == AccountScope.current {
+                        CampusCorrectionsButton(owner: owner).id(owner)
+                    }
+                    #endif
 
                     // **Newest on top** (owner, 2026-11-27): a new connection
                     // arrives under the invitation and pushes the older bars

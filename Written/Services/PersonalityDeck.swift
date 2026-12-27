@@ -160,7 +160,11 @@ struct PersonalityReviewSession {
         let importID: UUID
     }
 
+    #if WRITTEN_CAMPUS_STUDENT && WRITTEN_CAMPUS_ANCHORS
+    private static let firstDeckMinimum = 1
+    #else
     private static let firstDeckMinimum = 30
+    #endif
     private var opened: Batch?
     private var active: Batch?
     private var closed: Batch?
@@ -179,6 +183,9 @@ struct PersonalityReviewSession {
     /// Once presented, the same import can resume with fewer cards.
     mutating func startIfReady(owner: String, importID: UUID, playable: Int) {
         let batch = Batch(owner: owner, importID: importID)
+        #if WRITTEN_CAMPUS_STUDENT && WRITTEN_CAMPUS_ANCHORS
+        guard bloomed != batch else { return } // includes an explicit skip
+        #endif
         guard playable > 0, closed != batch,
               opened == batch || playable >= Self.firstDeckMinimum else { return }
         opened = batch
@@ -250,7 +257,12 @@ struct PersonalityDeck {
     private func ordered(_ cards: [Row]) -> ArraySlice<Row> {
         let available = cards.filter { submitted[$0.id] == nil }
             .sorted { ($0.position, $0.id) < ($1.position, $1.id) }
+        #if WRITTEN_CAMPUS_STUDENT && WRITTEN_CAMPUS_ANCHORS
+        // One-based server positions survive relaunch and already count follow-ups.
+        return available.filter { (1...8).contains($0.position) }.prefix(max(0, 8 - answeredCount))
+        #else
         return ranked(available[...])
+        #endif
     }
 
     mutating func receive(_ incoming: [Row]) {

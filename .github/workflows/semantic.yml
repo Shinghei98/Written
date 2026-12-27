@@ -286,7 +286,7 @@ jobs:
           export PYTHONPATH="$PYTHONPATH:aws/campus/hosted:aws/campus/dispatch"
           python -B -m unittest test_release_stickers test_release_workers test_dispatch_stack test_scheduler
           AWS_EXECUTION_ENV=AWS_ECS_FARGATE AWS_REGION=us-east-1 WRITTEN_PROFILE_MODE=campus-us-sol61 \
-            python -B -m unittest test_pilot_art aws.campus.budget.test_budget
+            python -B -m unittest test_pilot_art aws.campus.budget.test_budget test_anchor_sql test_anchor_review
           AWS_EXECUTION_ENV=AWS_ECS_FARGATE AWS_REGION=us-east-1 WRITTEN_PROFILE_MODE=campus-us-sol61 \
             python -B -m unittest discover -s aws/campus/joint
 

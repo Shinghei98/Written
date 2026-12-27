@@ -14,6 +14,7 @@ import psycopg
 
 from bedrock_provider import BedrockError, BedrockProvider
 from private_storage import StorageFailure
+import anchor_review
 import profile_job
 import profile_replay
 from profile_storage import ProfileStorage
@@ -89,17 +90,24 @@ def run_once(store, storage_factory, *, provider_factory=BedrockProvider, check=
         if data.get("pipeline") != PIPELINE:
             raise Withdrawn()
         guard()
-        check(photos=bool(data["versions"]))
-        storage = storage_factory(UUID(data["owner"]), ticket)
+        source = data.get("kind") == "source"
+        if (source or "anchors" in data) and PIPELINE != "campus-us-sol61":
+            raise Withdrawn()
+        # The existing photos switch checks both Luna and Sol quotas.
+        check(photos=source or "anchors" in data or bool(data["versions"]))
         provider = provider_factory(verify=lambda: guard("send"))
-        report = profile_job.generate(data, storage, provider, guard, lambda p: guard("phase", int(p)),
-                                      directory=store.directory(ticket))
+        if source:
+            report = anchor_review.generate_source(data, provider, guard)
+        else:
+            storage = storage_factory(UUID(data["owner"]), ticket)
+            report = profile_job.generate(data, storage, provider, guard, lambda p: guard("phase", int(p)),
+                                          directory=store.directory(ticket))
         end.set()
         thread.join()
         guard()
         if store.complete(ticket, report) is not True:
             raise Withdrawn()
-        return dict(status="complete", claims=len(report["claims"]),
+        return dict(status="complete", claims=0 if source else len(report["claims"]),
                     questions=len(report["questions"]), usage=provider.metrics())
     except BaseException:
         # A lost commit response may mean success. Hold only the still-active ticket.

@@ -16,6 +16,7 @@ on:
       - tools/student_archive.py
       - tools/test_student_archive.py
       - tools/test_campus_profile.*
+      - tools/test_campus_anchors_ios.*
       - tools/test_campus_sources.py
       - docs/CAMPUS-SOURCES.md
       - tools/test_garden_student.sh
@@ -55,6 +56,7 @@ jobs:
           python3 -B -m unittest tools/test_internal_testflight.py tools/test_student_archive.py tools/test_campus_sources.py
           python3 -B tools/student_archive.py --check
           tools/test_campus_profile.sh
+          bash tools/test_campus_anchors_ios.sh
           bash tools/test_garden_student.sh
           bash tools/test_campus_transfers.sh
           tools/internal_testflight.sh --campus --check
@@ -97,3 +99,5 @@ jobs:
           PY
       - name: Inspect the student archive without signing or distributing it
         run: python3 -B tools/student_archive.py --unsigned
+      - name: Verify the opt-in student question route without signing
+        run: python3 -B tools/student_archive.py --unsigned --anchors

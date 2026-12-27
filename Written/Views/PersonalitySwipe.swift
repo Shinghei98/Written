@@ -56,6 +56,7 @@ struct PersonalityReview: PreferenceKey {
     let departing: PersonalityAnswer?
     let answer: (PersonalityAnswer) -> Void
     let close: () -> Void
+    var sourceName: String? = nil
 }
 
 extension PersonalityAnswer {
@@ -244,7 +245,7 @@ struct PersonalitySwipeView: View {
                 Color.clear.frame(height: 68).accessibilityHidden(true)
             } else {
                 ZStack(alignment: .trailing) {
-                    Text("Question \(number) of \(total)")
+                    (review.sourceName.map { Text(verbatim: $0) } ?? Text("Question \(number) of \(total)"))
                         .font(BrandFont.body(17).bold())
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .contentShape(Rectangle())
@@ -260,15 +261,17 @@ struct PersonalitySwipeView: View {
                         .accessibilityLabel("Return to Grow")
                     }
                 }
-                GeometryReader { bar in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(GardenPalette.ink.opacity(0.085))
-                        Capsule().fill(GardenPalette.gold.opacity(0.77))
-                            .frame(width: bar.size.width * CGFloat(number) / CGFloat(total))
+                if review.sourceName == nil {
+                    GeometryReader { bar in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(GardenPalette.ink.opacity(0.085))
+                            Capsule().fill(GardenPalette.gold.opacity(0.77))
+                                .frame(width: bar.size.width * CGFloat(number) / CGFloat(total))
+                        }
                     }
+                    .frame(height: 2)
+                    .accessibilityHidden(true)
                 }
-                .frame(height: 2)
-                .accessibilityHidden(true)
             }
 
             Group {

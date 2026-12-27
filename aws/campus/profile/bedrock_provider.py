@@ -19,6 +19,7 @@ from typing import NamedTuple
 
 from jsonschema import Draft202012Validator
 
+import anchor_review
 import direct_claims
 import origin_match
 import run_sol_analysis as sol
@@ -27,7 +28,7 @@ import sol_wire
 
 
 # Output reservations match docs/campus-capacity.html. Never trim an input to fit.
-_LIMITS = {"vision": (4000, 420), "fusion": (32000, 720), "origin": (2000, 45)}
+_LIMITS = {"vision": (4000, 420), "extract": (4000, 420), "anchors": (32000, 720), "fusion": (32000, 720), "origin": (2000, 45)}
 _MAX_BODY = 24 * 1024**2
 _MAX_EVENT = 2 * 1024**2
 _MAX_STREAM = 32 * 1024**2
@@ -53,11 +54,11 @@ class _Route(NamedTuple):
 def _route(selected, lane):
     # Pin the route for the entire job. The model recorded by the reader must
     # exactly match its approved target. No provider, Region or model fallback.
+    vision = lane in ("vision", "extract")
     if selected == "gpt-6.2-sol":
-        return _Route(smoke.HOST, smoke.SERVICE, smoke.LUNA if lane == "vision" else smoke.SOL, True)
+        return _Route(smoke.HOST, smoke.SERVICE, smoke.LUNA if vision else smoke.SOL, True)
     if selected == "gpt-6.1-sol":
         # The Luna model card specifies non-streaming requests for JSON Schema.
-        vision = lane == "vision"
         return _Route("bedrock-runtime.us-east-1.amazonaws.com", "bedrock",
                       "us.openai.gpt-6-luna" if vision else "us.openai.gpt-6.1-sol", not vision)
     raise BedrockError("unsupported-route")
@@ -68,6 +69,10 @@ def _packet(prompt, schema, model, images, image_hashes, selected):
         raise BedrockError("changed-route")
     if schema == sol.VISION and model == smoke.LUNA.removeprefix("openai.") and 1 <= len(images) <= 25:
         lane = "vision"
+    elif schema == anchor_review.CANDIDATES and model == smoke.LUNA.removeprefix("openai.") and not images:
+        lane = "extract"
+    elif schema == anchor_review.inference_schema() and model == selected and not images:
+        lane = "anchors"
     elif schema == direct_claims.schema() and model == selected and not images:
         lane = "fusion"
     elif schema == origin_match._SCHEMA and model == selected and not images:
@@ -77,7 +82,8 @@ def _packet(prompt, schema, model, images, image_hashes, selected):
     route = _route(selected, lane)
     if len(images) != len(image_hashes) or not prompt or len(prompt) > _MAX_BODY:
         raise BedrockError("invalid-input")
-    packet = (sol_wire.Request(prompt, schema) if lane == "origin" else sol_wire.prepare(prompt, schema))
+    packet = (sol_wire.Request(prompt, schema) if lane in ("origin", "extract", "anchors")
+              else sol_wire.prepare(prompt, schema))
     content = [dict(type="input_text", text=packet.prompt)]
     remaining = _MAX_BODY - len(packet.prompt.encode())
     for path, expected in zip(images, image_hashes, strict=True):
@@ -236,9 +242,9 @@ def _answer(reply, packet, lane):
             or message.get("status", "completed") != "completed" or part["type"] != "output_text"):
         raise ValueError("invalid-response")
     raw = _decode(part["text"])
-    if lane == "origin":
+    if lane in ("origin", "extract", "anchors"):
         if not Draft202012Validator(packet.schema).is_valid(raw):
-            raise ValueError("invalid-origin")
+            raise ValueError("invalid-" + lane)
         return raw
     # direct_claims validates individual rows and citations against the exact job.
     return sol_wire.expand(packet.schema, raw)

@@ -10,7 +10,11 @@ import Foundation
 /// A source connection or a restored Personality reply is never an authorization.
 /// Only the accepted US policy and the exact connected sources go to admission.
 struct CampusProfile {
+    #if WRITTEN_CAMPUS_STUDENT && WRITTEN_CAMPUS_ANCHORS
+    static let policy = CampusAnchor.policy
+    #else
     static let policy = "campus-profile-us-v1"
+    #endif
     static let supported: Set<String> = [
         "amazon", "apple_calendar", "apple_music", "apple_podcasts", "chatgpt", "chewy",
         "crunchyroll", "duolingo", "google_calendar", "health", "location", "music_library",
@@ -179,7 +183,11 @@ struct CampusProfile {
             arguments["p_sources"] = scope.sources
             arguments["p_policy"] = policy
             arguments["p_photo_manifest"] = manifest
+            #if WRITTEN_CAMPUS_STUDENT && WRITTEN_CAMPUS_ANCHORS
+            rpc = "request_campus_anchor_profile"
+            #else
             rpc = "request_campus_profile"
+            #endif
         case .revoke: rpc = "revoke_campus_profile"
         case .status: rpc = "campus_profile_status"
         }

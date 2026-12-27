@@ -28,6 +28,8 @@
 		E901C4A930365E4200010078 /* Rose.swift in Sources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E4200010079 /* Rose.swift */; };
 		E901C4A930365E420001007A /* RoseGarden.swift in Sources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E420001007B /* RoseGarden.swift */; };
 		E901C4A930365E4200010116 /* GrowProgressSubtitle.swift in Sources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E4200010117 /* GrowProgressSubtitle.swift */; };
+		E901C4A930365E4200010118 /* PersonalitySwipe.swift in Sources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E4200010119 /* PersonalitySwipe.swift */; };
+		E901C4A930365E420001011A /* PersonalityDeck.swift in Sources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E420001011B /* PersonalityDeck.swift */; };
 		E901C4A930365E420001007C /* BrandFont.swift in Sources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E420001007D /* BrandFont.swift */; };
 		E901C4A930365E420001007E /* GardenFilm.swift in Sources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E420001007F /* GardenFilm.swift */; };
 		E901C4A930365E4200010080 /* GardenCardReveal.swift in Sources */ = {isa = PBXBuildFile; fileRef = E901C4A930365E4200010081 /* GardenCardReveal.swift */; };
@@ -76,6 +78,8 @@
 		E901C4A930365E4200010079 /* Rose.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Rose.swift; path = Written/Views/Tree/Rose.swift; sourceTree = "<group>"; };
 		E901C4A930365E420001007B /* RoseGarden.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RoseGarden.swift; path = Written/Views/Tree/RoseGarden.swift; sourceTree = "<group>"; };
 		E901C4A930365E4200010117 /* GrowProgressSubtitle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GrowProgressSubtitle.swift; path = Written/Views/GrowProgressSubtitle.swift; sourceTree = "<group>"; };
+		E901C4A930365E4200010119 /* PersonalitySwipe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PersonalitySwipe.swift; path = Written/Views/PersonalitySwipe.swift; sourceTree = "<group>"; };
+		E901C4A930365E420001011B /* PersonalityDeck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PersonalityDeck.swift; path = Written/Services/PersonalityDeck.swift; sourceTree = "<group>"; };
 		E901C4A930365E420001007D /* BrandFont.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = BrandFont.swift; path = Written/Views/BrandFont.swift; sourceTree = "<group>"; };
 		E901C4A930365E420001007F /* GardenFilm.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GardenFilm.swift; path = Written/Views/GardenFilm.swift; sourceTree = "<group>"; };
 		E901C4A930365E4200010081 /* GardenCardReveal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GardenCardReveal.swift; path = Written/Views/GardenCardReveal.swift; sourceTree = "<group>"; };
@@ -161,6 +165,8 @@
 				E901C4A930365E4200010079 /* Rose.swift */,
 				E901C4A930365E420001007B /* RoseGarden.swift */,
 				E901C4A930365E4200010117 /* GrowProgressSubtitle.swift */,
+				E901C4A930365E4200010119 /* PersonalitySwipe.swift */,
+				E901C4A930365E420001011B /* PersonalityDeck.swift */,
 				E901C4A930365E420001007D /* BrandFont.swift */,
 				E901C4A930365E420001007F /* GardenFilm.swift */,
 				E901C4A930365E4200010081 /* GardenCardReveal.swift */,
@@ -288,6 +294,8 @@
 				E901C4A930365E4200010078 /* Rose.swift in Sources */,
 				E901C4A930365E420001007A /* RoseGarden.swift in Sources */,
 				E901C4A930365E4200010116 /* GrowProgressSubtitle.swift in Sources */,
+				E901C4A930365E4200010118 /* PersonalitySwipe.swift in Sources */,
+				E901C4A930365E420001011A /* PersonalityDeck.swift in Sources */,
 				E901C4A930365E420001007C /* BrandFont.swift in Sources */,
 				E901C4A930365E420001007E /* GardenFilm.swift in Sources */,
 				E901C4A930365E4200010080 /* GardenCardReveal.swift in Sources */,

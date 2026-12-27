@@ -66,5 +66,32 @@ import UserNotifications
         let offline = try await StagingStickerCheck.run { _ in nil }
         precondition(offline.hobby == offline.fallback && offline.hobby == "HENNA DESIGN")
         print("PASS staging sample genre and hobby labels, offline fallback and model abstention")
+
+        var sample = StagingAnchorSample(defaults: defaults)
+        let chess = sample.deck.rows.first!
+        precondition(sample.deck.next(ifAnswer: .yes)?.id == "club")
+        precondition(sample.deck.next(ifAnswer: .no) == nil)
+        sample.answer(chess, .no)
+        precondition(sample.corrections == [.chess] && sample.stage == .personality)
+        precondition(sample.deck.rows.first?.id == "games")
+        sample.answer(sample.deck.rows.first!, .neutral)
+        precondition(sample.stage == .summary && sample.confirmed.isEmpty)
+        sample.replay()
+        precondition(sample.corrections == [.chess] && sample.deck.rows.isEmpty)
+        sample.undo(.chess)
+        precondition(sample.deck.rows.first == chess)
+        sample.answer(chess, .favourite)
+        sample.answer(sample.deck.rows.first!, .no)
+        precondition(sample.deck.rows.first?.id == "teach")
+        sample.answer(sample.deck.rows.first!, .yes)
+        precondition(sample.confirmed == [.chess, .teach])
+        sample = StagingAnchorSample(defaults: defaults)
+        precondition(sample.corrections == [.club] && sample.confirmed.isEmpty)
+        precondition(sample.deck.next(ifAnswer: .yes) == nil)
+        sample.advance()
+        precondition(sample.deck.rows.first?.id == "games")
+        sample.advance()
+        precondition(sample.stage == .summary)
+        print("PASS frozen staging review, branching, skip, persistent False and undo")
     }
 }

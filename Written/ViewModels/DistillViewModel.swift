@@ -82,6 +82,13 @@ final class DistillViewModel: ObservableObject {
     @Published private var profileImports = PersonalityImportWindow()
     #if WRITTEN_CAMPUS_PROFILE
     @Published private(set) var campusProfile = CampusProfile()
+    #if WRITTEN_CAMPUS_STUDENT && WRITTEN_CAMPUS_ANCHORS
+    @Published private(set) var campusAnchors = CampusAnchorQueue()
+
+    func dismissAnchor(_ offer: CampusAnchor) {
+        campusAnchors.dismiss(offer)
+    }
+    #endif
     #endif
     #endif
     @Published private(set) var skeleton = TreeSkeleton.make(from: .empty, seed: DistillViewModel.treeSeed)
@@ -304,6 +311,9 @@ final class DistillViewModel: ObservableObject {
     }
 
     private func notifyConnection(_ source: String, owner: String) {
+        #if WRITTEN_CAMPUS_STUDENT && WRITTEN_CAMPUS_ANCHORS
+        campusAnchors.endConnection(source, owner: owner)
+        #endif
         guard !isDisconnectingAll,
               let event = GrowCompletion.connection(source: source, status: status(for: source), tree: treeState)
         else { return }
@@ -462,6 +472,9 @@ final class DistillViewModel: ObservableObject {
                   owner == SupabaseAuth.storedUserID, owner == AccountScope.current,
                   !status(for: source).isRunning else { return }
             dispatchDistill(source: source)
+            #if WRITTEN_CAMPUS_ANCHORS
+            if status(for: source).isRunning { campusAnchors.connect(source, owner: owner) }
+            #endif
             keepGoingOffScreen(source)
         }
         #else
@@ -652,6 +665,9 @@ final class DistillViewModel: ObservableObject {
         cancelPhotoAnalysis()
         #if WRITTEN_CAMPUS_PROFILE
         campusProfile = CampusProfile()
+        #if WRITTEN_CAMPUS_STUDENT && WRITTEN_CAMPUS_ANCHORS
+        campusAnchors = CampusAnchorQueue()
+        #endif
         #endif
         #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
         profileImports = PersonalityImportWindow()
@@ -1086,6 +1102,9 @@ final class DistillViewModel: ObservableObject {
     private func finishSummary(_ ticket: UUID, owner: String, source: String, saved: Bool) {
         guard AccountScope.current == owner,
               profileImports.finishUpload(ticket, source: source), !isDisconnectingAll else { return }
+        #if WRITTEN_CAMPUS_STUDENT && WRITTEN_CAMPUS_ANCHORS
+        campusAnchors.finished(ticket, owner: owner, source: source, saved: saved)
+        #endif
         guard saved else { return }
         PersonalityImportWindow.unstagedSources.remove(source)
         if source != "health" {
@@ -1188,6 +1207,13 @@ final class DistillViewModel: ObservableObject {
             guard current() else { return }
             var state = try await CampusProfile.call(action, scope: scope, manifest: manifest)
             guard current() else { return }
+            #if WRITTEN_CAMPUS_STUDENT && WRITTEN_CAMPUS_ANCHORS
+            // The server freezes the included answers at global admission.
+            // Keep the offers if admission failed or has not been confirmed.
+            if state == .queued || state == .running || (action == .request && state == .complete) {
+                campusAnchors = CampusAnchorQueue()
+            }
+            #endif
             if action == .revoke {
                 guard state == .revoked || state == .complete else {
                     campusProfile.show(.stopUnconfirmed, for: work)
@@ -1694,6 +1720,9 @@ final class DistillViewModel: ObservableObject {
         // Even unchanged batches advance the source timestamp, invalidating
         // an import with one-time consent. Explicit reconnects stay available.
         guard !isHydrating, personality == nil else { return }
+        #if WRITTEN_CAMPUS_STUDENT && WRITTEN_CAMPUS_ANCHORS
+        guard !campusAnchors.offers.contains(where: { $0.source == "duolingo" }) else { return }
+        #endif
         #endif
         guard sourceTasks["duolingo"] == nil, !isDisconnectingAll, DuolingoDistiller.isDue else { return }
         let owner = AccountScope.current
@@ -2497,6 +2526,12 @@ final class DistillViewModel: ObservableObject {
         let owner = AccountScope.current
         #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
         let ticket = source == "user" ? nil : profileImports.beginUpload(source: source)
+        #if WRITTEN_CAMPUS_STUDENT && WRITTEN_CAMPUS_ANCHORS
+        if let ticket {
+            campusAnchors.uploading(source, owner: owner, ticket: ticket,
+                                    hasRecords: records.contains { $0.source == source })
+        }
+        #endif
         if ticket != nil {
             if source != "health", UUID(uuidString: owner) != nil {
                 // Stage before launching the detached upload. A later hydrate
@@ -3742,6 +3777,9 @@ final class DistillViewModel: ObservableObject {
         // The acknowledged account reset invalidates this job on the server.
         campusScope?.clearStop()
         campusProfile = CampusProfile()
+        #if WRITTEN_CAMPUS_STUDENT && WRITTEN_CAMPUS_ANCHORS
+        campusAnchors = CampusAnchorQueue()
+        #endif
         #endif
         syncFailure = nil
         xArchiveAccount = nil

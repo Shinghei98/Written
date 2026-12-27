@@ -28,10 +28,11 @@ finally:
 
 HERE = "aws/campus/profile/"
 IGNORE = HERE + "Dockerfile.dockerignore"
-RUNTIME = ("profile_replay", "bedrock_provider", "profile_storage", "profile_store", "profile_job", "profile_worker")
+RUNTIME = ("anchor_review", "profile_replay", "bedrock_provider", "profile_storage", "profile_store", "profile_job", "profile_worker")
 INPUTS = tuple(sorted((
     *(name for name in FILES if name != HERE + "campus_profile.py"),
     *(HERE + name + ".py" for name in RUNTIME),
+    "semantic/src/written_ontology/anchor_selection.py",
     HERE + "Dockerfile", HERE + "requirements-worker.txt", IGNORE, SUPABASE_CA,
     "aws/campus/worker_components.py", "aws/campus/worker_root.py", "tools/origin_match.py", "tools/origin_evidence.py",
 )))

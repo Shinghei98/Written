@@ -34,6 +34,37 @@ class StudentArchive(unittest.TestCase):
             self.assertNotRegex(" ".join(cmd), "WRITTEN_INTERNAL_RECALL|inherited|Provisioning|exportArchive|upload")
             self.assertEqual("CODE_SIGNING_ALLOWED=NO" in cmd, not signed)
 
+    def test_anchor_archive_cannot_sign_or_dispatch(self):
+        cmd = release.build_command(self.archive, signed=False, anchors=True)
+        self.assertIn("CURRENT_PROJECT_VERSION=92", cmd)
+        self.assertIn("CODE_SIGNING_ALLOWED=NO", cmd)
+        self.assertIn(f"SWIFT_ACTIVE_COMPILATION_CONDITIONS={release.FLAGS} WRITTEN_CAMPUS_ANCHORS", cmd)
+        self.assertNotRegex(" ".join(cmd), "inherited|Provisioning|exportArchive|upload")
+        for operation in (release.build_command, release.verify_archive):
+            with self.assertRaisesRegex(ValueError, "unsigned only"):
+                operation(self.archive, signed=True, anchors=True)
+        with patch("sys.argv", ["student_archive", "--archive", "--anchors"]), patch("sys.stderr"), \
+             patch.object(release.subprocess, "run") as run, self.assertRaises(SystemExit):
+            release.main()
+        run.assert_not_called()
+
+    def test_anchor_archive_requires_exactly_its_own_route(self):
+        markers = release.COMMON + release.ANCHOR_ROUTE
+        self.image.write_bytes(b" ".join(markers))
+        release.verify_archive(self.archive, signed=False, anchors=True)
+        for removed in markers:
+            self.image.write_bytes(b" ".join(x for x in markers if x != removed))
+            with self.assertRaisesRegex(ValueError, "Missing"):
+                release.verify_archive(self.archive, signed=False, anchors=True)
+        for forbidden in release.PROFILE_ROUTE + release.FORBIDDEN:
+            self.image.write_bytes(b" ".join((*markers, forbidden)))
+            with self.assertRaisesRegex(ValueError, "Forbidden"):
+                release.verify_archive(self.archive, signed=False, anchors=True)
+        for forbidden in release.ANCHOR_ROUTE:
+            self.image.write_bytes(b" ".join((*release.REQUIRED, forbidden)))
+            with self.assertRaisesRegex(ValueError, "Forbidden"):
+                release.verify_archive(self.archive, signed=False)
+
     def test_rejects_legacy_all_photos_permission_notice(self):
         path = self.app / "Info.plist"
         info = plistlib.loads(path.read_bytes())

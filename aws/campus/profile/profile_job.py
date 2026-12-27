@@ -10,6 +10,7 @@ import secrets
 from tempfile import TemporaryDirectory
 from uuid import UUID
 
+import anchor_review
 import card_delivery
 import claim_review
 import direct_claims
@@ -63,6 +64,15 @@ class Snapshot(export.Supabase):
         require(all(c["source"] != "twitter" or self.pages or not c["record_count"] for c in links))
         require(not self.photo_cutoff or "photos" in self.sources)
         self.prior = data["prior"]
+        self.anchors = data.get("anchors")
+        self.corrections = data.get("corrections", [])
+        self.global_corrections = data.get("global_corrections", [])
+        if "anchors" in data:
+            require(all(isinstance(rows, list) for rows in
+                        (self.anchors, self.corrections, self.global_corrections))
+                    and all(a["source"] in self.sources for a in self.anchors + self.corrections))
+        else:
+            require(not self.corrections and not self.global_corrections)
 
     def _owner(self, owner):
         require(UUID(str(owner)) == self.owner)
@@ -141,8 +151,21 @@ class Readers(incremental_sol.Session):
         super().__init__(root, secret, confirmed_swipes=prior)
         self.provider = provider
         self.report_story_phase = phase
+        self.owner = snapshot.owner
+        self.anchors = snapshot.anchors
+        self.corrections = snapshot.corrections
+        self.history = snapshot.global_corrections
+        self.review_context = None
 
     def read(self, job, cache, verify):
+        if self.anchors is not None and job.task == "fusion":
+            key, result, self.review_context = anchor_review.investigate(
+                job, self.provider, verify, anchors=self.anchors, corrections=self.corrections,
+                history=self.history, owner=self.owner)
+            if not result["claims"]:
+                raise sol.AnalysisError("incomplete-profile")
+            self._record(job, key, result)
+            return result
         key, prompt = sol._request_key(job)
         hashes = tuple(c["image_sha256"] for c in job.cards) if job.task == "vision" else ()
         verify()
@@ -187,7 +210,12 @@ def generate(data, storage, provider, current, phase, *, directory=None):
         raw = (sealed/"predictions.json").read_bytes()
         cards, review = card_delivery.sealed(raw, digest, root/"deck", guard, (), owner=owner,
                                              directory=directory)
-        claims, index, withheld = claim_review.inventory(json.loads(raw), digest, (), review=review)
+        report = json.loads(raw)
+        claims, index, withheld = claim_review.inventory(report, digest, (), review=review)
+        if view.anchors is not None:
+            require(session.review_context is not None)
+            claims = anchor_review.apply_corrections(claims, cards, session.review_context)
+            cards = anchor_review.shortlist(cards, report["claims"], review, session.review_context)
         origin = origin_match.agreed_city(index.values(), guard, reader=provider)
         card_delivery.validate(cards)
         delivery = [swipe_receipts.bind(c, owner, batch, view.revision, digest) for c in cards]

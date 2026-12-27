@@ -13,11 +13,28 @@ def validate(ref, pipeline, flag):
     raise ValueError("replay-binding")
 
 
+def _chess_review(request, prompt):
+    rows = json.loads(prompt.partition(sol_wire.MARKER)[2])["evidence"]
+    orders = [r[0] for r in rows if r[1] == "amazon" and r[4] == "Folding chess set"]
+    if len(orders) != 1:
+        raise ValueError("unexpected-evidence")
+    if request["text"]["format"]["name"] == "extract":
+        return dict(claims=[dict(id=orders[0], subject="chess set")])
+    citations = [["diagnostic", *orders]]
+    return dict(terms=[
+        dict(n=["playing chess"], c=[dict(k=1, t="activity", s=["Chess records."], r=citations)]),
+        dict(n=["studying chess"], c=[dict(k=2, t="activity", s=["Chess equipment."], r=citations)])],
+        ambiguity=[dict(id=1, p=50, links=[dict(claim=2, yes=90, no=20)])])
+
+
 def send(body):
     request = json.loads(body)
     text, *images = request["input"][0]["content"]
     model = request["model"]
-    if model == "us.openai.gpt-6-luna" and len(images) == 1:
+    if not images and (model, request["text"]["format"]["name"]) in (
+            ("us.openai.gpt-6-luna", "extract"), ("us.openai.gpt-6.1-sol", "anchors")):
+        wire = _chess_review(request, text["text"])
+    elif model == "us.openai.gpt-6-luna" and len(images) == 1:
         wire = {"o": [[1, "Black and white checkerboard."]]}
     elif model == "us.openai.gpt-6.1-sol" and not images:
         rows = json.loads(text["text"].partition(sol_wire.MARKER)[2])["evidence"]

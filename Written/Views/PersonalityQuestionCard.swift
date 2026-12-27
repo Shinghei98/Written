@@ -63,6 +63,13 @@ struct PersonalityQuestionCard: View {
                         .padding(.top, rowSpacing)
                         .onAppear(perform: onReady)
                 }
+                #if WRITTEN_CAMPUS_STUDENT && WRITTEN_CAMPUS_ANCHORS
+                if paused || readFailed {
+                    Button("Skip remaining questions") { finishIfReady(skip: true) }
+                        .frame(minHeight: 44)
+                        .accessibilityIdentifier("campus.questions.skip")
+                }
+                #endif
             }
         }
         .foregroundStyle(GardenPalette.ink)
@@ -128,10 +135,10 @@ struct PersonalityQuestionCard: View {
         sendPending()
     }
 
-    private func finishIfReady() {
+    private func finishIfReady(skip: Bool = false) {
         guard !closed, auth.userID == owner, AccountScope.current == owner else { return }
         let firstBloom = !session.hasBloomed(owner: owner, importID: importID)
-        session.finishIfReady(owner: owner, importID: importID, playable: deck.rows.count,
+        session.finishIfReady(owner: owner, importID: importID, playable: skip ? 0 : deck.rows.count,
                               departing: departure != nil)
         if closed {
             PersonalityAnalysis.bloomedImportID = importID
@@ -146,6 +153,12 @@ struct PersonalityQuestionCard: View {
 
     @MainActor
     private func loadDeck() async {
+        #if WRITTEN_CAMPUS_STUDENT && WRITTEN_CAMPUS_ANCHORS
+        if session.hasBloomed(owner: owner, importID: importID) {
+            sendPending()
+            return
+        }
+        #endif
         guard !closed else {
             // Delivery of staged swipes continues independently of presentation.
             sendPending()

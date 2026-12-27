@@ -91,6 +91,10 @@ struct CampusProfileControl: View {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Allow cloud analysis?").font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 Text("For this import, Written will send your saved reply, connected records and previous confirmations to AWS in the United States. AI models on Amazon Bedrock will create your private Memories and questions and may suggest a hometown.")
+                #if WRITTEN_CAMPUS_STUDENT && WRITTEN_CAMPUS_ANCHORS
+                Text("Luna collects details from your sources. Sol uses them and your earlier answers to understand your profile. Finish any optional questions you want to include before continuing.")
+                Text(CampusCorrection.notice)
+                #endif
                 Text("Permission lasts up to two hours for this import. Your saved data stays in your account after that. You can decline and keep your connections.")
                 Text("Sources for this import").font(.headline)
                 ForEach(scope.sources, id: \.self) { source in

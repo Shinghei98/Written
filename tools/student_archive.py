@@ -15,11 +15,19 @@ VERSION = "92"  # 90 was uploaded internally. 91 is reserved for internal verifi
 FLAGS = "WRITTEN_CAMPUS_PROFILE WRITTEN_CAMPUS_STUDENT"
 PHOTO_NOTICE = ("Written uses the photos you select for your private profile. Only the still images you choose "
                 "in Written are saved as smaller copies, with dates and available place names, in private US storage.")
-REQUIRED = (
-    b"request_campus_profile", b"campus_profile_status", b"revoke_campus_profile",
-    b"campus-profile-us-v1", b"set_grow_notification", b"Campus imports are available by invitation.",
+PROFILE_ROUTE = (b"request_campus_profile", b"campus-profile-us-v1")
+ANCHOR_ROUTE = (
+    b"request_campus_anchor_profile", b"campus-anchors-us-v1",
+    b"request_campus_anchors", b"campus_anchors_status", b"answer_campus_anchor", b"revoke_campus_anchors",
+    b"campus.anchors.allow", b"campus.questions.skip", b"campus.corrections",
+    b"campus_corrections", b"retract_campus_correction",
+)
+COMMON = (
+    b"campus_profile_status", b"revoke_campus_profile",
+    b"set_grow_notification", b"Campus imports are available by invitation.",
     b"com.instagram.sharedSticker.backgroundImage", b"campus.continuePersonality",
 )
+REQUIRED = COMMON + PROFILE_ROUTE
 FORBIDDEN = (
     b"Set your location", b"request_personality_analysis", b"written-toon-", b"written-photo-timing.csv", b"written-phone-timing.jsonl",
     b"stickers.purchase", b"stickers.notebookOffer", b"sticker_share_checkout",
@@ -38,12 +46,18 @@ def project_check():
         require(set(re.findall(rf"\b{name} = ([^;]+);", settings)) == {value}, f"Review {name} across targets")
 
 
-def build_command(archive, *, signed):
+def build_flags(*, signed, anchors):
+    require(not (signed and anchors), "Anchor verification is unsigned only")
+    return FLAGS + (" WRITTEN_CAMPUS_ANCHORS" if anchors else "")
+
+
+def build_command(archive, *, signed, anchors=False):
+    flags = build_flags(signed=signed, anchors=anchors)
     command = [
         "xcodebuild", "-quiet", "-project", PROJECT.name, "-scheme", "Written",
         "-configuration", "Release", "-destination", "generic/platform=iOS",
         "-onlyUsePackageVersionsFromResolvedFile", "-archivePath", str(archive),
-        f"CURRENT_PROJECT_VERSION={VERSION}", f"SWIFT_ACTIVE_COMPILATION_CONDITIONS={FLAGS}",
+        f"CURRENT_PROJECT_VERSION={VERSION}", f"SWIFT_ACTIVE_COMPILATION_CONDITIONS={flags}",
         f"INFOPLIST_KEY_NSPhotoLibraryUsageDescription={PHOTO_NOTICE}",
         "WRITTEN_REVIEWER_PHONE=", "WRITTEN_REVIEWER_CODE=", "WRITTEN_X_NATIVE_CLIENT_ID=",
     ]
@@ -63,7 +77,8 @@ def verify_signature(target, bundle):
         require(entitlements.get("aps-environment") in ("development", "production"), "Missing APNs entitlement")
 
 
-def verify_archive(archive, *, signed):
+def verify_archive(archive, *, signed, anchors=False):
+    require(not (signed and anchors), "Anchor verification is unsigned only")
     app = archive / "Products/Applications/Written.app"
     require({x.name for x in (app / "PlugIns").glob("*.appex")} == {"NotificationService.appex"},
             "Expected only the notification extension")
@@ -79,9 +94,9 @@ def verify_archive(archive, *, signed):
         if signed:
             verify_signature(path, bundle)
     image = (app / "Written").read_bytes()
-    for marker in REQUIRED:
+    for marker in (COMMON + ANCHOR_ROUTE if anchors else REQUIRED):
         require(marker in image, f"Missing student capability: {marker.decode()}")
-    for marker in FORBIDDEN:
+    for marker in FORBIDDEN + (PROFILE_ROUTE if anchors else ANCHOR_ROUTE):
         require(marker not in image, f"Forbidden student capability: {marker.decode()}")
 
 
@@ -91,9 +106,13 @@ def main():
     modes.add_argument("--check", action="store_true", help="Check version and team pins only (default)")
     modes.add_argument("--unsigned", action="store_true", help="CI archive and inspection without signing")
     modes.add_argument("--archive", action="store_true", help="Archive locally with existing signing assets")
+    parser.add_argument("--anchors", action="store_true", help="Check the opt-in question route with --unsigned only")
     args = parser.parse_args()
+    if args.anchors and not args.unsigned:
+        parser.error("--anchors requires --unsigned")
     project_check()
-    print(f"Student campus {VERSION}, Release, {FLAGS}. No distribution.", flush=True)
+    flags = build_flags(signed=args.archive, anchors=args.anchors)
+    print(f"Student campus {VERSION}, Release, {flags}. No distribution.", flush=True)
     if not (args.archive or args.unsigned):
         return
     if args.archive:
@@ -103,8 +122,8 @@ def main():
         require(not changes.strip(), "Resolve pending iOS changes before signing.")
     archive = Path(tempfile.mkdtemp(prefix="written-student-")) / "Written.xcarchive"
     print(f"Archive {archive}", flush=True)
-    subprocess.run(build_command(archive, signed=args.archive), cwd=ROOT, check=True)
-    verify_archive(archive, signed=args.archive)
+    subprocess.run(build_command(archive, signed=args.archive, anchors=args.anchors), cwd=ROOT, check=True)
+    verify_archive(archive, signed=args.archive, anchors=args.anchors)
     print("Verified student app, notification extension, campus routing and digital notebook.")
 
 

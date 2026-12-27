@@ -6,7 +6,7 @@ trap 'rm -rf "$scratch"' EXIT
 export CLANG_MODULE_CACHE_PATH="${CLANG_MODULE_CACHE_PATH:-$scratch/modules}"
 swiftc -DDEBUG -DWRITTEN_STAGING -DWRITTEN_INTERNAL_RECALL \
     Written/Models/{Modality,TreeState,DistilledRecord}.swift \
-    Written/Services/{GrowNotifications,ClaimReview,TermPolicy,ReviewedTerms,GardenIdentity,GardenMusicSticker,GardenHobbySticker,HobbyVocabulary}.swift \
-    WrittenStaging/{StagingPresentationConfig,StagingGrowCheck,StagingStickerCheck}.swift \
+    Written/Services/{PersonalityDeck,GrowNotifications,ClaimReview,TermPolicy,ReviewedTerms,GardenIdentity,GardenMusicSticker,GardenHobbySticker,HobbyVocabulary}.swift \
+    WrittenStaging/{StagingAnchorPreview,StagingPresentationConfig,StagingGrowCheck,StagingStickerCheck}.swift \
     tools/test_staging_device_checks.swift -o "$scratch/test"
 "$scratch/test"
