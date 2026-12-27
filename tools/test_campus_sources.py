@@ -60,6 +60,19 @@ class CampusSources(unittest.TestCase):
                 self.assertIn("#if WRITTEN_CAMPUS_STUDENT", body[:check])
                 self.assertLess(check, body.index(action))
 
+    def test_optional_questions_follow_an_enrolled_connection_and_its_upload(self):
+        model = read("Written/ViewModels/DistillViewModel.swift")
+        connect = model.split("func distill(source:", 1)[1].split("\n    }", 1)[0]
+        self.assertEqual(model.count("campusAnchors.connect("), 1)
+        start = connect.index("dispatchDistill(source:")
+        self.assertLess(connect.index("try await CampusEnrollment.requireActiveRoute("), start)
+        self.assertIn("#if WRITTEN_CAMPUS_ANCHORS", connect[start:connect.index("campusAnchors.connect(")])
+        self.assertIn("if status(for: source).isRunning { campusAnchors.connect(source, owner: owner)", connect)
+        finish = model.split("func finishSummary(", 1)[1].split("\n    }", 1)[0]
+        receive = finish.index("campusAnchors.finished(ticket, owner: owner, source: source, saved: saved)")
+        self.assertIn("AccountScope.current == owner", finish[:receive])
+        self.assertIn("profileImports.finishUpload(ticket, source: source)", finish[:receive])
+
     def test_student_build_excludes_legacy_data_and_publication(self):
         model = read("Written/ViewModels/DistillViewModel.swift")
         sync = read("Written/Services/SyncService.swift")
