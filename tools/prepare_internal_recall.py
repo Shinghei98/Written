@@ -511,11 +511,18 @@ def stage_image(scratch, i, row, data, key, *, internal, occurrences):
     from PIL import Image, ImageOps
     alias = f"{i:012x}" + "0"*20 + ".jpg"
     path = scratch/"jpg"/alias
-    with Image.open(BytesIO(data)) as img:
+    try:
+        image = Image.open(BytesIO(data), formats=("JPEG",))
+    except (OSError, Image.DecompressionBombError) as error:
+        raise ValueError("Expected a reduced-size JPEG") from error
+    with image as img:
         if img.format != "JPEG" or img.width * img.height > 16_777_216:
             raise ValueError("Expected a reduced-size JPEG")
-        if internal and not img.getexif() and not img.info.get("comment"):
+        try:
             img.load()
+        except OSError as error:
+            raise ValueError("Expected a reduced-size JPEG") from error
+        if internal and not img.getexif() and not img.info.get("comment"):
             path.write_bytes(data)
         else:
             clean = ImageOps.exif_transpose(img).convert("RGB")

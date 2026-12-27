@@ -1,5 +1,7 @@
 # Keep the build context as small as the runtime image.
 **
+!aws/campus/worker_components.py
+!aws/campus/worker_root.py
 !aws/ingestion/supabase-ca.pem
 !aws/stickers/requirements.txt
 !Written/Resources/origin-art.json

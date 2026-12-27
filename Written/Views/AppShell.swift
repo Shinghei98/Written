@@ -481,6 +481,9 @@ struct AppShell: View {
             if online { Task { await viewModel.retryPendingHealthReplay() } }
         }
         .onChange(of: scenePhase) { phase in
+            if phase == .inactive {
+                growth.becameInactive(watching: pendingGrowWatch)
+            }
             // A kept Netflix or Crunchyroll login refreshes its history at most
             // weekly, silently, when the app comes back — see
             // `StreamingConnector`.
@@ -687,20 +690,29 @@ struct AppShell: View {
 
     private func returnedToApp() {
         hasBeenActive = true
-        growth.returned()
         PushService.clearGrowAlerts()
     }
 
     /// The watch follows the scene, even if the user moved to another
     /// tab during analysis. A sheet or a brief inactive phase never arms it.
     private var growWatch: GrowWatch? {
+        guard let device = growDevice else { return nil }
+        return scenePhase == .background ? (pendingGrowWatch ?? device) : device
+    }
+
+    private var growDevice: GrowWatch? {
         guard hasBeenActive, !ReviewerSignIn.isActive,
               let device = growth.device, device.owner == gardenAuth.userID else { return nil }
-        guard let id = GrowCompletion.pendingImport(viewModel.personality, background: scenePhase == .background,
-            hydrating: viewModel.isHydrating, disconnecting: viewModel.isDisconnectingAll) else { return device }
+        return device
+    }
+
+    private var pendingGrowWatch: GrowWatch? {
+        guard let device = growDevice,
+              let id = GrowCompletion.pendingImport(viewModel.personality, inactiveOrBackground: scenePhase != .active,
+                  hydrating: viewModel.isHydrating, disconnecting: viewModel.isDisconnectingAll) else { return nil }
         #if WRITTEN_INTERNAL_RECALL && WRITTEN_CAMPUS_PROFILE
         guard let scope = viewModel.campusScope, scope.supported, !scope.stopping,
-              GrowCompletion.canWatch(viewModel.campusProfile.progress(for: scope)) else { return device }
+              GrowCompletion.canWatch(viewModel.campusProfile.progress(for: scope)) else { return nil }
         #endif
         return GrowWatch(owner: device.owner, deviceToken: device.deviceToken,
                          routeToken: device.routeToken, importID: id)

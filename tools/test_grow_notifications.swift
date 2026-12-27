@@ -41,7 +41,7 @@ enum PostgREST {
         let done = PersonalityAnalysis(importID: id, completed: true)
         func interest(_ report: PersonalityAnalysis?, background: Bool = true, hydrating: Bool = false,
                       disconnecting: Bool = false) -> UUID? {
-            GrowCompletion.pendingImport(report, background: background, hydrating: hydrating, disconnecting: disconnecting)
+            GrowCompletion.pendingImport(report, inactiveOrBackground: background, hydrating: hydrating, disconnecting: disconnecting)
         }
         precondition(interest(nil) == nil && interest(done) == nil)
         precondition(interest(pending) == id && interest(pending, background: false) == nil)
@@ -57,24 +57,70 @@ enum PostgREST {
         let suite = "test.written.grow." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
-        let growth = GrowNotifications(defaults: defaults)
+        var removed: [String] = []
+        let growth = GrowNotifications(defaults: defaults, removePending: { removed += $0 })
         let token = String(repeating: "d", count: 64)
         growth.register(owner: owner, token: token)
         let event = GrowCompletion.connected(.plans)
-        precondition(growth.device == nil && growth.request(event, owner: owner, background: true) == nil)
+        precondition(growth.device == nil && growth.request(event, owner: owner, visibility: .background) == nil)
         growth.enable(for: owner)
         let device = growth.device!
-        precondition(growth.request(event, owner: owner, background: false) == nil)
-        precondition(growth.request(event, owner: other, background: true) == nil)
-        let alert = growth.request(event, owner: owner, background: true)!
+        // Foreground completion is never replayed on departure. A permission
+        // sheet can take the app inactive and back without going Home.
+        precondition(growth.request(event, owner: owner, visibility: .active) == nil)
+        precondition(growth.request(event, owner: owner, visibility: .inactive) == nil)
+        growth.returned()
+        precondition(growth.enteredBackground(owner: owner, now: 10).isEmpty)
+        precondition(growth.request(event, owner: other, visibility: .background) == nil)
+        let alert = growth.request(event, owner: owner, visibility: .background, now: 11)!
         precondition(alert.trigger == nil && alert.content.badge == nil)
         precondition(alert.content.title == "Events connected")
-        precondition(growth.request(event, owner: owner, background: true) == nil)
-        let second = growth.request(.connected(.pets), owner: owner, background: true)!
+        precondition(growth.request(event, owner: owner, visibility: .background, now: 12) == nil)
+        let second = growth.request(.connected(.pets), owner: owner, visibility: .background, now: 12)!
         precondition(second.identifier != alert.identifier && second.trigger == nil)
         growth.returned()
-        precondition(growth.request(event, owner: owner, background: false) == nil)
-        precondition(growth.request(event, owner: owner, background: true) != nil)
+        removed.removeAll()
+
+        // Complete during a swipe. Repeated sources and duplicate lifecycle
+        // callbacks cannot double-submit. Distinct completed stages survive.
+        for completion in [event, event, .archiveSaved] {
+            precondition(growth.request(completion, owner: owner, visibility: .inactive) == nil)
+        }
+        let leaving = growth.enteredBackground(owner: owner, now: 20)
+        precondition(Set(leaving.map { $0.content.title }) == ["Events connected", "Your import is saved"])
+        precondition(leaving.count == 2 && growth.enteredBackground(owner: owner, now: 20.5).isEmpty)
+        for request in leaving {
+            let trigger = request.trigger as! UNTimeIntervalNotificationTrigger
+            precondition(!trigger.repeats && trigger.timeInterval == 1)
+        }
+        precondition(growth.request(event, owner: owner, visibility: .background, now: 20.8) == nil)
+        let later = growth.request(.connected(.pets), owner: owner, visibility: .background, now: 21)!
+        precondition(later.trigger == nil)
+        growth.returned()
+        precondition(Set(removed) == Set(leaving.map(\.identifier) + [later.identifier]))
+
+        // A completion callback can beat didEnterBackground. A late add
+        // callback from the previous trip may only cancel its own ID.
+        let early = growth.request(event, owner: owner, visibility: .background, now: 30)!
+        precondition(early.trigger is UNTimeIntervalNotificationTrigger)
+        precondition(growth.enteredBackground(owner: owner, now: 30.1).isEmpty)
+        removed.removeAll()
+        precondition(!growth.submissionFinished(id: leaving[0].identifier, accepted: true))
+        precondition(removed == [leaving[0].identifier])
+        precondition(growth.submissionFinished(id: early.identifier, accepted: false))
+        let retry = growth.request(event, owner: owner, visibility: .background, now: 30.3)!
+        precondition(retry.identifier != early.identifier && retry.trigger != nil)
+        precondition(growth.submissionFinished(id: retry.identifier, accepted: true))
+        precondition(growth.request(event, owner: owner, visibility: .background, now: 35) == nil)
+        growth.returned()
+        growth.enable(for: other)
+        precondition(growth.request(event, owner: owner, visibility: .inactive) == nil)
+        precondition(growth.enteredBackground(owner: other).isEmpty)
+        growth.returned()
+        precondition(growth.request(event, owner: other, visibility: .inactive) == nil)
+        growth.reset(owner: other)
+        precondition(growth.enteredBackground(owner: owner).isEmpty)
+        growth.returned()
 
         // Registration alone does not contact the server. Only an outstanding
         // watch needs disarming, including across relaunch or reordered calls.
@@ -101,6 +147,34 @@ enum PostgREST {
         restored.acknowledged(cold)
         precondition(restored.update(device, now: now) == nil)
 
+        // The server compares a verified report's completion time with the
+        // departure sequence. A seal halfway through the swipe must qualify.
+        let start = now.addingTimeInterval(10)
+        let away = start.addingTimeInterval(0.5)
+        let started = Int64(start.timeIntervalSince1970 * 1_000_000)
+        restored.becameInactive(watching: watch, now: start)
+        precondition(restored.update(device, now: start) == nil)
+        let crossing = restored.update(watch, now: away)!
+        precondition(crossing.sequence == started && crossing.sequence < started + 250_000)
+        let back = restored.update(device, now: away)!
+        precondition(back.sequence == started + 500_000 && !restored.isCurrent(crossing))
+        restored.acknowledged(back)
+
+        // A dismissed permission sheet, a different import and a long
+        // interruption cannot extend eligibility to an earlier report.
+        let changed = GrowWatch(owner: owner, deviceToken: token, routeToken: device.routeToken, importID: UUID())
+        for (offset, current, returned, duration) in [(20.0, watch, true, 0.5),
+                                                     (30.0, changed, false, 0.5),
+                                                     (40.0, watch, false, 3.0)] {
+            let leaving = now.addingTimeInterval(offset)
+            let confirmed = leaving.addingTimeInterval(duration)
+            restored.becameInactive(watching: watch, now: leaving)
+            if returned { restored.returned() }
+            let armed = restored.update(current, now: confirmed)!
+            precondition(armed.sequence == Int64(confirmed.timeIntervalSince1970 * 1_000_000))
+            restored.acknowledged(restored.update(device, now: confirmed)!)
+        }
+
         let info = alert.content.userInfo
         precondition(info.count == 2 && info["category"] as? String == "grow")
         let route = info["token"] as! String
@@ -120,6 +194,6 @@ enum PostgREST {
         precondition(router.pending == .conversation("fixture"))
         router.receive(userInfo: ["category": "match"])
         precondition(router.pending == .chatList)
-        print("PASS: immediate background-only Grow alerts, Personality watch ordering, account isolation, social routing")
+        print("PASS: swipe Home, immediate background Grow alerts, cancellation, Personality watches, account isolation, social routing")
     }
 }

@@ -54,8 +54,14 @@ def packages(root=stage.ROOT):
         for lane, payload in workers.items():
             with ZipFile(BytesIO(payload)) as source:
                 recipe = source.read(recipes[lane]).decode()
-                base = [line for line in recipe.splitlines() if line.startswith("FROM ")]
-                if len(base) != 1 or not re.fullmatch(r"FROM python:3\.12-slim-trixie@sha256:[a-f0-9]{64}", base[0]):
+                # The Python smoke checks contain "from … import …" in heredocs.
+                base = [line for line in recipe.splitlines() if re.match(r"^\s*FROM\s", line, re.I)
+                        and not re.match(r"^\s*from [\w.]+ import ", line)]
+                pinned = "FROM python:3.12-slim-trixie@sha256:c0f2c86bffc717a7b42cb53ff6022ff5f51f25f355ef496fca4b06b316e78fcd"
+                expected = [pinned + " AS runtime-builder", "FROM scratch"]
+                if lane == "profile":
+                    expected.insert(0, pinned + " AS ocr-builder")
+                if base != expected:
                     raise ValueError(f"Unpinned {lane} worker base")
                 for member in source.infolist():
                     entry = ZipInfo(lane + "/" + member.filename, member.date_time)

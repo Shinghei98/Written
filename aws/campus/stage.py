@@ -17,6 +17,7 @@ SUPABASE_CA_SHA256 = "700723581420dd1ac98fd7e9ac529f0ef210eadcaf87fc868a3ad7d114
 INPUTS = (
     "aws/campus/inference/Dockerfile", "aws/campus/inference/Dockerfile.dockerignore",
     "aws/campus/inference/requirements.txt", "aws/campus/inference/smoke.py",
+    "aws/campus/worker_components.py", "aws/campus/worker_root.py",
     SUPABASE_CA, "aws/stickers/Dockerfile", "aws/stickers/Dockerfile.dockerignore", "aws/stickers/requirements.txt",
     "tools/sol_wire.py", "tools/origin_art_worker.py", "tools/origin_art.py",
     "tools/finish_origin_art.py", "tools/origin_print.txt", "tools/pet_reference.py",

@@ -1,0 +1,97 @@
+{
+  "date": "2026-12-27T01:36:04.885000+00:00",
+  "completed": "2026-12-27T01:36:37.538000+00:00",
+  "status": "SUCCEEDED",
+  "method": "GNU readelf -d on selected exported ELF files. No application execution. Targeted filenames and SQLite build markers.",
+  "scanner_sha256": "ade3e4634612d161bf9c5d5e46c3bfbe96539d3716a4bfc04878d1dbbc72257d",
+  "images": {
+    "profile": {
+      "digest": "sha256:36b4834aa9403c0e9c1c064b99735d12da44b0ec0846ef500b891b718a84641b",
+      "tasks": [
+        {
+          "name": "profile",
+          "user": "65534:65534",
+          "drop": ["ALL"],
+          "add": [],
+          "mountPoints": []
+        }
+      ],
+      "utilities": {
+        "usr/bin/mount": "0o4755",
+        "usr/bin/nsenter": "0o755",
+        "usr/bin/umount": "0o4755"
+      },
+      "sqlite_fts5": {
+        "usr/lib/x86_64-linux-gnu/libsqlite3.so.0.8.6": true
+      },
+      "optional_files": [],
+      "native_links": {
+        "usr/bin/mount": ["libmount.so.1"],
+        "usr/bin/tesseract": [
+          "libarchive.so.13",
+          "libcurl.so.4",
+          "libleptonica.so.6",
+          "libtesseract.so.5"
+        ],
+        "usr/lib/x86_64-linux-gnu/libarchive.so.13.7.4": ["libxml2.so.2"],
+        "usr/lib/x86_64-linux-gnu/libcairo.so.2.11804.4": ["libfontconfig.so.1"],
+        "usr/lib/x86_64-linux-gnu/libcurl.so.4.8.0": ["libldap.so.2"],
+        "usr/lib/x86_64-linux-gnu/libfontconfig.so.1.12.1": ["libexpat.so.1"],
+        "usr/lib/x86_64-linux-gnu/libgio-2.0.so.0.8400.4": ["libmount.so.1"],
+        "usr/lib/x86_64-linux-gnu/libldap.so.2.0.200": ["libsasl2.so.2"],
+        "usr/lib/x86_64-linux-gnu/libpangocairo-1.0.so.0.5600.3": ["libfontconfig.so.1"],
+        "usr/lib/x86_64-linux-gnu/libpangoft2-1.0.so.0.5600.3": ["libfontconfig.so.1"],
+        "usr/lib/x86_64-linux-gnu/libtesseract.so.5.0.5": [
+          "libarchive.so.13",
+          "libcurl.so.4",
+          "libleptonica.so.6"
+        ],
+        "usr/local/lib/python3.12/lib-dynload/_sqlite3.cpython-312-x86_64-linux-gnu.so": ["libsqlite3.so.0"],
+        "usr/local/lib/python3.12/lib-dynload/pyexpat.cpython-312-x86_64-linux-gnu.so": [],
+        "usr/local/lib/python3.12/site-packages/psycopg_binary.libs/libldap-fb847fea.so.2.0.200": ["libsasl2-84219a89.so.3.0.0"],
+        "usr/local/lib/python3.12/site-packages/psycopg_binary.libs/libpq-2d6290c1.so.5.18": ["libldap-fb847fea.so.2.0.200"]
+      }
+    },
+    "stickers": {
+      "digest": "sha256:67c7d6bbaa18d887664f3984a19be57822a682a07b9a4cc1e90745e9728992cf",
+      "tasks": [
+        {
+          "name": "origin",
+          "user": "65534:65534",
+          "drop": ["ALL"],
+          "add": [],
+          "mountPoints": []
+        },
+        {
+          "name": "pet",
+          "user": "65534:65534",
+          "drop": ["ALL"],
+          "add": [],
+          "mountPoints": []
+        }
+      ],
+      "utilities": {
+        "usr/bin/mount": "0o4755",
+        "usr/bin/nsenter": "0o755",
+        "usr/bin/umount": "0o4755"
+      },
+      "sqlite_fts5": {
+        "usr/lib/x86_64-linux-gnu/libsqlite3.so.0.8.6": true
+      },
+      "optional_files": [],
+      "native_links": {
+        "usr/bin/mount": ["libmount.so.1"],
+        "usr/local/lib/python3.12/lib-dynload/_sqlite3.cpython-312-x86_64-linux-gnu.so": ["libsqlite3.so.0"],
+        "usr/local/lib/python3.12/lib-dynload/pyexpat.cpython-312-x86_64-linux-gnu.so": [],
+        "usr/local/lib/python3.12/site-packages/psycopg_binary.libs/libldap-fb847fea.so.2.0.200": ["libsasl2-84219a89.so.3.0.0"],
+        "usr/local/lib/python3.12/site-packages/psycopg_binary.libs/libpq-2d6290c1.so.5.18": ["libldap-fb847fea.so.2.0.200"]
+      }
+    }
+  },
+  "cleanup": {
+    "stack": "DELETE_COMPLETE",
+    "Inspector": "DELETE_COMPLETE",
+    "Logs": "DELETE_COMPLETE",
+    "Project": "DELETE_COMPLETE"
+  }
+}

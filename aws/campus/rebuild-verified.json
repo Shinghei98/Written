@@ -1,0 +1,333 @@
+{
+  "date": "2026-12-27",
+  "scope": "Temporary private candidate repositories in us-east-1. No deployed worker or dispatch changes.",
+  "sourceZipSHA256": "fc601ffd5f73028daefe77698176d667d4cf254d9667043d913bc4a3cedba912",
+  "attempts": [
+    {
+      "status": "stopped before push",
+      "reason": "The mode check also matched three non-executable Debian shell completion files."
+    },
+    {
+      "status": "SUCCEEDED",
+      "change": "The checker accepts only those three additional root-owned completion files at 0644. All three root-owned tools must have mode 0700."
+    }
+  ],
+  "scans": {
+    "profile": {
+      "digest": "sha256:c14f87475ce8e0320e8f9cc2d67ef53f2ead39050402b8fadb8a43ae2e23c68e",
+      "state": "COMPLETE",
+      "counts": {
+        "HIGH": 17,
+        "MEDIUM": 23,
+        "LOW": 2,
+        "CRITICAL": 3
+      },
+      "completed": "2026-12-27T03:40:13+00:00",
+      "criticalAndHigh": [
+        {
+          "cve": "CVE-2026-86144",
+          "severity": "HIGH",
+          "sourcePackage": "libxml2",
+          "version": "2.12.7+dfsg+really2.9.14-2.1+deb13u3"
+        },
+        {
+          "cve": "CVE-2026-52490",
+          "severity": "CRITICAL",
+          "sourcePackage": "tiff",
+          "version": "4.7.0-3+deb13u3"
+        },
+        {
+          "cve": "CVE-2026-86140",
+          "severity": "HIGH",
+          "sourcePackage": "libxml2",
+          "version": "2.12.7+dfsg+really2.9.14-2.1+deb13u3"
+        },
+        {
+          "cve": "CVE-2026-151129",
+          "severity": "CRITICAL",
+          "sourcePackage": "perl",
+          "version": "5.40.1-6+deb13u1"
+        },
+        {
+          "cve": "CVE-2026-78409",
+          "severity": "HIGH",
+          "sourcePackage": "util-linux",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "cve": "CVE-2026-74860",
+          "severity": "HIGH",
+          "sourcePackage": "libxml2",
+          "version": "2.12.7+dfsg+really2.9.14-2.1+deb13u3"
+        },
+        {
+          "cve": "CVE-2026-117610",
+          "severity": "HIGH",
+          "sourcePackage": "expat",
+          "version": "2.9.0-1~deb13u1"
+        },
+        {
+          "cve": "CVE-2026-86143",
+          "severity": "HIGH",
+          "sourcePackage": "libxml2",
+          "version": "2.12.7+dfsg+really2.9.14-2.1+deb13u3"
+        },
+        {
+          "cve": "CVE-2026-151128",
+          "severity": "CRITICAL",
+          "sourcePackage": "perl",
+          "version": "5.40.1-6+deb13u1"
+        },
+        {
+          "cve": "CVE-2026-148636",
+          "severity": "HIGH",
+          "sourcePackage": "perl",
+          "version": "5.40.1-6+deb13u1"
+        },
+        {
+          "cve": "CVE-2026-141596",
+          "severity": "HIGH",
+          "sourcePackage": "expat",
+          "version": "2.9.0-1~deb13u1"
+        },
+        {
+          "cve": "CVE-2026-137992",
+          "severity": "HIGH",
+          "sourcePackage": "expat",
+          "version": "2.9.0-1~deb13u1"
+        },
+        {
+          "cve": "CVE-2026-141595",
+          "severity": "HIGH",
+          "sourcePackage": "expat",
+          "version": "2.9.0-1~deb13u1"
+        },
+        {
+          "cve": "CVE-2026-78408",
+          "severity": "HIGH",
+          "sourcePackage": "util-linux",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "cve": "CVE-2026-86138",
+          "severity": "HIGH",
+          "sourcePackage": "libxml2",
+          "version": "2.12.7+dfsg+really2.9.14-2.1+deb13u3"
+        },
+        {
+          "cve": "CVE-2026-118370",
+          "severity": "HIGH",
+          "sourcePackage": "expat",
+          "version": "2.9.0-1~deb13u1"
+        },
+        {
+          "cve": "CVE-2026-107161",
+          "severity": "HIGH",
+          "sourcePackage": "cyrus-sasl2",
+          "version": "2.1.28+dfsg1-9"
+        },
+        {
+          "cve": "CVE-2026-78410",
+          "severity": "HIGH",
+          "sourcePackage": "util-linux",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "cve": "CVE-2026-76642",
+          "severity": "HIGH",
+          "sourcePackage": "util-linux",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "cve": "CVE-2026-86142",
+          "severity": "HIGH",
+          "sourcePackage": "libxml2",
+          "version": "2.12.7+dfsg+really2.9.14-2.1+deb13u3"
+        }
+      ],
+      "absentAtBuild": [
+        "Module::Load",
+        "CPAN::Meta::YAML",
+        "tiffcrop"
+      ],
+      "native": {
+        "native_links": {
+          "usr/bin/mount": [
+            "libmount.so.1"
+          ],
+          "usr/bin/tesseract": [
+            "libarchive.so.13",
+            "libcurl.so.4",
+            "libleptonica.so.6",
+            "libtesseract.so.5"
+          ],
+          "usr/lib/x86_64-linux-gnu/libarchive.so.13.7.4": [
+            "libxml2.so.2"
+          ],
+          "usr/lib/x86_64-linux-gnu/libcairo.so.2.11804.4": [
+            "libfontconfig.so.1"
+          ],
+          "usr/lib/x86_64-linux-gnu/libcurl.so.4.8.0": [
+            "libldap.so.2"
+          ],
+          "usr/lib/x86_64-linux-gnu/libfontconfig.so.1.12.1": [
+            "libexpat.so.1"
+          ],
+          "usr/lib/x86_64-linux-gnu/libgio-2.0.so.0.8400.4": [
+            "libmount.so.1"
+          ],
+          "usr/lib/x86_64-linux-gnu/libicui18n.so.76.1": [
+            "libicuuc.so.76"
+          ],
+          "usr/lib/x86_64-linux-gnu/libicuio.so.76.1": [
+            "libicui18n.so.76",
+            "libicuuc.so.76"
+          ],
+          "usr/lib/x86_64-linux-gnu/libicutest.so.76.1": [
+            "libicutu.so.76",
+            "libicuuc.so.76"
+          ],
+          "usr/lib/x86_64-linux-gnu/libicutu.so.76.1": [
+            "libicui18n.so.76",
+            "libicuuc.so.76"
+          ],
+          "usr/lib/x86_64-linux-gnu/libicuuc.so.76.1": [
+            "libicudata.so.76"
+          ],
+          "usr/lib/x86_64-linux-gnu/liblastlog2.so.2.0.0": [
+            "libsqlite3.so.0"
+          ],
+          "usr/lib/x86_64-linux-gnu/libldap.so.2.0.200": [
+            "libsasl2.so.2"
+          ],
+          "usr/lib/x86_64-linux-gnu/libpangocairo-1.0.so.0.5600.3": [
+            "libfontconfig.so.1"
+          ],
+          "usr/lib/x86_64-linux-gnu/libpangoft2-1.0.so.0.5600.3": [
+            "libfontconfig.so.1"
+          ],
+          "usr/lib/x86_64-linux-gnu/libtesseract.so.5.0.5": [
+            "libarchive.so.13",
+            "libcurl.so.4",
+            "libleptonica.so.6"
+          ],
+          "usr/local/lib/python3.12/lib-dynload/_sqlite3.cpython-312-x86_64-linux-gnu.so": [
+            "libsqlite3.so.0"
+          ],
+          "usr/local/lib/python3.12/lib-dynload/pyexpat.cpython-312-x86_64-linux-gnu.so": [],
+          "usr/local/lib/python3.12/site-packages/psycopg_binary.libs/libldap-fb847fea.so.2.0.200": [
+            "libsasl2-84219a89.so.3.0.0"
+          ],
+          "usr/local/lib/python3.12/site-packages/psycopg_binary.libs/libpq-2d6290c1.so.5.18": [
+            "libldap-fb847fea.so.2.0.200"
+          ]
+        },
+        "optional_files": [],
+        "sqlite_fts5": {
+          "usr/lib/x86_64-linux-gnu/libsqlite3.so.0.8.6": true
+        },
+        "utilities": {
+          "usr/bin/mount": "0o700",
+          "usr/bin/nsenter": "0o700",
+          "usr/bin/umount": "0o700",
+          "usr/share/bash-completion/completions/mount": "0o644",
+          "usr/share/bash-completion/completions/nsenter": "0o644",
+          "usr/share/bash-completion/completions/umount": "0o644"
+        }
+      }
+    },
+    "stickers": {
+      "digest": "sha256:d6d76b2e2c23e5687435665edd64b070837310f7bddef0c49ad21477f3325689",
+      "state": "COMPLETE",
+      "counts": {
+        "HIGH": 5,
+        "MEDIUM": 6,
+        "CRITICAL": 2
+      },
+      "completed": "2026-12-27T03:40:19+00:00",
+      "criticalAndHigh": [
+        {
+          "cve": "CVE-2026-151128",
+          "severity": "CRITICAL",
+          "sourcePackage": "perl",
+          "version": "5.40.1-6+deb13u1"
+        },
+        {
+          "cve": "CVE-2026-148636",
+          "severity": "HIGH",
+          "sourcePackage": "perl",
+          "version": "5.40.1-6+deb13u1"
+        },
+        {
+          "cve": "CVE-2026-76642",
+          "severity": "HIGH",
+          "sourcePackage": "util-linux",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "cve": "CVE-2026-78410",
+          "severity": "HIGH",
+          "sourcePackage": "util-linux",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "cve": "CVE-2026-78409",
+          "severity": "HIGH",
+          "sourcePackage": "util-linux",
+          "version": "2.41.5-0+deb13u1"
+        },
+        {
+          "cve": "CVE-2026-151129",
+          "severity": "CRITICAL",
+          "sourcePackage": "perl",
+          "version": "5.40.1-6+deb13u1"
+        },
+        {
+          "cve": "CVE-2026-78408",
+          "severity": "HIGH",
+          "sourcePackage": "util-linux",
+          "version": "2.41.5-0+deb13u1"
+        }
+      ],
+      "absentAtBuild": [
+        "Module::Load",
+        "CPAN::Meta::YAML",
+        "tiffcrop"
+      ],
+      "native": {
+        "native_links": {
+          "usr/bin/mount": [
+            "libmount.so.1"
+          ],
+          "usr/lib/x86_64-linux-gnu/liblastlog2.so.2.0.0": [
+            "libsqlite3.so.0"
+          ],
+          "usr/local/lib/python3.12/lib-dynload/_sqlite3.cpython-312-x86_64-linux-gnu.so": [
+            "libsqlite3.so.0"
+          ],
+          "usr/local/lib/python3.12/lib-dynload/pyexpat.cpython-312-x86_64-linux-gnu.so": [],
+          "usr/local/lib/python3.12/site-packages/psycopg_binary.libs/libldap-fb847fea.so.2.0.200": [
+            "libsasl2-84219a89.so.3.0.0"
+          ],
+          "usr/local/lib/python3.12/site-packages/psycopg_binary.libs/libpq-2d6290c1.so.5.18": [
+            "libldap-fb847fea.so.2.0.200"
+          ]
+        },
+        "optional_files": [],
+        "sqlite_fts5": {
+          "usr/lib/x86_64-linux-gnu/libsqlite3.so.0.8.6": true
+        },
+        "utilities": {
+          "usr/bin/mount": "0o700",
+          "usr/bin/nsenter": "0o700",
+          "usr/bin/umount": "0o700",
+          "usr/share/bash-completion/completions/mount": "0o644",
+          "usr/share/bash-completion/completions/nsenter": "0o644",
+          "usr/share/bash-completion/completions/umount": "0o644"
+        }
+      }
+    }
+  },
+  "temporaryStack": "DELETE_COMPLETE",
+  "releaseApproved": false
+}

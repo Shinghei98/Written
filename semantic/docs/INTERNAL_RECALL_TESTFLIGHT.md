@@ -78,9 +78,10 @@ only its own profile route, Grow support and the signed notification extension.
 The share composer has been excluded since build 25.
 The campus variant requires the consent, status and withdrawal calls.
 
-**Keep existing pilot testers on their previous builds.** Check TestFlight
-group distribution before uploading and keep build 90 out of groups with
-automatic distribution to existing testers. Build 90 has no desktop fallback.
+**Build 90 is internal only.** On December 27, 2026, Organizer uploaded
+the validated 1.0.2 (90) archive with approval to distribute to the five
+members of Written dev. App Store Connect showed Testing for that group.
+Check automatic distribution before each future upload. Build 90 has no desktop fallback.
 An unassigned or paused account cannot start analysis. Leave the enrollment
 list empty, budgets closed and schedules off while waiting for model access.
 Uploading a build never grants access to a worker.

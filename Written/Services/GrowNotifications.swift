@@ -21,11 +21,14 @@ enum GrowCompletion: Hashable {
         }
     }
 
-    static func pendingImport(_ report: PersonalityAnalysis?, background: Bool,
+    #if !WRITTEN_STAGING
+    static func pendingImport(_ report: PersonalityAnalysis?, inactiveOrBackground: Bool,
                               hydrating: Bool, disconnecting: Bool) -> UUID? {
-        guard background, !hydrating, !disconnecting, let report, !report.completed else { return nil }
+        guard inactiveOrBackground, !hydrating, !disconnecting, let report, !report.completed else { return nil }
         return report.importID
     }
+
+    #endif
 
     #if WRITTEN_INTERNAL_RECALL && WRITTEN_CAMPUS_PROFILE
     static func canWatch(_ progress: CampusProfile.Progress) -> Bool {
@@ -61,15 +64,25 @@ struct GrowWatch: Equatable {
 
 @MainActor
 final class GrowNotifications: ObservableObject {
+    enum Visibility { case active, inactive, background }
+
     private let defaults: UserDefaults
+    private let removePending: ([String]) -> Void
     private var registered: (owner: String, token: String)?
     @Published private(set) var device: GrowWatch?
     private var latest: Int64?
-    private var notified: Set<GrowCompletion> = []
+    private var waiting: [GrowCompletion: String] = [:]
+    private var notified: [GrowCompletion: String] = [:]
+    private var backgroundStart: TimeInterval?
+    private var departure: (watch: GrowWatch, started: Date)?
+    private static let transition: TimeInterval = 1
     private let sequenceKey = "written.grow.sequence"
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, removePending: @escaping ([String]) -> Void = {
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: $0)
+    }) {
         self.defaults = defaults
+        self.removePending = removePending
     }
 
     private func tokenKey(_ owner: String) -> String { "written.grow.allow.\(owner)" }
@@ -100,6 +113,10 @@ final class GrowNotifications: ObservableObject {
     }
 
     func returned() {
+        backgroundStart = nil
+        departure = nil
+        waiting.removeAll()
+        if !notified.isEmpty { removePending(Array(notified.values)) }
         notified.removeAll()
     }
 
@@ -113,16 +130,62 @@ final class GrowNotifications: ObservableObject {
         defaults.removeObject(forKey: tokenKey(owner))
     }
 
-    func request(_ event: GrowCompletion, owner: String, background: Bool) -> UNNotificationRequest? {
-        guard background, let token = defaults.string(forKey: tokenKey(owner)),
-              notified.insert(event).inserted else { return nil }
+    /// A permission sheet and a swipe Home both pass through inactive.
+    /// Keep only the current opt-in token until iOS confirms which happened.
+    func request(_ event: GrowCompletion, owner: String, visibility: Visibility,
+                 now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> UNNotificationRequest? {
+        guard visibility != .active, let token = defaults.string(forKey: tokenKey(owner)),
+              notified[event] == nil else { return nil }
+        if visibility == .inactive {
+            waiting[event] = token
+            return nil
+        }
+        waiting[event] = nil
+        if backgroundStart == nil { backgroundStart = now }
         let content = UNMutableNotificationContent()
         content.title = event.title
         content.body = "Open Grow to see what’s next."
         content.sound = .default
         content.userInfo = ["category": "grow", "token": token]
-        // A nil trigger means immediate delivery. No delayed fallback.
-        return UNNotificationRequest(identifier: "written.grow.\(UUID().uuidString)", content: content, trigger: nil)
+        // During the Home animation iOS can accept a nil trigger but never
+        // display it. Hand off one request to iOS before suspension. Never
+        // send an immediate alert plus a second, speculative retry.
+        let crossing = backgroundStart.map { now - $0 < Self.transition } ?? false
+        let trigger = crossing ? UNTimeIntervalNotificationTrigger(timeInterval: Self.transition, repeats: false) : nil
+        let id = "written.grow.\(UUID().uuidString)"
+        notified[event] = id
+        return UNNotificationRequest(identifier: id, content: content, trigger: trigger)
+    }
+
+    func enteredBackground(owner: String?, now: TimeInterval = ProcessInfo.processInfo.systemUptime)
+        -> [UNNotificationRequest] {
+        if backgroundStart == nil { backgroundStart = now }
+        let deferred = waiting
+        waiting.removeAll()
+        guard let owner else { return [] }
+        return deferred.compactMap { event, token in
+            guard accepts(token, owner: owner) else { return nil }
+            return request(event, owner: owner, visibility: .background, now: now)
+        }
+    }
+
+    /// A return or sign-out can win the race with the notification center's
+    /// add callback. Cancel that exact ID again without touching a later trip.
+    @discardableResult
+    func submissionFinished(id: String, accepted: Bool) -> Bool {
+        guard let event = notified.first(where: { $0.value == id })?.key else {
+            if accepted { removePending([id]) }
+            return false
+        }
+        if !accepted { notified[event] = nil }
+        return true
+    }
+
+    /// Remember a pending Personality import locally, without arming the
+    /// server for Control Center, permission prompts or an abandoned swipe.
+    func becameInactive(watching watch: GrowWatch?, now: Date = Date()) {
+        guard let watch, watch.importID != nil else { departure = nil; return }
+        departure = (watch, now)
     }
 
     /// Persist the need to disarm across cold launches. A sequence stamped
@@ -132,7 +195,18 @@ final class GrowNotifications: ObservableObject {
         guard watch.importID != nil || defaults.bool(forKey: key) else { return nil }
         defaults.set(true, forKey: key)
         let previous = (defaults.object(forKey: sequenceKey) as? NSNumber)?.int64Value ?? 0
-        let sequence = max(previous + 1, Int64(now.timeIntervalSince1970 * 1_000_000))
+        // 0550 compares the report timestamp to this microsecond sequence.
+        // Include a seal during this swipe only if the same pending watch
+        // survives through confirmed backgrounding. Never backdate a cancel.
+        let timestamp: Date
+        if let departure, departure.watch == watch,
+           (0...Self.transition).contains(now.timeIntervalSince(departure.started)) {
+            timestamp = departure.started
+        } else {
+            timestamp = now
+        }
+        departure = nil
+        let sequence = max(previous + 1, Int64(timestamp.timeIntervalSince1970 * 1_000_000))
         defaults.set(sequence, forKey: sequenceKey)
         latest = sequence
         return GrowWatch.Update(watch: watch, sequence: sequence)

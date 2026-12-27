@@ -1,5 +1,7 @@
 #if WRITTEN_INTERNAL_RECALL
+#if !WRITTEN_STAGING
 import Photos
+#endif
 import SwiftUI
 import UIKit
 
@@ -42,6 +44,7 @@ enum GardenStickerExport {
     }
 }
 
+#if !WRITTEN_STAGING
 struct GardenInstagramStorySheet: View {
     let image: UIImage
     @State private var saving = false
@@ -92,4 +95,5 @@ struct GardenInstagramStorySheet: View {
         }
     }
 }
+#endif
 #endif

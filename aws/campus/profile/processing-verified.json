@@ -1,0 +1,99 @@
+{
+  "date": "2026-12-27",
+  "scope": "Local synthetic profile worker and SQL. One frozen checkerboard and three chess events per owner. In-memory archive, mocked Luna and Sol, disabled OCR and network. No iOS, HTTP, deployed services, production users or charges.",
+  "timing": "PGlite serializes SQL. Four worker threads, accelerated dispatch, explicit retries by completed wave. Processing excludes initialization. The longest worker duration was an outlier with undetermined cause. These timings do not predict live capacity.",
+  "fixture_hashes": {
+    "rehearse_processing.py": "c526a7227dac6bdb62bc03bb46c2f201108ccd07eb3f8c918dc84b2838f9d5aa",
+    "rehearse_admission.py": "039ec038f85acd80a8741ca93ab75e559399a521de51c3f1ff1628ae39605ca7"
+  },
+  "processing": {
+    "engine": "pglite",
+    "server": "17.5",
+    "sessions": 1,
+    "clients": 1000,
+    "workers": 4,
+    "first_burst": {
+      "queued": 119,
+      "unavailable": 881
+    },
+    "admission_ms": {
+      "p50": 3307.7,
+      "p95": 6030.2,
+      "p99": 6257.9,
+      "p100": 6315.6
+    },
+    "waves": [
+      119,
+      119,
+      119,
+      119,
+      119,
+      119,
+      119,
+      119,
+      48
+    ],
+    "worker_elapsed_ms": {
+      "p50": 756.2,
+      "p95": 1379.9,
+      "p99": 3394.4,
+      "p100": 58585.4
+    },
+    "review_burst_ms": {
+      "p50": 428.7,
+      "p95": 942.2,
+      "p99": 1314.5,
+      "p100": 1444.3
+    },
+    "burst_to_readback_ms": {
+      "p50": 211636.6,
+      "p95": 301057.3,
+      "p99": 307753.1,
+      "p100": 307822.0
+    },
+    "elapsed_seconds": 307.83,
+    "retries_after_backpressure": 881,
+    "lost_acceptance_retries": 1000,
+    "committed_profiles": 1000,
+    "claims": 1000,
+    "questions": 1000,
+    "owner_reads": 1000,
+    "cross_account_checks": 1000,
+    "reserved_calls": 3000,
+    "simulated_calls": 2000,
+    "live_calls": 0,
+    "unconsumed_launch_credits": 0,
+    "live_tickets": 0
+  },
+  "separate_interruption_run": {
+    "engine": "pglite",
+    "server": "17.5",
+    "sessions": 1,
+    "users": 1000,
+    "first_burst": {
+      "queued": 119,
+      "unavailable": 881
+    },
+    "burst_elapsed_ms": {
+      "50": 1169,
+      "95": 1923,
+      "99": 1995,
+      "100": 2014
+    },
+    "duplicate_requests": 135,
+    "cross_account_checks": 357,
+    "waves": 9,
+    "unique_grants": 1000,
+    "reserved_calls": 2000,
+    "live_calls": 0,
+    "recovery": {
+      "contending_claims": 8,
+      "unique_leases": 3,
+      "expired_before_send": "requeued",
+      "max_attempts": 3,
+      "expired_after_send": "held",
+      "withdrawn": 998,
+      "live_tickets": 0
+    }
+  }
+}

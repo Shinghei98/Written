@@ -176,3 +176,32 @@ class PhoneImport(admission.AdmissionFixture):
         self.assertEqual(data["manifest"]["photos"], [row for page in self.pages for row in page["rows"]])
         self.assertEqual(set(data["files"]), {"internal-import.json", *data["versions"]})
         self.assertEqual(len(data["versions"]), 501)
+
+    def test_interrupted_photo_import_retries_only_matching_pages(self):
+        self.push("photos", [])
+        first, last = self.pages
+
+        def stage(page, rows=None):
+            return self.rpc("select api.stage_personality_photo_page($1,$2,$3,$4::jsonb) as ok",
+                            [self.batch, page["id"], page["page"], json.dumps(rows or page["rows"])])["ok"]
+
+        self.assertFalse(stage(last))
+        self.assertTrue(stage(first))
+        # The first acknowledgement is lost. A changed replay cannot overwrite it.
+        self.assertFalse(stage(first, first["rows"][::-1]))
+        self.assertTrue(stage(first))
+        self.assertEqual(self.submit("paged"), "denied")
+        self.assertEqual(self.budget(), dict(jobs_left=1, calls_left=3))
+        self.assertEqual(self.status(), "absent")
+        self.assertIsNone(self.store.take())
+        # Reopen the app, replay both original pages and lose the final response.
+        self.photos("paged")
+        self.assertEqual(self.submit("paged"), "queued")
+        self.assertEqual(self.submit("paged"), "queued")
+        self.assertEqual(self.budget(), dict(jobs_left=0, calls_left=1))
+        self.assertEqual(self.counters(), dict(attempts=0, submitted=0, reserved_calls=23))
+        self.assertEqual(self.store.take()["data"]["manifest"]["photos"], first["rows"] + last["rows"])
+        self.assertIsNone(self.store.take())
+        self.assertEqual(self.revoke(), "revoked")
+        self.assertEqual(self.submit("paged"), "revoked")
+        self.send.assert_not_called()

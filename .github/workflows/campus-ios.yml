@@ -14,6 +14,19 @@ on:
       - tools/internal_testflight.sh
       - tools/test_internal_testflight.py
       - Written/Services/CampusProfile.swift
+      - Written/Services/GrowNotifications.swift
+      - Written/Services/PushDelegate.swift
+      - Written/Services/PushService.swift
+      - Written/Views/AppShell.swift
+      - Written/Views/GardenStickerExport.swift
+      - WrittenStaging/**
+      - WrittenStaging-Info.plist
+      - WrittenStaging.xcodeproj/**
+      - tools/check_staging_bundle.py
+      - tools/test_grow_notifications.*
+      - tools/test_staging_device_checks.*
+      - tools/test_sticker_wallet.*
+      - Written/Views/GardenStickerCheckout.swift
       - Written/Views/CampusProfileControl.swift
       - Written/Services/GardenHobbySticker.swift
       - Written/Views/Tree/SeedlingArt.swift
@@ -38,6 +51,16 @@ jobs:
           python3 -B -m unittest tools/test_internal_testflight.py
           tools/internal_testflight.sh --campus --check
           tools/test_grow_notifications.sh
+          tools/test_staging_device_checks.sh
+          tools/test_sticker_wallet.sh
+      - name: Verify the standalone staging device checks and isolation
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/StagingDerivedData"
+          xcodebuild -quiet -project WrittenStaging.xcodeproj -scheme 'Written Staging' \
+            -configuration Debug -destination 'generic/platform=iOS' -derivedDataPath "$out" \
+            CODE_SIGNING_ALLOWED=NO build
+          python3 -B tools/check_staging_bundle.py "$out/Build/Products/Debug-iphoneos/WrittenStaging.app"
       - name: Archive and inspect the campus client without signing or distributing it
         run: |
           set -euo pipefail

@@ -394,10 +394,13 @@ def _photos(remote, owner, root, *, internal):
         digest = sha256(body).hexdigest()
         if row.get("sha256", digest) != digest:
             raise Refused("Photo checksum mismatch.")
-        with Image.open(BytesIO(body)) as image:
-            if image.format != "JPEG" or image.width * image.height > 16_777_216:
-                raise Refused("Expected a reduced-size JPEG.")
-            image.load()
+        try:
+            with Image.open(BytesIO(body), formats=("JPEG",)) as image:
+                if image.format != "JPEG" or image.width * image.height > 16_777_216:
+                    raise Refused("Expected a reduced-size JPEG.")
+                image.load()
+        except (OSError, Image.DecompressionBombError) as error:
+            raise Refused("Expected a reduced-size JPEG.") from error
         _save(directory / name, body)
         hashes[name] = digest
     _save(directory / "manifest.json", raw)

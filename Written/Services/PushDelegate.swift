@@ -2,8 +2,7 @@ import SwiftUI
 import UIKit
 import UserNotifications
 
-/// The app's first `UIApplicationDelegate`, and it exists for exactly one
-/// callback.
+/// Handles notification registration, routing and application-wide alert timing.
 ///
 /// `didRegisterForRemoteNotificationsWithDeviceToken` is how APNs hands the app
 /// its token, and there is **no SwiftUI equivalent** — no `.onReceive`, no
@@ -11,10 +10,7 @@ import UserNotifications
 /// only route, which is why a SwiftUI-only app grows a delegate the day it grows
 /// notifications.
 ///
-/// It stays this small on purpose. Everything a delegate *could* take over here
-/// — launch, lifecycle, background time — is already owned by `AppShell` and
-/// `RootView`, and a second place answering the same questions is how they come
-/// to disagree.
+/// The scene still owns the server-side Personality watch in AppShell.
 final class PushDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
 
     /// The token this launch was given, kept so sign-out can withdraw it.
@@ -33,6 +29,13 @@ final class PushDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCen
         // launch is delivered *during* start-up — a delegate assigned later has
         // already missed it.
         UNUserNotificationCenter.current().delegate = self
+        // Observe the whole application, even when a sheet covers the shell.
+        let lifecycle = NotificationCenter.default
+        lifecycle.addObserver(self, selector: #selector(backgroundedForGrow(_:)),
+                              name: UIApplication.didEnterBackgroundNotification, object: nil)
+        for name in [UIApplication.willEnterForegroundNotification, UIApplication.didBecomeActiveNotification] {
+            lifecycle.addObserver(self, selector: #selector(returnedForGrow(_:)), name: name, object: nil)
+        }
         // Reattach to uploads the system kept sending while the app was gone,
         // and hear how they ended (`BackgroundUploads`).
         LibraryPhotoUploader.listen()
@@ -43,6 +46,14 @@ final class PushDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCen
             try? FileManager.default.removeItem(at: caches.appendingPathComponent("background-trace.log"))
         }
         return true
+    }
+
+    @objc private func backgroundedForGrow(_ notification: Notification) {
+        PushService.enteredBackground()
+    }
+
+    @objc private func returnedForGrow(_ notification: Notification) {
+        PushService.growth.returned()
     }
 
     func applicationProtectedDataDidBecomeAvailable(_ application: UIApplication) {

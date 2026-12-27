@@ -168,6 +168,30 @@ final class PersonalityTests: XCTestCase {
         #endif
     }
 
+    #if targetEnvironment(simulator)
+    @MainActor
+    func testGrowSubtitleCyclesWithoutMovingProgress() {
+        let app = launch(receipt: "waiting", submit: true)
+        let title = app.staticTexts["Gathering Stories..."]
+        let subtitle = app.staticTexts["grow.progress.subtitle"]
+        let reminder = "You can switch apps and come back later."
+        let bar = app.descendants(matching: .any)["grow.progress"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 12))
+        // The simulator can finish attaching partway through the first cycle.
+        // Observe one label so two separate queries can't straddle a transition.
+        XCTAssertTrue(subtitle.wait(for: \.label, toEqual: "Percolating", timeout: 9))
+        let barY = bar.frame.midY
+
+        XCTAssertTrue(subtitle.wait(for: \.label, toEqual: reminder, timeout: 7))
+        XCTAssertTrue(title.exists)
+        XCTAssertEqual(bar.frame.midY, barY, accuracy: 1)
+
+        XCTAssertTrue(subtitle.wait(for: \.label, toEqual: "Percolating", timeout: 7))
+        XCTAssertTrue(title.exists)
+        XCTAssertEqual(bar.frame.midY, barY, accuracy: 1)
+    }
+    #endif
+
     #if WRITTEN_INTERNAL_RECALL && targetEnvironment(simulator)
     @MainActor
     func testFinishedAnalysisRestoresFlowerbudWhileAwaitingAnswers() {

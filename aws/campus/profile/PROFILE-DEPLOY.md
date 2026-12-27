@@ -8,6 +8,19 @@
 
 The [release record](../pilot-closed.json) describes the deployed closed state. Do not rerun the installer on this project. The profile and sticker stacks are `written-campus-pilot-profile` and `written-campus-pilot-stickers`. [Sticker rendering](../dispatch/release_stickers.py) takes the two public subnets and the five pilot secret ARNs. Deployment metadata and rendered templates stay in the ignored operator directory `out/campus-pilot-build/deploy`.
 
+The three database roles were paired on December 27 with current secret
+versions and NOLOGIN. Skip the pairing step unless a controlled rotation
+or credential change requires it. Verify the nine checks after any change.
+Authentication by the worker must wait for the authorized cutover.
+
+For a new worker build, follow the [image checks](../WORKER-IMAGES.md).
+Keep the installed digests separate from the [minimal candidates](../minimal-verified.json).
+Confirm the OCR dependency check, signed source versions and non-root permissions.
+Before changing either task definition, compare each release manifest digest
+with its reviewed digest and check fresh ECR results in the destination repository.
+Stop if a scan is incomplete, critical or high findings return, or a digest
+changes without a new review. Image review does not authorize dispatch.
+
 1. Confirm the [database checks](closed_readiness.sql) all return true and both EventBridge rules are disabled. Confirm the image digests, review outstanding registry findings, and inspect active task counts. Check Bedrock with an approved synthetic request before assigning any owner.
 2. On a trusted operator host with authenticated AWS SDK access to the three database secrets, psycopg 3 and the pilot admin connection supplied privately in `WRITTEN_PILOT_ADMIN_DSN`, run `python3.12 -B aws/campus/profile/pair_workers.py --account "$PILOT_ACCOUNT"`. It verifies the project, pairs the passwords with libpq under a lock and retains NOLOGIN. Credentials must never enter SQL history, shell arguments or committed files. Verify all nine checks again. Only a separate cutover can enable logins. Keep artist keys and artwork grants independent of the profile test.
 3. Use `--arm --shared-pool` for this account after approval. Reserved capacity is unavailable under the current regional quota. The alternative uses a single conditional DynamoDB write on a fixed key per dispatcher to serialize overlapping invocations. A conditional conflict skips the tick. Other lock failures abort dispatch. Both renderers keep the schedules disabled. Default renders remain closed with no lock or launch permissions. Do not submit the armed templates before approval.
@@ -19,7 +32,7 @@ The [release record](../pilot-closed.json) describes the deployed closed state. 
 2. Prepare two public subnets in separate availability zones in the same VPC, with internet gateway routing, no inbound rules and outbound HTTPS and TLS pooler access. Use only this stack's cluster and task roles. The closed stack reserves no Lambda slots. See the shared-pool option below for the current low-concurrency account.
 3. On a matching 0550 database with a published ontology, verify legacy art is stopped and no active tickets or windows remain. The [closed installer](closed_install.py) prints one transaction including the profile, consent, archive, dispatcher, worker grants and sticker overlay. It preserves existing access to six older private routines. Apply it only once. Deploy [profile-archive](../../../supabase/functions/profile-archive/index.ts) with the configuration in this repository. It checks the project publishable key and a live ticket. Verify an unknown ticket returns 403. No service key belongs on a worker.
 4. Provision three independent Secrets Manager secrets under `written/pilot/profile/` in the pilot account. The `password` secret holds only the restricted login password. The `anon` secret holds the project's active publishable key for the broker. The `dispatch` secret holds JSON with exactly `url`, `key` and `token`. Use the pilot HTTPS origin, publishable key and an independently generated 64-character lowercase hexadecimal capability. The dispatch table receives only the SHA-256 digest of its UTF-8 text.
-5. [The alert stack](pilot_alerts.json) provides the same-account SNS topic and a private encrypted SQS inbox. Confirm the on-call operator monitors the inbox. Prove alarm delivery before enrollment. The failure rule sends a fixed message and omits job data.
+5. [The alert stack](pilot_alerts.json) provides the same-account SNS topic and a private encrypted SQS inbox. Confirm the on-call operator monitors the inbox. On 27 December a [synthetic alarm](../pilot-closed.json) reached the inbox. Only the matching test message was removed and the temporary alarm was deleted. The closed template has no permanent alarms. Check the real alarm actions before enrollment. The failure rule sends a fixed message and omits job data.
 
 ## Render offline
 
@@ -56,12 +69,25 @@ The default template omits model, task launch, credential read and EventBridge i
 - The first cloud grant for a photo import must create its own visible-photo snapshot. If a prior workflow already froze photos for that import, use a fresh import and consent. Retrying an existing cloud grant only returns status. Completion requires the current source revision, sealed receipt and matching claim report. Stale reports return `held` on status, retry and withdrawal.
 - A positive demand check spends one launch signal even if ECS subsequently fails. The dispatcher launches at most one worker per minute. The active-task setting accepts 1–4, defaults to 1 and uses ECS inventory, which can lag. The database separately enforces one-use tickets, consent, submission reservations and retry ceilings. A saturated pool refreshes the heartbeat without spending a launch.
 - Set the budget's `seconds_per_start` from measured throughput. The default of 60 seconds is the fastest scheduled cadence. Raise it for slower workloads. Admission serializes with launch debits and counts each unexpired queued or running profile against the available time. It reserves a further interval for processing before the earliest route, dispatch, budget or two-hour deadline. It also checks that remaining launch signals can cover queued work and active attempts with no recorded send. At 60 seconds this admits at most 119 outstanding jobs in a fresh two-hour window. At 180 seconds the ceiling is 39. These are estimates, not completion guarantees.
-- A full queue returns `unavailable` before creating consent or debiting the budget. Retry only with the owner's approval. The [admission tests](test_admission.py) exercise 1,000 serial synthetic admissions across multiple waves of withdrawals. Measure concurrent database behavior and actual Fargate throughput separately before increasing enrollment.
+- A full queue returns `unavailable` before creating consent or debiting the budget. Retry only with the owner's approval. The [admission tests](test_admission.py) cover serial transactions. The [1,000-client rehearsal](ADMISSION-REHEARSAL.md) covers synchronized requests, withdrawal, retries and interrupted leases. Measure hosted database behavior and actual Fargate throughput before increasing enrollment.
 - Worker lifetime accepts 15–90 minutes and defaults to 45 minutes. GNU timeout requests termination, then forces exit after another 110 seconds. During scheduled operation the dispatcher also stops at most one matching task per tick when its age from creation exceeds the configured lifetime by five minutes. It raises a fixed error to alarm and skips the launch. Check dispatch errors, throttling, event delivery errors, abnormal ECS exits, stale ticks and the remaining budgets.
 - The database may retry an eligible expired lease only before any provider submission and within the three-start ceiling. An uncertain provider outcome requires reconciliation against the sealed receipt and provider usage. Never reset paid counters or substitute a new identity to force a retry.
 - For a controlled stop, close admissions, drain authorized work, then close the dispatch window and disable the rule. For an emergency, close the dispatch window immediately, pause routes, disable the rule and stop outstanding tasks. Confirm zero active tasks and reconcile any remaining leases before removing grants or rotating credentials. Keep route ownership in place until any desktop handback has been reviewed.
 
 ## Check operations
+
+The [monitoring stack](../monitoring.py) is independent of both worker
+stacks. It monitors Lambda errors, throttling, event delivery failures and
+the age and backlog of the private alert inbox. Only the two Heartbeat
+rules schedule processing. Leave them disabled while waiting for approval.
+The other two rules match failed ECS task stops and emit fixed text.
+When changing the worker stacks, refresh the monitoring bindings from
+their physical resource names and avoid duplicate task alerts.
+
+The [budget](pilot_alerts.json) sends a notice above USD 25 of actual
+account-wide monthly AWS spend. It cannot stop charges. Monitor the
+encrypted inbox directly. Its own two SQS alarms are console-only to
+prevent a notification loop. An inbox operator is still required.
 
 Run [operations.sql](operations.sql) in an operator session after 0549 and the profile install. It reads only aggregate queue health and allowances. A fresh tick confirms scheduler contact. It cannot prove ECS startup or model access. Investigate expired leases and held submissions before changing a limit. Never refund an unknown provider submission automatically. The budget counts calls, so configure separate provider billing controls as well.
 

@@ -1,16 +1,22 @@
 # Written — current state
 
-Updated 2026-12-26 · Branch `main` · Internal build 90 verified at `6305bd7` and closed AWS pilot at `74b26c5`. The [unsigned archive](https://github.com/Shinghei98/Written/actions/runs/51961696389) passed on Xcode 26.6. The check requires exactly one embedded extension, NotificationService. ShareToWritten left the embed phase in `72cfa1b`.
+Updated 2026-12-27 · Branch `main` · This readiness commit follows `1154051` · Internal TestFlight 90 at `1154051` · Closed AWS pilot based on `74b26c5` with monitoring and database credentials updated. The [unsigned build 90 archive](https://github.com/Shinghei98/Written/actions/runs/51961696389) passed on Xcode 26.6 at `6305bd7`. The check requires exactly one embedded extension, NotificationService. ShareToWritten left the embed phase in `72cfa1b`.
 
-**Cloud processing is deployed and disabled.** The existing pilot still uses the 0547 Mac supervisor. Supabase received the [one-time pilot installation](aws/campus/profile/closed_install.py) after 0550. All nine [database checks](aws/campus/profile/closed_readiness.sql) passed. Both EventBridge schedules are disabled. No dispatcher can launch tasks. No owner, budget, running task or service is configured. [Deployment evidence](aws/campus/pilot-closed.json) covers the release images and remaining checks.
+**Cloud processing is deployed and disabled.** The legacy 0547 Mac supervisor remains separate. Supabase received the [one-time pilot installation](aws/campus/profile/closed_install.py) after 0550. All nine [database checks](aws/campus/profile/closed_readiness.sql) passed. Both EventBridge schedules are disabled. The six stack roles have only log stream creation and log write permissions. No dispatcher can launch tasks. No owner, budget, running task or service is configured. [Deployment evidence](aws/campus/pilot-closed.json) covers the release images and remaining checks.
 
 The [hosted handoff](aws/campus/joint/routed-verified.json) passed in written-replay. A signed-in Fargate client exercised the campus admission RPC through a pinned synthetic wrapper. EventBridge and Lambda launched the profile, city and pet workers from zero. One profile receipt and both PNGs survived retry and owner isolation checks. Model and art replies were simulated. A short-lived reader replaced the production Edge broker. No Mac worker participated. Temporary accounts, access, files and stacks were removed. Six temporary secrets are scheduled for deletion with seven-day recovery.
 
-[Build 90](semantic/docs/INTERNAL_RECALL_TESTFLIGHT.md) requires explicit consent and enrollment. The denial path cannot start the Mac worker. Before routing any account, drain the 0547 supervisor and replace it with its route-aware version. Do not stop the current pilot in advance. See the [release checklist](aws/campus/profile/PROFILE-DEPLOY.md). Bedrock access, signed iPhone testing, credential pairing, image review and concurrent load verification remain open. Both pilot artist key slots were intentionally left empty.
+[Build 90](semantic/docs/INTERNAL_RECALL_TESTFLIGHT.md) requires explicit consent and enrollment. The signed TestFlight app showed the expected [access denial](Written/Views/CampusProfileControl.swift) on an unenrolled iPhone. No cloud job starts from that screen. “Check now” only refreshes status. “Stop analysis” can leave an unconfirmed stop on an unenrolled account. The denial path cannot start the Mac worker. Before routing any account, drain the 0547 supervisor and replace it with its route-aware version. See the [release checklist](aws/campus/profile/PROFILE-DEPLOY.md). Bedrock, the signed campus processing trial, image release and live processing capacity remain open. Both pilot artist key slots were intentionally left empty.
 
-The [database replay and semantic suite](https://github.com/Shinghei98/Written/actions/runs/51961696421) passed on `6305bd7`. Local checks cover all three iOS configurations, eight Swift-to-SQL probes and release selection. The earlier 1,000-owner accounting exercise used serial waves. It does not establish simultaneous pilot capacity.
+The [database replay and semantic suite](https://github.com/Shinghei98/Written/actions/runs/51961696421) passed on `6305bd7`. Local checks cover all three iOS configurations, nine [Swift-to-SQL probes](aws/campus/profile/test_ios_import.py) and release selection. The [admission rehearsal](aws/campus/profile/ADMISSION-REHEARSAL.md) exercises 1,000 client submissions, lost replies, retries, withdrawal and interrupted worker leases. On [16 PostgreSQL sessions](aws/campus/profile/admission-verified.json), 119 queued and 881 got unavailable in the first burst. The 95th percentile admission response took 2.302 seconds. Withdrawal and explicit retry across nine waves produced 1,000 unique grants. All 135 duplicate submissions and 357 cross-account checks passed. The fixture used a two-hour deadline at one start per minute. The PostgreSQL 16 fixture adapted two city collation references only. It measured no live model throughput.
 
-The refreshed worker images still have three critical ECR findings for profiles and two for artwork. Review these before enabling execution. The [credential helper](aws/campus/profile/pair_workers.py) passed offline tests. This session could not connect to the admin database from the Mac. The worker roles remain passwordless with NOLOGIN. No external notifications were configured for the private AWS alarm inbox.
+The [processing rehearsal](aws/campus/profile/processing-verified.json) then completed 1,000 synthetic profiles, owner readbacks and lost-response retries. It denied all 1,000 comparison reads. Four workers shared a serialized PGlite connection, used accelerated scheduling and simulated 2,000 calls. A 58.59-second outlier is unexplained. This does not measure simultaneous production capacity.
+
+The [minimal worker rebuild](aws/campus/minimal-verified.json) passed Linux amd64 CodeBuild, non-root offline JPEG OCR, pet and city checks, and stopped-container inspection. ECR Basic completed on both exact push digests with zero critical and zero high findings, down from [five critical and ten high](aws/campus/security-verified.json) combined. The [image review](aws/campus/WORKER-IMAGES.md) records the OS scan scope and bundled libraries. Neither candidate was deployed. Both pilot schedules remain disabled, the older installed images still have their original findings and both clusters were idle. Before cutover, verify the intended release digests and repeat scans in the destination repositories.
+
+Three existing AWS secrets were paired to disabled database roles using PostgreSQL SCRAM verifiers. The versions remained unchanged. All four worker roles retain NOLOGIN and all nine checks passed after pairing. A live login remains untested. The two pilot artwork keys remain empty.
+
+[Monitoring](aws/campus/monitoring.py) is active independently of processing. Eight alarms send to a private inbox and two track its backlog and age without sending back into the same queue. Two event rules match failed worker exits only. A test alarm arrived and was removed. All ten returned OK. The [monthly AWS budget](aws/campus/profile/pilot_alerts.json) alerts the same inbox above USD 25 of actual account spend. This does not stop charges. Check [application queue health](aws/campus/profile/operations.sql) separately. Assign an inbox operator before activation.
 
 Written uses interests and experiences from connected apps to help people discover
 what they have in common. The iOS app includes Explore, chat and profiles. The
@@ -37,30 +43,85 @@ Build 86 introduced the Favourite label in Memories.
 [Photo snapshots](supabase/DEPLOY.md#personality-photo-snapshots-0544) remain live.
 Apple accepted internal TestFlight build 87 from `f1c5ce8` for processing.
 
-Build 87 was the last confirmed upload. Build 89 retains the Mac path. Neither 89 nor the separate campus build 90 has been uploaded to [internal TestFlight](https://appstoreconnect.apple.com/apps/6795311162/testflight/ios). The local archive was blocked by Xcode package-cache permissions. Hosted CI verified build 90 on the app and notification extension, cloud-only analysis, Grow and withdrawal. It used no signing keys and retained no distributable archive. [The internal uploader](tools/internal_testflight.sh) requires `--campus` for 90. Check the tester groups before upload so existing users keep the legacy route. [GitHub](.github/workflows/campus-ios.yml) checks the unsigned archive only.
+Organizer uploaded **1.0.2 (90)** to [internal TestFlight](https://appstoreconnect.apple.com/apps/6795311162/testflight/ios) on December 27. App Store Connect reported Testing in Written dev, which automatically distributes Xcode builds to its five internal testers. This does not confirm installation. No external testing or public release. Build 89 remains the unuploaded Mac path. [Hosted CI](.github/workflows/campus-ios.yml) verified an unsigned campus configuration. The [internal uploader](tools/internal_testflight.sh) requires `--campus` for the cloud path.
+
+Xcode 27.1 archived **1.0.2 (90)** on the Mac as `Written-90-Internal-Campus-234334.xcarchive`. The app and its sole embedded extension, NotificationService, passed strict Apple Development signature, profile, entitlement, version and debug symbol checks. The binary contains campus admission, status, withdrawal and Grow support. The legacy personality route and photo timing harness are absent. The build used existing credentials and Stripe 27.2.0. Organizer reported **Validation succeeded** on December 27. The validation pipeline used Apple Distribution for both binaries, production APNs and the Apple Pay merchant entitlement.
 
 ## Grow completion alerts
 
-The [existing notification prompt](Written/Views/NotificationPrimer.swift)
-offers Grow alerts during setup. A successful connection triggers an
-[immediate local alert](Written/Services/GrowNotifications.swift) only while
-Written is in the background. Photos finishes connecting at inventory.
-Queued, partial, failed and cancelled imports stay silent. There are no timers.
+The [Grow subtitle](Written/Views/GrowProgressSubtitle.swift) starts with each
+connection or Personality phase’s own text, then alternates every four seconds
+with “You can switch apps and come back later.” Each line fades out for 0.4
+seconds before the next fades in for 0.4 seconds. Reduce Motion skips the
+fade. Across ten stages and four widths (320, 375, 390 and 430 points), 360
+local SwiftUI samples showed no text overlap or change in height.
+The [cycle and stale-result tests](WrittenUITests/PersonalityTests.swift)
+passed on iPhone 17 Simulator before the fade adjustment. Xcode installed
+the revised signed Debug build of Written Staging on an iPhone on December 27.
+The [offline preview](aws/campus/joint/PHONE.md#check-the-device-without-a-run-code)
+uses the main app’s header and progress bar. The device log confirmed two
+cycles from “Percolating” to the reminder and back. Signature and bundle
+checks passed. The launch argument was removed after testing. No pilot
+access, worker or TestFlight upload was used.
 
-For Personality, the phone registers interest in the pending import when
-backgrounded. A verified report triggers a push to that device. Coming back
-cancels the request, and the app suppresses foreground Grow alerts. Taps return
+The [existing notification prompt](Written/Views/NotificationPrimer.swift)
+offers Grow alerts during setup. The [local alert logic](Written/Services/GrowNotifications.swift)
+holds completions during inactivity until the [app delegate](Written/Services/PushDelegate.swift)
+confirms backgrounding. During the first second away it schedules one
+nonrepeating iOS alert one second after submission. Later completions are
+immediate. Returning, cancelling a swipe or signing out cancels outstanding
+local requests, including adds that finish late. Foreground completions and
+queued, partial, failed or cancelled imports stay silent. Photos finishes
+connecting at inventory.
+
+For Personality, the phone registers interest only after backgrounding.
+If the same pending import, account, device and route survive a swipe lasting
+at most one second, the existing 0550 departure check includes a verified
+report completed during that swipe. A longer interruption uses the actual
+watch time. Coming back cancels the request, and the app suppresses
+foreground Grow alerts. Taps return
 to Grow through the usual receipt check. The [push function](supabase/functions/push/index.ts)
 version 34 and [0550](supabase/migrations/0550_grow_notifications.sql) are live.
 The [pilot check](supabase/DEPLOY.md#grow-completion-alerts-0550) returned HTTP 200
 and sent zero alerts for an unknown delivery.
 
-[Swift tests](tools/test_grow_notifications.sh) and app typechecks passed in
-public, internal and campus configurations. [SQL checks](supabase/tests/0550_grow_notifications_contract.sql)
+[Swift tests](tools/test_grow_notifications.sh) and notification service typechecks
+passed in public, internal and campus configurations. [SQL checks](supabase/tests/0550_grow_notifications_contract.sql)
 ran in PGlite with simulated pg_net. The [schema inventory](semantic/tests/test_semantic_contract.py)
 includes all four private Grow objects. Six [Edge tests](tools/test_grow_push.mjs)
-intercept APNs calls and now run in CI. Verify background delivery, foreground silence and a
-cold tap on a signed iPhone with the intended build before expanding distribution.
+intercept APNs calls and now run in CI. The deployed handler matches the tested source.
+The signed [staging device checks](aws/campus/joint/PHONE.md#check-the-device-without-a-run-code)
+launched on the connected iPhone. The first offline Story sample omitted the pet.
+The updated preview now requires all three stickers. The tester confirmed Nomad,
+Tokyo and the [December 26 fictional corgi](aws/campus/joint/verified.json) on the phone.
+The [bundle check](tools/check_staging_bundle.py) verifies the corgi's exact bytes.
+This sample never fills a missing pet in a signed-in notebook. A [separate live test](aws/campus/joint/pet-delivery-verified.json)
+verified a fresh corgi on the signed-in iPhone. The tester saw all three
+sample stickers in the Instagram Stories editor. Two local alert attempts
+on the earlier staging build showed no banner. The revised [device checks](WrittenStaging/StagingDeviceChecks.swift)
+launched on the iPhone with permission, request and delivery diagnostics.
+The [local checks](tools/test_staging_device_checks.sh) passed for the Home
+transition, immediate background requests, foreground silence and sample labels.
+On the mirrored iPhone, the sample showed JAZZ and both the Apple Intelligence
+device path and forced fallback displayed HENNA DESIGN. Foreground completion
+requested no alert. With permission, banners and Notification Center enabled,
+iOS accepted both earlier background requests. An immediate request at Home
+was missing from Notification Center while the two-second work sample arrived.
+
+**Swipe Home delivery passed on the iPhone on December 27.** Xcode 27.1 built,
+signed and launched the standalone Debug app. The signature, [bundle isolation](tools/check_staging_bundle.py)
+and absence of APNs entitlements were verified. The first screen-scoped
+test missed the transition. [Written Staging](WrittenStaging/WrittenStagingApp.swift)
+now retains its one-shot check at app scope and observes UIKit lifecycle events.
+With no sign-in and simulated work off, the tester saw exactly one “Media connected”
+banner. The log showed an armed check, confirmed background entry, one
+pending transition request and the matching identifier in Notification Center
+while away. The sample used the shared one-second local trigger. The tester
+saw no new banner while open. Subsequent Home transitions were idle in the
+log, so cancellation of a second armed request is covered by automated tests
+only. Build 90 predates the fix. Live Personality push delivery, foreground
+silence and cold tap still require the campus client. Both pilot schedules
+remained disabled and both clusters had zero running or pending tasks.
 
 ## What a tester can do
 
@@ -85,6 +146,12 @@ cold tap on a signed iPhone with the intended build before expanding distributio
    [Stripe sandbox](supabase/functions/sticker-checkout/index.ts). Opening
    Instagram Stories from the sticker page unlocks a [complimentary pack](supabase/migrations/0534_sticker_share_checkout.sql).
    That event cannot establish that someone published a Story.
+   Deployed checkout v12 matches the tested handler and helper. All 13
+   [intercepted checkout tests](tools/test_sticker_checkout.mjs) and the
+   [complimentary checkout contract](supabase/tests/0534_sticker_share_checkout_contract.sql)
+   passed locally. The [PassKit tests](tools/test_sticker_wallet.sh) passed for
+   pickup and mail totals, contact requirements and address handling.
+   Sandbox authorization in Wallet is unverified.
 
 ## Sticker sizing
 
@@ -102,7 +169,7 @@ physical proof](docs/CAMPUS-AWS.md) remain open.
 [Geometry checks](tools/test_garden_sticker_layout.swift) passed for the
 lid, 112 paper layouts, saved positions and dragging. Verified the updated
 five-sticker page on the simulator and in the 1080 × 1920 Story export.
-No phone install, release or Instagram post.
+The phone received only the separate staging app for these checks. No Instagram post was made.
 
 ## Hobby sticker
 
@@ -175,7 +242,7 @@ artwork and review. Profile replies stayed simulated. A simulator submitted
 the pinned sample and published one reviewed chess claim in 72.47 seconds.
 The physical iPhone resumed it. The tester confirmed the St. Louis stamp.
 The simulator showed the reviewed Gateway Arch print on the page and cover.
-Both live corgis reached review and neither was published. The first failure
+Both earlier phone corgis reached review and neither was published. The first failure
 lacked diagnostic detail. The phone-only retry passed four criteria and
 failed just the cutout check. The precise defect is unknown. Both runs were
 retired, including seven stacks and temporary database access. Seven secrets
@@ -195,8 +262,30 @@ at both sizes. The delivered PNG remains transparent. The [staging worker](aws/c
 can report a bounded cutout reason. All five criteria still apply. The
 [follow-up checks](aws/campus/joint/sticker-readiness.json) passed 122 Python
 tests, archive broker and [Swift integration](tools/test_staging_phone.sh)
-checks, plus device compilation. These changes await a signed device test
-and a separately authorized live check.
+checks, plus device compilation. The new finisher clips faint exterior pixels,
+fills enclosed paper and refuses detached pieces. On December 27 one
+[fresh fictional corgi](aws/campus/joint/pet-rehearsal-verified.json) passed
+all five live checks in 52.3 seconds. Fargate verified and discarded the
+transparent 512 × 512 PNG. The temporary stack was removed.
+
+The [December 27 iPhone delivery test](aws/campus/joint/pet-delivery-verified.json)
+used the signed-in staging notebook and a fictional corgi description.
+One manually started Fargate job generated and reviewed a new corgi in
+52.7 seconds. All five checks passed. The temporary read counter initially
+blocked the response because its update lacked a WHERE clause. After the
+[counter fix](aws/campus/joint/PHONE.md), a refresh returned HTTP 200 with
+the original approved 260,889-byte PNG. The tester saw it on both paper
+and laptop cover. The profile used simulated replies. The two temporary
+stacks, uploads, artwork and test access were removed. Two temporary
+secrets are scheduled for deletion on January 3. Automatic refresh,
+photo-based delivery and the production path remain unverified.
+The AWS pilot stayed disabled.
+
+A [separate photo test](aws/campus/joint/photo-rehearsal-verified.json)
+ran the real artist with a generated corgi photo. It passed all five
+checks, and a private download matched the 512 × 512 PNG digest.
+The temporary stack, source, marker and artwork were removed from AWS.
+Retailer import and signed-in photo delivery remain separate tests.
 
 The [earlier shared UI run](aws/campus/joint/phone-ui-verified.json) tested
 the rose, film, bundled Nomad, Memories and editing with simulated responses
@@ -250,8 +339,7 @@ The [earlier checks](aws/campus/profile/verification.json) include a 500-photo
 simulation. Before pilot cutover, confirm live access, verify the deployed workers,
 measure concurrent load, reconcile
 ambiguous provider outcomes and verify a signed iPhone reaches Memories and the notebook
-with no Mac worker. The [campus plan](docs/CAMPUS-AWS.md) still needs a 1,000-student load
-test. Pilot sticker dispatch requires a separate activation.
+with no Mac worker. The [campus plan](docs/CAMPUS-AWS.md) still needs a hosted load test with real model throughput. Pilot sticker dispatch requires a separate activation.
 The [legacy API Gateway path](Written/Services/SemanticIngestionService.swift)
 is disabled in source only. Installed builds may still send eligible records and
 Supabase tokens. Transport tests passed. Simulator SDK typechecking passed. Test a signed build before rollout.
@@ -303,8 +391,7 @@ manifests in capture order, checks ownership and recovers interrupted
 sticker requests by reading status. The [Swift archive test](tools/test_pet_capture.swift)
 passed both Chewy and PetSmart captures through the Python selector, including
 a two-page photo and a missing-page rejection. Both app configurations
-typechecked. Eight Swift suites and 185 Python tests passed. A new internal
-build is still required for hardware tests.
+typechecked. Eight Swift suites and 185 Python tests passed. Build 90 is available for hardware tests.
 
 ## Origin stamp
 
@@ -522,8 +609,8 @@ An isolated iOS simulator uploaded 1,025 distinct synthetic photos through an ap
 ## Suggested next checks
 
 Before release, verify Music on a connected phone with a restored library
-and check the leading genre against its tags. Test Hobby on a phone with Apple
-Intelligence enabled and one without it. Verify old notebook migration and
+and check the leading genre against its tags. Test Hobby on a phone without
+Apple Intelligence. Verify old notebook migration and
 confirm that changing a swipe refreshes the label.
 
 Test a longer transfer with iCloud-only assets, a background start and fast
@@ -543,7 +630,7 @@ Verify 0537–0539 in the pilot together with the updated worker and iOS build.
 Measure tap to first visible photo and check warm, cold and withdrawn profiles.
 
 1. Check the Favourite label on a phone running build 86.
-   Confirm the deployed checkout function against the intended pilot environment.
+   Confirm pickup and mail using sandbox Apple Pay on a designated device.
 2. Follow the [fresh phone trial rules](AGENTS.md#fresh-phone-trials). Check
    progress after reconnecting, saved answers, the reveal and both order paths.
 3. Use the [frozen prompt and schema](semantic/fixtures/profile_inference/global-shared-interest.json)

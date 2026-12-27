@@ -1,5 +1,5 @@
 {
-  "as_of": "2026-12-26",
+  "as_of": "2026-12-27",
   "scope": "Written pilot, us-east-1",
   "mode": "closed",
   "source_zip_sha256": "58d81f2783322cd0d928500b72725186c8f1e0b2f3287e3417cafea57a48721d",
@@ -41,7 +41,83 @@
     "account_concurrency": 10,
     "shared_pool_templates_validated": true,
     "shared_pool_templates_applied": false,
-    "temporary_build_projects_removed": true
+    "temporary_build_projects_removed": true,
+    "closed_role_actions": [
+      "logs:CreateLogStream",
+      "logs:PutLogEvents"
+    ],
+    "alert_rehearsal": {
+      "source": "Temporary CloudWatch alarm with only the pilot SNS topic as its alarm action",
+      "scope": "One synthetic state transition. No worker, scheduled invocation, email or device delivery.",
+      "private_sqs_subscriptions": 1,
+      "other_subscriptions": 0,
+      "verified_alarm_name_account_state_and_marker": true,
+      "test_message_removed": true,
+      "temporary_alarm_removed": true,
+      "inbox_visible": 0,
+      "inbox_in_flight": 0
+    },
+    "permanent_monitoring": {
+      "metrics": [
+        {
+          "name": "inbox-age",
+          "state": "OK"
+        },
+        {
+          "name": "inbox-backlog",
+          "state": "OK"
+        },
+        {
+          "name": "profile-errors",
+          "state": "OK"
+        },
+        {
+          "name": "profile-heartbeat-delivery",
+          "state": "OK"
+        },
+        {
+          "name": "profile-notification-delivery",
+          "state": "OK"
+        },
+        {
+          "name": "profile-throttles",
+          "state": "OK"
+        },
+        {
+          "name": "stickers-errors",
+          "state": "OK"
+        },
+        {
+          "name": "stickers-heartbeat-delivery",
+          "state": "OK"
+        },
+        {
+          "name": "stickers-notification-delivery",
+          "state": "OK"
+        },
+        {
+          "name": "stickers-throttles",
+          "state": "OK"
+        }
+      ],
+      "passive_ecs_rules": 2,
+      "failed_exit_matched": true,
+      "normal_exit_ignored": true,
+      "worker_schedules_disabled": true,
+      "alarm_to_private_inbox_verified": true,
+      "empty_after_check": true,
+      "inbox_alarms": "State only, to avoid recursive notifications",
+      "limits": "Covers AWS dispatch, stopped tasks and the alert inbox. Use the aggregate SQL checks for application queue health."
+    },
+    "budget": {
+      "unit": "USD",
+      "amount": 25,
+      "period": "MONTHLY",
+      "scope": "Account-wide actual AWS costs above the threshold",
+      "health": "HEALTHY",
+      "private_inbox": true,
+      "hard_stop": false
+    }
   },
   "database": {
     "ledger": "20261226132924_campus_pilot_closed",
@@ -62,21 +138,71 @@
       "missing_key": 401,
       "unknown_ticket": 403,
       "bytes_returned": 0
+    },
+    "operations": {
+      "profile_dispatch": "off",
+      "reservations": "closed",
+      "routes_with_capacity": 0,
+      "queued": 0,
+      "running": 0,
+      "held": 0,
+      "sticker_tick_fresh": false,
+      "checked_at": "2026-12-27 03:47:56.763749+00",
+      "expired_leases": 0,
+      "timed_out": 0
+    },
+    "worker_pairing": {
+      "current_versions_unchanged": true,
+      "paired_roles": [
+        "written_profile_job",
+        "written_pet",
+        "written_origin"
+      ],
+      "login_roles_enabled": 0,
+      "closed_checks_passed": 9,
+      "mode": "PostgreSQL SCRAM verifiers only. No login or worker connection test."
     }
   },
   "ios": {
     "campus_build": 90,
     "legacy_build": 89,
-    "signed_campus_upload": false
+    "signed_campus_upload": true,
+    "campus_revision": "1154051",
+    "validation": "succeeded",
+    "distribution_signed": [
+      "Written",
+      "NotificationService"
+    ],
+    "aps_environment": "production",
+    "apple_pay_merchant_present": true,
+    "existing_internal_group_automatic": true,
+    "staging_device_checks_installed": true,
+    "testflight_unenrolled_status": "denied",
+    "staging_device_checks": {
+      "instagram_draft_three_stickers": true,
+      "music": "JAZZ",
+      "hobby_device": "HENNA DESIGN",
+      "hobby_forced_fallback": "HENNA DESIGN",
+      "foreground_request": false,
+      "local_alerts": {
+        "environment": "Physical iPhone via iPhone Mirroring, immediate request on sample completion",
+        "home_transition": {"accepted": true, "seen_while_away": false, "seen_on_return": false},
+        "sample_finishing_two_seconds_later": {"accepted": true, "seen_while_away": true, "seen_on_return": true},
+        "banner_verified": false
+      }
+    },
+    "distribution": "TestFlight Internal Only",
+    "internal_group_count": 1,
+    "internal_testers": 5,
+    "app_store_connect_status": "Testing",
+    "external_release": false
   },
   "pending": [
-    "Bedrock live approval and canary",
-    "Registry findings review",
-    "Pair database credentials without enabling logins",
-    "Supply two dedicated artwork keys before enabling artwork",
-    "Test internal alarm delivery and withdrawal",
-    "Update Mac supervisor before assigning owners",
-    "Sign, distribute and verify the dedicated client",
-    "Concurrent load and recovery rehearsal"
+    "Bedrock live approval and a restricted canary",
+    "Review the minimal-verified.json candidates, verify the actual release digests and repeat ECR scans before any approved promotion",
+    "Supply dedicated pilot artwork keys before enabling artwork",
+    "Assign an inbox operator and verify live application queue health",
+    "Update the Mac supervisor before assigning owners",
+    "Verify campus APNs, live processing capacity, withdrawal and Apple Pay on hardware"
   ]
 }

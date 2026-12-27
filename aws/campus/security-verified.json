@@ -1,0 +1,320 @@
+{
+  "date": "2026-12-27",
+  "scope": "Temporary private Linux amd64 candidates in us-east-1. No changes to either installed worker image or dispatch.",
+  "sourceZipSHA256": "c10d08bdf28f3309d3a51acfe5c17254bdb76d994a3bd04997ddf91996c3ff60",
+  "verificationSHA256": {
+    "worker_components.py": "c1766e0040aa0b371ce7a977529f1373cb9e22a2945882862723b9a3df6ebfbf",
+    "native_inventory.py": "95e5f76f3554bc0cb015e1b83bc2eb775ac13d17129a4bee9d5acdbbb2bb55c0",
+    "rebuild_images.py": "de4034f08a22517a8c3aa69c71b6856ad65f0d9ca4ccc9ad68236c4d7ce5e3c5"
+  },
+  "build": {
+    "status": "SUCCEEDED",
+    "started": "2026-12-27 04:10:40.585000+00:00",
+    "ended": "2026-12-27 04:15:30.387000+00:00",
+    "scanType": "ECR BASIC",
+    "checks": [
+      "Non-root offline profile preflight and English JPEG OCR",
+      "Offline pet and city smoke tests",
+      "Stopped container inventory on both final filesystems",
+      "Push digests matched registry scans"
+    ]
+  },
+  "scans": {
+    "profile": {
+      "digest": "sha256:d62e450a9f3552e2e591b9e6b53c4178ef5b7f3d81dc4eeda90988b626f76d9c",
+      "state": "COMPLETE",
+      "completed": "2026-12-27 04:15:33+00:00",
+      "counts": {
+        "HIGH": 5,
+        "MEDIUM": 8,
+        "CRITICAL": 3
+      },
+      "findings": {
+        "CRITICAL": {
+          "perl 5.40.1-6+deb13u1": [
+            "CVE-2026-151128",
+            "CVE-2026-151129"
+          ],
+          "tiff 4.7.0-3+deb13u3": [
+            "CVE-2026-52490"
+          ]
+        },
+        "HIGH": {
+          "perl 5.40.1-6+deb13u1": [
+            "CVE-2026-148636"
+          ],
+          "util-linux 2.41.5-0+deb13u1": [
+            "CVE-2026-76642",
+            "CVE-2026-78408",
+            "CVE-2026-78409",
+            "CVE-2026-78410"
+          ]
+        },
+        "MEDIUM": {
+          "perl 5.40.1-6+deb13u1": [
+            "CVE-2026-139841",
+            "CVE-2026-139842",
+            "CVE-2026-139843",
+            "CVE-2026-139845"
+          ],
+          "util-linux 2.41.5-0+deb13u1": [
+            "CVE-2026-3184"
+          ],
+          "openjpeg2 2.5.3-2.1~deb13u2": [
+            "CVE-2026-107080"
+          ],
+          "dpkg 1.22.22": [
+            "CVE-2026-91094"
+          ],
+          "tiff 4.7.0-3+deb13u3": [
+            "CVE-2026-18495"
+          ]
+        }
+      },
+      "components": {
+        "absent": [
+          "Module::Load",
+          "CPAN::Meta::YAML",
+          "tiffcrop"
+        ],
+        "installed": {
+          "libleptonica6": "1.84.1-4",
+          "libtiff6": "4.7.0-3+deb13u3",
+          "perl-base": "5.40.1-6+deb13u1",
+          "tesseract-ocr-eng": "1:4.1.0-2",
+          "written-tesseract-ocr": "5.5.0-1+written1"
+        },
+        "worker": "profile"
+      },
+      "native": {
+        "native_links": {
+          "usr/bin/mount": [
+            "libmount.so.1"
+          ],
+          "usr/bin/tesseract": [
+            "libleptonica.so.6"
+          ],
+          "usr/lib/x86_64-linux-gnu/liblastlog2.so.2.0.0": [
+            "libsqlite3.so.0"
+          ],
+          "usr/local/lib/python3.12/lib-dynload/_sqlite3.cpython-312-x86_64-linux-gnu.so": [
+            "libsqlite3.so.0"
+          ],
+          "usr/local/lib/python3.12/lib-dynload/pyexpat.cpython-312-x86_64-linux-gnu.so": [],
+          "usr/local/lib/python3.12/site-packages/psycopg_binary.libs/libldap-fb847fea.so.2.0.200": [
+            "libsasl2-84219a89.so.3.0.0"
+          ],
+          "usr/local/lib/python3.12/site-packages/psycopg_binary.libs/libpq-2d6290c1.so.5.18": [
+            "libldap-fb847fea.so.2.0.200"
+          ]
+        },
+        "ocr_closure": [
+          "usr/bin/tesseract",
+          "usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+          "usr/lib/x86_64-linux-gnu/libLerc.so.4",
+          "usr/lib/x86_64-linux-gnu/libc.so.6",
+          "usr/lib/x86_64-linux-gnu/libdeflate.so.0",
+          "usr/lib/x86_64-linux-gnu/libgcc_s.so.1",
+          "usr/lib/x86_64-linux-gnu/libgif.so.7.2.0",
+          "usr/lib/x86_64-linux-gnu/libjbig.so.0",
+          "usr/lib/x86_64-linux-gnu/libjpeg.so.62.3.0",
+          "usr/lib/x86_64-linux-gnu/libleptonica.so.6.0.0",
+          "usr/lib/x86_64-linux-gnu/liblzma.so.5.8.1",
+          "usr/lib/x86_64-linux-gnu/libm.so.6",
+          "usr/lib/x86_64-linux-gnu/libopenjp2.so.2.5.3",
+          "usr/lib/x86_64-linux-gnu/libpng16.so.16.48.0",
+          "usr/lib/x86_64-linux-gnu/libsharpyuv.so.0.1.1",
+          "usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.33",
+          "usr/lib/x86_64-linux-gnu/libtiff.so.6.1.0",
+          "usr/lib/x86_64-linux-gnu/libwebp.so.7.1.10",
+          "usr/lib/x86_64-linux-gnu/libwebpmux.so.3.1.1",
+          "usr/lib/x86_64-linux-gnu/libz.so.1.3.1",
+          "usr/lib/x86_64-linux-gnu/libzstd.so.1.5.7"
+        ],
+        "optional_files": [],
+        "privileged_executables": [],
+        "sqlite_fts5": {
+          "usr/lib/x86_64-linux-gnu/libsqlite3.so.0.8.6": true
+        },
+        "utilities": {
+          "usr/bin/mount": "0o700",
+          "usr/bin/nsenter": "0o700",
+          "usr/bin/umount": "0o700",
+          "usr/share/bash-completion/completions/mount": "0o644",
+          "usr/share/bash-completion/completions/nsenter": "0o644",
+          "usr/share/bash-completion/completions/umount": "0o644"
+        }
+      }
+    },
+    "stickers": {
+      "digest": "sha256:92391808884f072800b8ba3c013d59ac80de326f3f91b4489d95ef99d7bf8f53",
+      "state": "COMPLETE",
+      "completed": "2026-12-27 04:15:40+00:00",
+      "counts": {
+        "HIGH": 5,
+        "MEDIUM": 6,
+        "CRITICAL": 2
+      },
+      "findings": {
+        "HIGH": {
+          "util-linux 2.41.5-0+deb13u1": [
+            "CVE-2026-76642",
+            "CVE-2026-78408",
+            "CVE-2026-78409",
+            "CVE-2026-78410"
+          ],
+          "perl 5.40.1-6+deb13u1": [
+            "CVE-2026-148636"
+          ]
+        },
+        "MEDIUM": {
+          "perl 5.40.1-6+deb13u1": [
+            "CVE-2026-139841",
+            "CVE-2026-139842",
+            "CVE-2026-139843",
+            "CVE-2026-139845"
+          ],
+          "dpkg 1.22.22": [
+            "CVE-2026-91094"
+          ],
+          "util-linux 2.41.5-0+deb13u1": [
+            "CVE-2026-3184"
+          ]
+        },
+        "CRITICAL": {
+          "perl 5.40.1-6+deb13u1": [
+            "CVE-2026-151128",
+            "CVE-2026-151129"
+          ]
+        }
+      },
+      "components": {
+        "absent": [
+          "Module::Load",
+          "CPAN::Meta::YAML",
+          "tiffcrop"
+        ],
+        "installed": {
+          "perl-base": "5.40.1-6+deb13u1"
+        },
+        "worker": "stickers"
+      },
+      "native": {
+        "native_links": {
+          "usr/bin/mount": [
+            "libmount.so.1"
+          ],
+          "usr/lib/x86_64-linux-gnu/liblastlog2.so.2.0.0": [
+            "libsqlite3.so.0"
+          ],
+          "usr/local/lib/python3.12/lib-dynload/_sqlite3.cpython-312-x86_64-linux-gnu.so": [
+            "libsqlite3.so.0"
+          ],
+          "usr/local/lib/python3.12/lib-dynload/pyexpat.cpython-312-x86_64-linux-gnu.so": [],
+          "usr/local/lib/python3.12/site-packages/psycopg_binary.libs/libldap-fb847fea.so.2.0.200": [
+            "libsasl2-84219a89.so.3.0.0"
+          ],
+          "usr/local/lib/python3.12/site-packages/psycopg_binary.libs/libpq-2d6290c1.so.5.18": [
+            "libldap-fb847fea.so.2.0.200"
+          ]
+        },
+        "optional_files": [],
+        "privileged_executables": [],
+        "sqlite_fts5": {
+          "usr/lib/x86_64-linux-gnu/libsqlite3.so.0.8.6": true
+        },
+        "utilities": {
+          "usr/bin/mount": "0o700",
+          "usr/bin/nsenter": "0o700",
+          "usr/bin/umount": "0o700",
+          "usr/share/bash-completion/completions/mount": "0o644",
+          "usr/share/bash-completion/completions/nsenter": "0o644",
+          "usr/share/bash-completion/completions/umount": "0o644"
+        }
+      }
+    }
+  },
+  "installedPilot": {
+    "profile": {
+      "tasks": [
+        [
+          "profile",
+          "sha256:36b4834aa9403c0e9c1c064b99735d12da44b0ec0846ef500b891b718a84641b",
+          "65534:65534",
+          {
+            "add": [],
+            "drop": [
+              "ALL"
+            ]
+          }
+        ]
+      ],
+      "rules": [
+        [
+          "DISABLED",
+          "rate(1 minute)"
+        ]
+      ],
+      "clusters": [
+        {
+          "runningTasksCount": 0,
+          "pendingTasksCount": 0,
+          "activeServicesCount": 0
+        }
+      ]
+    },
+    "stickers": {
+      "tasks": [
+        [
+          "origin",
+          "sha256:67c7d6bbaa18d887664f3984a19be57822a682a07b9a4cc1e90745e9728992cf",
+          "65534:65534",
+          {
+            "add": [],
+            "drop": [
+              "ALL"
+            ]
+          }
+        ],
+        [
+          "pet",
+          "sha256:67c7d6bbaa18d887664f3984a19be57822a682a07b9a4cc1e90745e9728992cf",
+          "65534:65534",
+          {
+            "add": [],
+            "drop": [
+              "ALL"
+            ]
+          }
+        ]
+      ],
+      "rules": [
+        [
+          "DISABLED",
+          "rate(1 minute)"
+        ]
+      ],
+      "clusters": [
+        {
+          "runningTasksCount": 0,
+          "pendingTasksCount": 0,
+          "activeServicesCount": 0
+        }
+      ]
+    }
+  },
+  "releaseApproved": false,
+  "cleanup": {
+    "sourceObjectsAfterRemoval": 0,
+    "stack": "DELETE_COMPLETE",
+    "resources": {
+      "Bucket": "DELETE_COMPLETE",
+      "BuildRole": "DELETE_COMPLETE",
+      "Logs": "DELETE_COMPLETE",
+      "ProfileRepo": "DELETE_COMPLETE",
+      "Project": "DELETE_COMPLETE",
+      "StickersRepo": "DELETE_COMPLETE",
+      "Transport": "DELETE_COMPLETE"
+    }
+  }
+}

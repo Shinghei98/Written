@@ -36,12 +36,16 @@ on:
       - 'tools/photo_verification.py'
       - 'tools/prepare_internal_recall.py'
       - 'tools/export_internal_recall.py'
+      - 'tools/test_export_internal_recall.py'
       - 'tools/swipe_receipts.py'
       - 'tools/staging_art.py'
       - 'tools/test_staging_art.py'
       - 'supabase/functions/pet-archive/**'
       - 'supabase/functions/push/**'
       - 'tools/test_grow_push.mjs'
+      - 'tools/test_sticker_checkout.mjs'
+      - 'supabase/functions/sticker-checkout/**'
+      - 'supabase/functions/_shared/providerReplay.ts'
       - 'tools/finish_origin_art.py'
       - 'tools/pet_*.py'
       - 'tools/sticker_worker.py'
@@ -97,12 +101,16 @@ on:
       - 'tools/photo_verification.py'
       - 'tools/prepare_internal_recall.py'
       - 'tools/export_internal_recall.py'
+      - 'tools/test_export_internal_recall.py'
       - 'tools/swipe_receipts.py'
       - 'tools/staging_art.py'
       - 'tools/test_staging_art.py'
       - 'supabase/functions/pet-archive/**'
       - 'supabase/functions/push/**'
       - 'tools/test_grow_push.mjs'
+      - 'tools/test_sticker_checkout.mjs'
+      - 'supabase/functions/sticker-checkout/**'
+      - 'supabase/functions/_shared/providerReplay.ts'
       - 'tools/finish_origin_art.py'
       - 'tools/pet_*.py'
       - 'tools/sticker_worker.py'
@@ -201,6 +209,7 @@ jobs:
           PYTHONPATH: .:tools:semantic/src:aws/campus:aws/campus/inference:aws/campus/profile:aws/campus/artflow:aws/campus/integration
         run: |
           python -B -m unittest discover -s aws/campus/profile
+          python -B -m unittest test_export_internal_recall.ExportTests.test_export_and_stage_select_only_jpeg_and_preserve_verified_bytes
           python -B -m unittest discover -s aws/campus/hosted
           work=$(mktemp -d "$RUNNER_TEMP/written.XXXXXXXX")
           python -B aws/campus/integrated.py --out "$work"
@@ -232,6 +241,25 @@ jobs:
             -v "$PWD/tools/bench_sticker_finish.py:/app/tools/bench_sticker_finish.py:ro" \
             written-stickers:test -B tools/bench_sticker_finish.py --rounds 1
 
+      - name: Verify both final worker filesystems and the OCR dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d "$RUNNER_TEMP/written-inspect.XXXXXXXX")
+          container=""
+          trap 'if [ -n "$container" ]; then docker rm -v "$container" >/dev/null; fi; rm -rf "$work"' EXIT
+          for worker in profile stickers; do
+            image=written-profile:check
+            if [ "$worker" = stickers ]; then image=written-stickers:test; fi
+            container=$(docker create --pull never --network none --read-only --cap-drop ALL \
+              --security-opt no-new-privileges --entrypoint /bin/false "$image")
+            docker export "$container" > "$work/image.tar"
+            python -IB aws/campus/worker_components.py --export "$worker" --candidate < "$work/image.tar"
+            python -IB aws/campus/native_inventory.py --check-tools --worker "$worker" < "$work/image.tar"
+            docker rm -v "$container" >/dev/null
+            container=""
+          done
+
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -249,6 +277,8 @@ jobs:
           python -B -m unittest test_profile_contract test_dispatch_sql
           AWS_EXECUTION_ENV=AWS_ECS_FARGATE AWS_REGION=us-east-1 WRITTEN_PROFILE_MODE=campus-us-sol61 \
             python -B -m unittest aws.campus.profile.replay.test_pgcmd test_admission test_mac_supervisor
+          AWS_EXECUTION_ENV=AWS_ECS_FARGATE AWS_REGION=us-east-1 WRITTEN_PROFILE_MODE=campus-us-sol61 \
+            python -B aws/campus/profile/rehearse_processing.py --pglite "$WRITTEN_PGLITE" --smoke
           export PYTHONPATH="$PYTHONPATH:aws/campus/hosted:aws/campus/dispatch"
           python -B -m unittest test_release_stickers test_release_workers test_dispatch_stack test_scheduler
           AWS_EXECUTION_ENV=AWS_ECS_FARGATE AWS_REGION=us-east-1 WRITTEN_PROFILE_MODE=campus-us-sol61 \
@@ -256,8 +286,8 @@ jobs:
           AWS_EXECUTION_ENV=AWS_ECS_FARGATE AWS_REGION=us-east-1 WRITTEN_PROFILE_MODE=campus-us-sol61 \
             python -B -m unittest discover -s aws/campus/joint
 
-      - name: Check the scoped pet archive broker and notification delivery
-        run: node --test tools/test_pet_archive.mjs tools/test_grow_push.mjs
+      - name: Check the pet archive broker, Grow notifications and sticker checkout
+        run: node --test tools/test_pet_archive.mjs tools/test_grow_push.mjs tools/test_sticker_checkout.mjs
 
       - name: Run the suite
         working-directory: semantic

@@ -9,13 +9,58 @@ photo permissions. It shares Written's rose, card film, notebook, movable
 stickers, Memories cards, claim detail, evidence viewer and review controls.
 The [staging shell](../../../WrittenStaging/WrittenStagingApp.swift) owns navigation
 and keeps the test session and sticker layouts in memory. The source picker,
-swipe deck, social tabs, checkout and sharing stay outside the test.
+swipe deck, social tabs, checkout and sharing from signed-in notebooks stay
+outside the test. The standalone device checks below use only bundled samples.
 
 The [client](../../../WrittenStaging/StagingClient.swift) can contact only the
 written-replay project. The first green check verifies the Auth service.
 An operator must open a new window for a signed-in test. The client never
 creates or admits accounts. It keeps the session in memory. It cannot use a
 pilot account or change the project, import ID, input files or task routing.
+
+## Check the device without a run code
+
+Open [Device checks](../../../WrittenStaging/StagingDeviceChecks.swift) above
+the sign-in form. No sample account or worker is required.
+
+Choose **Preview Grow subtitles**. Under **Gathering Stories…**, watch
+“Percolating” change to “You can switch apps and come back later.” and back.
+The title and progress bar should stay in place. Choose **Change stage → Media**
+and repeat with “Watering with Media”. Each stage starts with its own caption.
+For a direct offline launch, pass `-preview-grow-subtitles` to Written Staging
+in Xcode. The debug console records caption changes under `[GrowSubtitle]`.
+
+1. Choose **Finish while open**. Expect no alert. Choose **Arm background
+   check**, allow notifications if prompted, wait for **Swipe Home now**,
+   then swipe Home with mirroring off. Leave **Simulate 2 seconds of work**
+   off for the first check. The sample finishes during the Home transition.
+   Expect one **Media connected** alert about a second later. Stay outside
+   for five seconds. Check the banner and Notification Center independently.
+   Open through the app icon and tap **Recheck delivery**. Compare the
+   result recorded while away with the result on return. The check stays
+   armed across screen changes until cancelled or consumed by the next
+   background transition. In Xcode, filter the console for `[GrowCheck]`.
+   Look for `simulatedWork=false`, `leaving background=true check=armed`,
+   `submitting transition=true` and `deliveredWhileAway=Optional(true)`.
+   An accepted request alone cannot prove delivery. Arm a second check and reopen
+   immediately, before the second elapses. Expect no late alert. Repeat
+   with the switch on. Work now finishes two seconds after leaving and
+   requests an immediate alert. Returning before that work finishes should
+   produce no alert. Use Home, not force-quit.
+2. Return and press **Preview sample**. Check Nomad, the Tokyo stamp and the
+   corgi watercolor on the 1080 × 1920 page. The pet is a bundled copy of the
+   [December 26 synthetic artwork](verified.json), used only in this preview.
+   **Open draft in Instagram** passes this sample to the
+   Stories editor. Discard the draft. The app cannot confirm publication,
+   grant discounts or create orders in this test.
+3. Choose **Check Music and Hobby**. Verify that the synthetic tracks
+   produce Jazz and the reviewed interest produces Henna Design. Record
+   whether the device model or fallback provided the label. This sample
+   does not read the tester's library.
+
+Staging has no remote notification registration or Apple Pay entitlement.
+Verify Personality delivery and payments separately on the signed campus
+build. Do not enroll a pilot account for these device checks.
 
 ## Test on a phone
 
@@ -121,6 +166,15 @@ retained preview proves generation only. Verify a finished PNG and phone
 readback separately. Never publish the preview as a substitute. The guarded
 retirement removes both previews with the tagged schema.
 
+For a signed-in delivery check, record the approved PNG size and compare
+its digest with the bundled preview. Check the owner's successful status
+request before any operator HTTP read or cleanup, then confirm the image on
+both paper and cover. If a temporary counter tracks ready responses, scope
+its update with `WHERE singleton IS TRUE`. The [PostgREST safeguard](../../../supabase/migrations/0486_an_update_from_a_users_session_needs_a_where.sql)
+rejects an unqualified update even on a single-row table. An SQL editor
+read can still succeed. After fixing a read error, refresh the existing
+painting without requesting another generation.
+
 For a failed pet attempt, inspect the final worker step and the five
 allowlisted booleans in `reviewChecks` if present. The `finish` step covers
 processing before the review request. A `review` step alone cannot identify
@@ -128,6 +182,57 @@ a rejected criterion. Never log the provider response, pet description or
 image. A failed cutout may include one allowlisted `cutoutIssue` code. Both
 review views use a gray background to make the white edge visible. The saved
 PNG keeps its transparency and must pass all five checks.
+
+## Test the artist alone
+
+For a separately approved fictional corgi, [pet_rehearsal.py](pet_rehearsal.py)
+renders a disposable template from the staging account ID, fresh eight-digit
+hex tag and existing `written/staging/pet` secret ARN. The task uses the pinned
+integration image with the current pet artist embedded. It has no task role,
+database, uploads, user records or queue. It exercises the painting and review
+steps only. It cannot verify delivery to the notebook.
+
+1. Validate the rendered template. Create the temporary stack in us-east-1
+   with `CAPABILITY_IAM`. Check its exact task revision, command, image digest,
+   execution role and sole secret binding. Use the staging base cluster, its two
+   subnets and outbound-HTTPS-only group.
+2. Run one Fargate task without overrides. Require a successful exit, a
+   positive `check` and empty `calls`. This reads model metadata only.
+3. Within the two-hour window, run one task with `count=1` and
+   `WRITTEN_CORGI_RUN` set to the same tag on the `pet` container. Use a fixed
+   ECS client token for this run, distinct from the probe. No schedule,
+   service, automatic retry or second launch. Inspect task status after any
+   interruption. Only the running process holds the PNG. Keep the bounded
+   review diagnostics and discard the image.
+4. Confirm both tasks stopped and delete this stack. Verify removal of its
+   execution role and log group, and that the task definition is inactive.
+   Preserve the shared staging base and artist secret.
+
+## Check the portrait path
+
+[photo_rehearsal.py](photo_rehearsal.py) takes the staging account, a fresh
+eight-digit hex tag, the staging pet secret ARN, an approved synthetic red
+corgi photo path and its SHA-256. The renderer validates the bytes locally.
+The template includes only the digest. It creates a private encrypted
+bucket, a task role scoped to three keys, and the one-shot task resources.
+There is no database or dispatch access. The task uses the same image
+normalization and five review criteria as the pet worker.
+
+1. Create the temporary stack in us-east-1. Upload only the approved source
+   bytes to `portrait.jpg` in its output bucket. The key is fixed for JPEG,
+   PNG and WebP. Never use an account export or real photograph.
+2. Run one staging task without overrides. Require `check=true`, no model
+   calls and a successful exit. The probe verifies the exact photo digest
+   and reads the two model metadata records.
+3. Within the two-hour grant, set only `WRITTEN_PHOTO_RUN` to the tag on
+   the `pet` container. Use count one and a fixed client token. A conditional
+   write of `started` claims the sole attempt before screening. Keep this
+   marker even if a call fails. A timeout never authorizes another attempt.
+4. Only a reviewed 512 × 512 RGBA sticker can become `approved.png`. Verify
+   the byte count and SHA-256 against the bounded task report. A successful
+   task alone does not verify archive routing or display on a signed-in device.
+5. Check that both tasks stopped, remove the three known objects if present,
+   delete the stack and verify that its roles, bucket and logs are gone.
 
 ## Offline verification
 

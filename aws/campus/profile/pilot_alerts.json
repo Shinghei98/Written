@@ -64,6 +64,29 @@
                   }
                 }
               }
+            },
+            {
+              "Sid": "WrittenBudgetToInbox",
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "budgets.amazonaws.com"
+              },
+              "Action": "sns:Publish",
+              "Resource": {
+                "Ref": "Topic"
+              },
+              "Condition": {
+                "StringEquals": {
+                  "aws:SourceAccount": {
+                    "Ref": "AWS::AccountId"
+                  }
+                },
+                "ArnLike": {
+                  "aws:SourceArn": {
+                    "Fn::Sub": "arn:${AWS::Partition}:budgets::${AWS::AccountId}:budget/Written-Closed-Readiness-Monthly"
+                  }
+                }
+              }
             }
           ]
         }
@@ -125,6 +148,39 @@
             "Arn"
           ]
         }
+      }
+    },
+    "WrittenBudget": {
+      "Type": "AWS::Budgets::Budget",
+      "DependsOn": "TopicPolicy",
+      "Properties": {
+        "Budget": {
+          "BudgetName": "Written-Closed-Readiness-Monthly",
+          "BudgetType": "COST",
+          "TimeUnit": "MONTHLY",
+          "BudgetLimit": {
+            "Amount": 25,
+            "Unit": "USD"
+          }
+        },
+        "NotificationsWithSubscribers": [
+          {
+            "Notification": {
+              "NotificationType": "ACTUAL",
+              "ComparisonOperator": "GREATER_THAN",
+              "Threshold": 100,
+              "ThresholdType": "PERCENTAGE"
+            },
+            "Subscribers": [
+              {
+                "SubscriptionType": "SNS",
+                "Address": {
+                  "Ref": "Topic"
+                }
+              }
+            ]
+          }
+        ]
       }
     }
   },

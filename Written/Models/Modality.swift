@@ -13,6 +13,29 @@ enum PersonalityProvider: String, CaseIterable, Codable, Sendable {
     }
 }
 
+/// Progress reported by the Personality worker in both Written and Written Staging.
+enum StoryPhase: Int, Codable {
+    case gathering = 1, reading, understanding, consolidating
+
+    var title: String {
+        switch self {
+        case .gathering: "Gathering Stories..."
+        case .reading: "Reading Stories..."
+        case .understanding: "Understanding Stories..."
+        case .consolidating: "Consolidating..."
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .gathering: "Percolating"
+        case .reading: "Osmosing"
+        case .understanding: "Photosynthesizing"
+        case .consolidating: "Writing your next chapter"
+        }
+    }
+}
+
 /// One branch of the profile tree: a facet of the user's digital footprint.
 ///
 /// `rawValue` is the invasiveness order, lowest first — asking what someone

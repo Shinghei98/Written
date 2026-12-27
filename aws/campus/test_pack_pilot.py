@@ -48,6 +48,24 @@ class PilotBundles(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "dockerignore"):
                 pack_pilot.packages(root)
 
+    def test_ocr_build_and_final_stage_must_both_be_pinned(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            for name, data in pack_pilot.packages().items():
+                if name != "source.zip":
+                    with ZipFile(BytesIO(data)) as worker:
+                        worker.extractall(root)
+            recipe = root / "aws/campus/profile/Dockerfile"
+            original = recipe.read_text()
+            for line in original.splitlines():
+                if line.startswith("FROM "):
+                    recipe.write_text(original.replace(line + "\n", "FROM python:latest\n"))
+                    with self.subTest(stage=line), self.assertRaisesRegex(ValueError, "Unpinned profile"):
+                        pack_pilot.packages(root)
+            recipe.write_text(original + "\n  From python:latest AS extra\n")
+            with self.assertRaisesRegex(ValueError, "Unpinned profile"):
+                pack_pilot.packages(root)
+
 
 if __name__ == "__main__":
     unittest.main()

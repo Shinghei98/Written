@@ -14,6 +14,12 @@ The pilot has 0548, the pet-archive broker and 0549 with dispatch off. Build 88 
 
 The [pet artist](../../tools/pet_artist.py) uses the approved version 2 abstract watercolor for every species. There is no sample image in the worker. A photo guides likeness and pose. A specific description yields a representative painting labeled as such. Check a full-size 512 px cutout and the 112 px preview. Preserve real asymmetries without adding missing ear tips or marks. Purchase history, generic species labels and unverified profile sources do not qualify.
 
+The finisher expands the painted silhouette by three pixels, rejects disconnected pieces and fills enclosed white reserves with paper. Only the paper edge controls final transparency. The exterior stays transparent around open contours, including between the ears. Both review views show this finish against gray. A connected shape still needs all five independent review checks to pass.
+
+The [phone retry](../campus/joint/phone-live-verified.json) failed only the cutout review. Its original pixels and the specific reason are unavailable. An earlier [approved synthetic corgi](../campus/joint/verified.json) had 197 detached pixels at alpha 1–3 of 255. An offline replay of a separate description-only tabby draft reproduced faint exterior specks with the old finisher. The new output had no detached pixels at either size. These observations establish a rendering defect without establishing why the reviewer rejected the phone result. The [offline tests](../../tools/test_pet_artist.py) cover a translucent wash, open ears, a white reserve, isolated marks and review refusal.
+
+The [27 December artist rehearsal](../campus/joint/pet-rehearsal-verified.json) passed all five checks on one fresh fictional corgi. The isolated Fargate task verified a transparent 512 px PNG and discarded it. Phone delivery and the success rate across different pets remain unverified by this run.
+
 The [artwork queues](../../tools/sticker_worker.py) run independently of profile inference. Deploy separate ECS Fargate services for private pet art and shared home-city stamps. Each service calls external model APIs. Give each task its own database credentials and provider key through AWS Secrets Manager. Keep both artwork keys off the Mac.
 
 ## Prepare staging

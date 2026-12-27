@@ -31,6 +31,18 @@ def generated(png):
     return dict(data=[dict(b64_json=base64.b64encode(png).decode("ascii"))])
 
 
+def pointed_ears(*, stray_alpha):
+    """One painted shape with an open notch, a white reserve and an isolated mark."""
+    image = Image.new("RGBA", (1024, 1024))
+    brush = ImageDraw.Draw(image)
+    brush.polygon([(112, 112), (418, 310), (606, 310), (912, 112),
+                   (868, 625), (660, 912), (365, 912), (156, 625)], (218, 103, 39, 255))
+    brush.ellipse((426, 442, 598, 582), (0, 0, 0, 0))
+    brush.ellipse((300, 471, 386, 553), (112, 63, 34, 128))
+    brush.ellipse((486, 164, 538, 216), (42, 57, 79, stray_alpha))
+    return encoded(image)
+
+
 class PetArtistTests(TestCase):
     def setUp(self):
         self.transport = self.enterContext(patch.object(pet, "HTTPSConnection"))
@@ -203,6 +215,37 @@ class PetArtistTests(TestCase):
             self.api.render(self.record, None, self.verify)
         self.assertEqual([c.args[1] for c in self.conn.request.call_args_list],
                          ["/v1/responses", "/v1/images/generations", "/v1/responses"])
+
+    def test_paper_keeps_white_reserves_and_washes_without_stray_alpha(self):
+        finished, thumbnail = pet._finish(pointed_ears(stray_alpha=3))
+        for data, size in ((finished, 512), (thumbnail, 112)):
+            with self.subTest(size=size), Image.open(BytesIO(data)) as image:
+                self.assertEqual(image.size, (size, size))
+                self.assertEqual(image.getpixel((size // 2, size // 2)), (255, 251, 242, 255))
+                self.assertEqual(image.getpixel((size // 2, size // 8))[3], 0)
+                # Even the faintest nonzero alpha belongs to the same piece of paper.
+                mask = image.getchannel("A").point(lambda a: 255 if a else 0)
+                ImageDraw.floodfill(mask, (size // 2, size // 2), 0)
+                self.assertIsNone(mask.getbbox())
+        with Image.open(BytesIO(finished)) as image:
+            self.assertEqual(image.getpixel((256, 64)), (255, 251, 242, 0))
+            # Half-opacity pigment blended into paper can round by one during resizing.
+            wash = image.getpixel((153, 256))
+            self.assertEqual(wash[3], 255)
+            for channel, expected in zip(wash[:3], (183, 157, 138)):
+                self.assertAlmostEqual(channel, expected, delta=1)
+            self.assertEqual(image.getpixel((256, 131)), (255, 251, 242, 255))
+
+    def test_separate_piece_rejected_before_review_even_when_approval_scripted(self):
+        for opacity in (64, 255):
+            with self.subTest(opacity=opacity):
+                self.conn.reset_mock()
+                self.replies(reading(**self.source), generated(pointed_ears(stray_alpha=opacity)),
+                             reading(**self.approved))
+                with self.assertRaisesRegex(pet.PetArtError, "^unusable-silhouette$"):
+                    self.api.render("Dog · Red corgi", None, self.verify)
+                self.assertEqual([c.args[1] for c in self.conn.request.call_args_list],
+                                 ["/v1/responses", "/v1/images/generations"])
 
     def test_cutout_diagnostics_require_a_consistent_enum_and_cannot_approve_a_defect(self):
         for clean, issue, error in [(False, "paper_edge", "rejected-sticker"),

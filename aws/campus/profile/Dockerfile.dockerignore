@@ -13,6 +13,8 @@
 !aws/campus/profile/profile_worker.py
 !aws/campus/profile/requirements-worker.txt
 !aws/campus/profile/requirements.txt
+!aws/campus/worker_components.py
+!aws/campus/worker_root.py
 !aws/ingestion/supabase-ca.pem
 !docs/WRITTEN-ONTOLOGY.md
 !semantic/src/written_ontology/__init__.py

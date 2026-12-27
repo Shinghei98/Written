@@ -19,7 +19,7 @@ import personality_reply
 import run_sol_analysis as sol
 import export_internal_recall as export
 import publish_personality_result as completion
-from prepare_internal_recall import _personality, prepare
+from prepare_internal_recall import _personality, prepare, stage_image
 from written_ontology import sol_recall as recall
 from written_ontology.sol_recall import source_index
 
@@ -1061,6 +1061,33 @@ class ExportTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             export.run(self.remote, owner_id=OWNER, sources=["steam"], recheck=self.out)
         self.assertTrue((self.out/"snapshot.json").is_file())
+
+    @unittest.skipUnless(find_spec("PIL"), "Install owner-images")
+    def test_export_and_stage_select_only_jpeg_and_preserve_verified_bytes(self):
+        from PIL import Image
+        self.use_photos()
+        original = self.remote.image
+        folder = self.base/"jpg"
+        row = dict(kind="captured", file=PHOTO, created=AT)
+        png = BytesIO()
+        Image.new("RGB", (16, 16)).save(png, "PNG")
+        for data in (png.getvalue(), b"invalid", original[:-8]):
+            with self.subTest(length=len(data)), patch.object(Image, "open", wraps=Image.open) as opened:
+                self.remote.image = data
+                with self.assertRaisesRegex(export.Refused, "Expected a reduced-size JPEG"):
+                    self.run_export("photos")
+                self.assertFalse(self.out.exists())
+                self.assertEqual(opened.call_args.kwargs["formats"], ("JPEG",))
+                opened.reset_mock()
+                folder.mkdir(exist_ok=True)
+                with self.assertRaisesRegex(ValueError, "Expected a reduced-size JPEG"):
+                    stage_image(self.base, 1, row, data, b"x"*32, internal=True, occurrences={})
+                self.assertEqual(opened.call_args.kwargs["formats"], ("JPEG",))
+                self.assertEqual(list(folder.iterdir()), [])
+        card, item = stage_image(self.base, 1, row, original, b"x"*32, internal=True, occurrences={})
+        self.assertEqual((folder/item["file"]).read_bytes(), original)
+        self.assertEqual(card["image_sha256"], sha256(original).hexdigest())
+        self.assertNotIn("upload_sha256", card)
 
     @unittest.skipUnless(find_spec("PIL"), "Install owner-images")
     def test_verified_jpeg_export_and_preparation(self):

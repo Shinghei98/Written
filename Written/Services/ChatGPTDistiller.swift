@@ -73,28 +73,6 @@ extension PersonalityProvider {
     }
 }
 
-enum StoryPhase: Int, Codable {
-    case gathering = 1, reading, understanding, consolidating
-
-    var title: String {
-        switch self {
-        case .gathering: "Gathering Stories..."
-        case .reading: "Reading Stories..."
-        case .understanding: "Understanding Stories..."
-        case .consolidating: "Consolidating..."
-        }
-    }
-
-    var subtitle: String {
-        switch self {
-        case .gathering: "Percolating"
-        case .reading: "Osmosing"
-        case .understanding: "Photosynthesizing"
-        case .consolidating: "Writing your next chapter"
-        }
-    }
-}
-
 /// Keep the last confirmed stop across foreground changes and app launches.
 /// A different evidence revision is a new run, even for the same report.
 struct StoryCheckpoint: Codable, Equatable {

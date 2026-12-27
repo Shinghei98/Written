@@ -65,7 +65,7 @@ class WorkerPackaging(unittest.TestCase):
     def test_locked_runtime_and_nonroot_build_checks(self):
         root = self.extract()
         recipe = (root / pack.HERE / "Dockerfile").read_text()
-        self.assertRegex(recipe, r"(?m)^FROM python:3\.12-slim-trixie@sha256:[0-9a-f]{64}$")
+        self.assertRegex(recipe, r"(?m)^FROM python:3\.12-slim-trixie@sha256:[0-9a-f]{64} AS runtime-builder$")
         self.assertIn("USER 65534:65534", recipe)
         self.assertIn("RUN --network=none", recipe)
         self.assertIn("prepare_internal_recall._scan_images", recipe)

@@ -1,0 +1,128 @@
+{
+  "scope": "us-east-1, closed pilot image inventory only",
+  "release_source_sha256": "58d81f2783322cd0d928500b72725186c8f1e0b2f3287e3417cafea57a48721d",
+  "inspection": {
+    "build_status": "SUCCEEDED",
+    "started_at": "2026-12-27T01:25:19.508000+00:00",
+    "completed_at": "2026-12-27T01:25:48.174000+00:00",
+    "scanner_sha256": "31f914695958e6002424ef5b21d2331ac676eebe716f6e18b743bede9e91b64a",
+    "method": "docker export of stopped containers, installed dpkg packages and targeted filenames",
+    "temporary_stack": "DELETE_COMPLETE",
+    "resources": {
+      "Inspector": "DELETE_COMPLETE",
+      "Logs": "DELETE_COMPLETE",
+      "Project": "DELETE_COMPLETE"
+    }
+  },
+  "images": {
+    "profile": {
+      "digest": "sha256:36b4834aa9403c0e9c1c064b99735d12da44b0ec0846ef500b891b718a84641b",
+      "scan_at": "2026-12-26T13:43:01+00:00",
+      "scan_status": "COMPLETE",
+      "scan_counts": {
+        "HIGH": 19,
+        "MEDIUM": 41,
+        "LOW": 2,
+        "CRITICAL": 3
+      },
+      "inventory": {
+        "absent": [
+          "Module::Load",
+          "CPAN::Meta::YAML",
+          "tiffcrop"
+        ],
+        "installed": {
+          "libtiff6": "4.7.0-3+deb13u3",
+          "perl-base": "5.40.1-6+deb13u1",
+          "tesseract-ocr": "5.5.0-1+b1"
+        },
+        "worker": "profile"
+      },
+      "critical": {
+        "tiff 4.7.0-3+deb13u3": [
+          "CVE-2026-52490"
+        ],
+        "perl 5.40.1-6+deb13u1": [
+          "CVE-2026-151128",
+          "CVE-2026-151129"
+        ]
+      },
+      "high": {
+        "sqlite3 3.46.1-7+deb13u2": [
+          "CVE-2026-159452"
+        ],
+        "libxml2 2.12.7+dfsg+really2.9.14-2.1+deb13u3": [
+          "CVE-2026-74860",
+          "CVE-2026-86138",
+          "CVE-2026-86140",
+          "CVE-2026-86142",
+          "CVE-2026-86143",
+          "CVE-2026-86144"
+        ],
+        "util-linux 2.41.5-0+deb13u1": [
+          "CVE-2026-76642",
+          "CVE-2026-78408",
+          "CVE-2026-78409",
+          "CVE-2026-78410"
+        ],
+        "expat 2.9.0-1~deb13u1": [
+          "CVE-2026-117610",
+          "CVE-2026-118370",
+          "CVE-2026-137992",
+          "CVE-2026-141595",
+          "CVE-2026-141596"
+        ],
+        "icu 76.1-4": [
+          "CVE-2026-137326"
+        ],
+        "perl 5.40.1-6+deb13u1": [
+          "CVE-2026-148636"
+        ],
+        "cyrus-sasl2 2.1.28+dfsg1-9": [
+          "CVE-2026-107161"
+        ]
+      }
+    },
+    "stickers": {
+      "digest": "sha256:67c7d6bbaa18d887664f3984a19be57822a682a07b9a4cc1e90745e9728992cf",
+      "scan_at": "2026-12-26T13:43:02+00:00",
+      "scan_status": "COMPLETE",
+      "scan_counts": {
+        "HIGH": 6,
+        "MEDIUM": 24,
+        "CRITICAL": 2
+      },
+      "inventory": {
+        "absent": [
+          "Module::Load",
+          "CPAN::Meta::YAML",
+          "tiffcrop"
+        ],
+        "installed": {
+          "perl-base": "5.40.1-6+deb13u1"
+        },
+        "worker": "stickers"
+      },
+      "critical": {
+        "perl 5.40.1-6+deb13u1": [
+          "CVE-2026-151128",
+          "CVE-2026-151129"
+        ]
+      },
+      "high": {
+        "util-linux 2.41.5-0+deb13u1": [
+          "CVE-2026-76642",
+          "CVE-2026-78408",
+          "CVE-2026-78409",
+          "CVE-2026-78410"
+        ],
+        "perl 5.40.1-6+deb13u1": [
+          "CVE-2026-148636"
+        ],
+        "sqlite3 3.46.1-7+deb13u2": [
+          "CVE-2026-159452"
+        ]
+      }
+    }
+  }
+}

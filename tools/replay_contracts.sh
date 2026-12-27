@@ -285,7 +285,9 @@ apply 0529_memories_evidence_strength.sql && run_contract 0529_memories_evidence
 apply 0530_memories_report_provenance.sql && run_contract 0530_memories_report_provenance_contract
 apply_twice 0531_ranked_memory_lists.sql && run_contract 0531_ranked_memory_lists_contract
 apply_twice 0532_memory_term_identity.sql && run_contract 0532_memory_term_identity_contract
-apply_after "0532_z" "0541_z"
+apply_after "0532_z" "0534_z"
+run_contract 0534_sticker_share_checkout_contract
+apply_after "0534_z" "0541_z"
 run_contract 0519_personality_feedback_generation_contract
 run_contract 0540_disconnect_feedback_cleanup_contract
 run_contract 0541_atomic_disconnect_contract

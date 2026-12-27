@@ -33,7 +33,7 @@ INPUTS = tuple(sorted((
     *(name for name in FILES if name != HERE + "campus_profile.py"),
     *(HERE + name + ".py" for name in RUNTIME),
     HERE + "Dockerfile", HERE + "requirements-worker.txt", IGNORE, SUPABASE_CA,
-    "tools/origin_match.py", "tools/origin_evidence.py",
+    "aws/campus/worker_components.py", "aws/campus/worker_root.py", "tools/origin_match.py", "tools/origin_evidence.py",
 )))
 
 

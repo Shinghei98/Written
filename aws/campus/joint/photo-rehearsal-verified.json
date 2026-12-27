@@ -1,0 +1,51 @@
+{
+  "date": "2026-12-27",
+  "scope": "One generated fictional corgi photo, no personal data, user import, database access or pilot dispatch. Isolated staging Fargate test.",
+  "sourceSHA256": "a5dedab6f37e44faa8528e4936d6ac4b23cf0e68c476f0a7664bd63361b9d820",
+  "probe": {
+    "status": "ok",
+    "step": "complete",
+    "calls": [],
+    "lane": "pet",
+    "basis": "portrait",
+    "check": true
+  },
+  "startedAt": "2026-12-27T03:39:14.723000+00:00",
+  "stoppedAt": "2026-12-27T03:40:18.430000+00:00",
+  "exitCode": 0,
+  "live": {
+    "status": "ok",
+    "step": "complete",
+    "calls": [
+      "screen",
+      "paint",
+      "review"
+    ],
+    "lane": "pet",
+    "basis": "portrait",
+    "check": false,
+    "reviewChecks": {
+      "likeness": true,
+      "clean_cutout": true,
+      "watercolor": true,
+      "abstract_style": true,
+      "readable_at_small_size": true
+    },
+    "approved": true,
+    "pngBytes": 216124,
+    "pngSHA256": "0ac614cacaa8f6a992021b1f86a5d410bceeb0719ae9afe418bc9acb92a2cce6"
+  },
+  "approvedPNG": {
+    "dimensions": [
+      512,
+      512
+    ],
+    "format": "RGBA",
+    "privateReadbackDigestMatched": true
+  },
+  "cleanup": {
+    "removedObjects": 3,
+    "temporaryStack": "DELETE_COMPLETE"
+  },
+  "limits": "Verified a photo through live painting and review with private object readback. This run did not test a retailer session, the phone or automatic refresh."
+}

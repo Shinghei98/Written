@@ -1,0 +1,83 @@
+{
+  "date": "2026-12-27",
+  "region": "us-east-1",
+  "environment": "Written Staging on a physical iPhone, written-replay",
+  "scope": "One fictional corgi from a sample description. Profile replies were simulated on Fargate. One-shot tasks were started manually. No Bedrock, personal photo, hometown generation or pilot dispatch.",
+  "profile": {
+    "uploads": 2,
+    "verifiedReport": true,
+    "exitCode": 0
+  },
+  "pet": {
+    "modelProbeCalls": [],
+    "startedUtc": "2026-12-27T03:10:55.161000+00:00",
+    "stoppedUtc": "2026-12-27T03:11:47.876000+00:00",
+    "exitCode": 0,
+    "calls": [
+      "screen",
+      "paint",
+      "review"
+    ],
+    "transport": "live",
+    "checks": {
+      "likeness": true,
+      "clean_cutout": true,
+      "watercolor": true,
+      "abstract_style": true,
+      "readable_at_small_size": true
+    },
+    "attempts": 1,
+    "petLeases": 1,
+    "originLeases": 0,
+    "basis": "description",
+    "pngBytes": 260889,
+    "pngSHA256": "f87c6788d83dc30c9f3cb1e66814b56ab8d848a7cc9ac942de89a0999073927d",
+    "rgba512": true,
+    "distinctFromDeviceChecks": true
+  },
+  "delivery": {
+    "initialError": "The staging-only read counter ran an UPDATE without a WHERE clause. The database rejected the ready response via PostgREST. The tagged function was corrected to target only its singleton row. The original approved PNG remained available.",
+    "readAtUtc": "2026-12-27 03:16:50.70999+00",
+    "httpStatus": 200,
+    "confirmedByTester": {
+      "signedInNotebookPage": true,
+      "laptopCover": true
+    },
+    "secondGenerationRequired": false,
+    "readyReadsAtFirstConfirmation": 1
+  },
+  "cleanup": {
+    "stacks": [
+      "DELETE_COMPLETE",
+      "DELETE_COMPLETE"
+    ],
+    "taskDefinitions": [
+      "INACTIVE",
+      "INACTIVE"
+    ],
+    "remainingLogGroups": 0,
+    "runningOrPending": 0,
+    "testSecretsScheduledForDeletion": 2,
+    "recoveryDays": 7,
+    "remainingReplayTestResources": {
+      "schemas": 0,
+      "roles": 0,
+      "routes": 0,
+      "policies": 0,
+      "users": 0,
+      "identities": 0,
+      "sessions": 0,
+      "files": 0
+    },
+    "testerConfirmedSignOut": true
+  },
+  "pilot": {
+    "databaseChecksPassed": 9,
+    "schedules": [
+      "DISABLED",
+      "DISABLED"
+    ],
+    "runningOrPendingTasks": 0
+  },
+  "limits": "One description-based painting on one signed-in staging iPhone after manual refresh. No evidence of automatic refresh, photo-based artwork, live profile inference or pilot delivery."
+}

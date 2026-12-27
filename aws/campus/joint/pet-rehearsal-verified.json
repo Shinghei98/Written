@@ -1,0 +1,33 @@
+{
+  "date": "2026-12-27",
+  "region": "us-east-1",
+  "scope": "One description-only fictional red corgi in the Written staging Fargate cluster. No photo, database, queue, Bedrock, pilot access or saved artwork.",
+  "artistSHA256": "0517ec1e896bc3e0b21f6507762b48f4bd6b46a93f99fb25c1da4b665dfcd877",
+  "imageDigest": "sha256:8070cacfa8eb73e7e1eee3b0616c107a271cf51102f515750a281de16a04f2a4",
+  "modelProbe": { "exitCode": 0, "calls": [] },
+  "live": {
+    "startedUtc": "2026-12-27T01:29:13.967Z",
+    "stoppedUtc": "2026-12-27T01:30:06.279Z",
+    "exitCode": 0,
+    "calls": ["screen", "paint", "review"],
+    "approved": true,
+    "reviewChecks": {
+      "likeness": true,
+      "clean_cutout": true,
+      "watercolor": true,
+      "abstract_style": true,
+      "readable_at_small_size": true
+    },
+    "pngBytes": 298704,
+    "transparentRGBA": [512, 512]
+  },
+  "cleanup": {
+    "stack": "DELETE_COMPLETE",
+    "activeTasks": 0,
+    "activeTaskDefinitions": 0,
+    "temporaryRoles": 0,
+    "temporaryLogGroups": 0,
+    "stagingBaseAndArtistSecretPreserved": true
+  },
+  "limits": "One fresh example. Does not determine the historical rejection cause, estimate a pass rate or verify publication, notebook visibility or iPhone delivery."
+}

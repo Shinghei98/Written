@@ -9,13 +9,17 @@ struct StagingGarden: View {
     let ready: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private var phase: StoryPhase? {
+        progress.flatMap { StoryPhase(rawValue: $0.phase) }
+    }
+
     private var caption: String {
-        switch progress?.phase {
-        case 1: return "Gathering stories"
-        case 2: return "Reading stories"
-        case 3: return "Understanding stories"
-        case 4: return "Consolidating stories"
-        default: return "Waiting for your sample"
+        switch phase {
+        case .gathering: return "Gathering stories"
+        case .reading: return "Reading stories"
+        case .understanding: return "Understanding stories"
+        case .consolidating: return "Consolidating stories"
+        case nil: return "Waiting for your sample"
         }
     }
 
@@ -37,6 +41,11 @@ struct StagingGarden: View {
                 HStack(spacing: 12) {
                     ProgressView()
                     Text(caption).font(BrandFont.title(22)).bold()
+                }
+                if let phase, progress?.completed == false {
+                    GrowProgressSubtitle(subtitle: phase.subtitle)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
                 }
             } else {
                 Text("Grow a sample garden").font(BrandFont.title(26)).bold()

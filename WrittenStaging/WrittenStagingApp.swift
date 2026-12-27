@@ -2,12 +2,28 @@ import SwiftUI
 
 @main
 struct WrittenStagingApp: App {
+    @StateObject private var growProbe = StagingGrowProbe()
+    @State private var previewSubtitles = ProcessInfo.processInfo.arguments.contains("-preview-grow-subtitles")
+
     init() {
         precondition(Bundle.main.bundleIdentifier == "com.written.datingapp.staging")
         BrandFont.register()
     }
     var body: some Scene {
-        WindowGroup { StagingHome().dynamicTypeSize(...DynamicTypeSize.accessibility1) }
+        WindowGroup {
+            Group {
+                if previewSubtitles {
+                    NavigationStack {
+                        StagingGrowSubtitlePreview()
+                            .toolbar { Button("Done") { previewSubtitles = false } }
+                    }
+                } else {
+                    StagingHome()
+                }
+            }
+            .environmentObject(growProbe)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        }
     }
 }
 
@@ -160,6 +176,12 @@ private struct StagingHome: View {
 
     private var login: some View {
         VStack(alignment: .leading, spacing: 18) {
+            NavigationLink {
+                StagingDeviceChecks()
+            } label: {
+                Label("Device checks", systemImage: "iphone")
+            }
+            .accessibilityIdentifier("stage.device")
             panel("Staging sign-in") {
                 Label(model.authOnline ? "Connected to written-replay Auth" :
                         (model.busy ? "Checking written-replay Auth" : "Staging Auth unavailable"),

@@ -942,12 +942,9 @@ struct GrowProfileView: View {
     private var header: some View {
         ZStack(alignment: .topLeading) {
             if showsStoryProgress, let phase = viewModel.storyPhase {
-                GardenProgressHeader(title: phase.title, subtitle: phase.subtitle,
-                                     progress: Double(phase.rawValue - 1) / Double(StepProgressBar.stops - 1),
-                                     storyStep: phase.rawValue, pulse: animatesFlowerbud && !reduceMotion)
+                GardenProgressHeader(phase: phase, isVisible: isVisible, pulse: animatesFlowerbud && !reduceMotion)
             } else if isCovering, let modality = distillingModality {
-                GardenProgressHeader(title: "Distilling \(modality.label)…", subtitle: "Watering with \(modality.label)",
-                                     progress: distillProgress)
+                GardenProgressHeader(modality: modality, isVisible: isVisible, progress: distillProgress)
             } else {
                 titleBlock
             }
@@ -2935,82 +2932,6 @@ struct ConnectedBar: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(GardenPalette.muted)
                     .fixedSize()
-            }
-        }
-    }
-}
-
-private struct GardenProgressHeader: View {
-    let title: String
-    let subtitle: String
-    let progress: Double
-    var storyStep: Int?
-    var pulse = false
-
-    var body: some View {
-        VStack(spacing: 8) {
-            Text(verbatim: title)
-                .font(BrandFont.title(30))
-                .foregroundStyle(GardenPalette.ink)
-
-            Text(verbatim: subtitle)
-                .font(.system(size: 15))
-                .foregroundStyle(GardenPalette.muted)
-
-            StepProgressBar(progress: progress, pulse: pulse)
-                .frame(width: 196, height: 12)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Progress")
-                .accessibilityValue(storyStep.map { "Step \($0) of \(StepProgressBar.stops)" } ?? "In progress")
-                .accessibilityIdentifier("grow.progress")
-                .padding(.top, 6)
-        }
-        .multilineTextAlignment(.center)
-        .frame(maxWidth: .infinity)
-        .padding(.top, 6)
-    }
-}
-
-private struct StepProgressBar: View {
-    let progress: Double
-    let pulse: Bool
-    static let stops = 4
-
-    var body: some View {
-        GeometryReader { geometry in
-            let width = geometry.size.width
-            let middle = geometry.size.height / 2
-            let head = min(max(progress, 0), 1) * width
-
-            ZStack(alignment: .leading) {
-                Capsule()
-                    .fill(GardenPalette.ink.opacity(0.12))
-                    .frame(height: 2)
-
-                Capsule()
-                    .fill(GardenPalette.ink)
-                    .frame(width: head, height: 2)
-
-                ForEach(0..<Self.stops, id: \.self) { step in
-                    let at = width * CGFloat(step) / CGFloat(Self.stops - 1)
-                    Circle()
-                        .fill(at <= head + 0.5 ? GardenPalette.ink : GardenPalette.ink.opacity(0.16))
-                        .frame(width: 5, height: 5)
-                        .position(x: at, y: middle)
-                }
-
-                Group {
-                    if pulse {
-                        TimelineView(.animation(minimumInterval: 1.0 / 12)) { tick in
-                            let angle = tick.date.timeIntervalSinceReferenceDate * .pi
-                            Circle().fill(GardenPalette.ink.opacity(0.8 + 0.2 * cos(angle)))
-                        }
-                    } else {
-                        Circle().fill(GardenPalette.ink)
-                    }
-                }
-                    .frame(width: 9, height: 9)
-                    .position(x: head, y: middle)
             }
         }
     }

@@ -1,0 +1,37 @@
+{
+  "date": "2026-12-27",
+  "environment": "Disposable private CodeBuild project, us-east-1, BUILD_GENERAL1_SMALL",
+  "build_id": "written-admission-drill-20261227-668c74:f4ffc720-5d4e-474f-aa8a-dd3cbf3a5e41",
+  "fixture_sha256": "789e1a4d2c0e4e569bb8864e26dd38e896e75929cef4d908c2af0c2bf07b9387",
+  "status": "SUCCEEDED",
+  "cleanup": {
+    "cloudformation": "DELETE_COMPLETE",
+    "codebuild_project": "DELETE_COMPLETE",
+    "iam_role": "DELETE_COMPLETE",
+    "log_group": "DELETE_COMPLETE"
+  },
+  "scope": "Synthetic admission, consent and lease RPCs against PostgreSQL inside one container. No live services or model requests under test.",
+  "result": {
+    "engine": "postgres",
+    "server": "16.16 (Ubuntu 16.16-0ubuntu0.24.04.1)",
+    "sessions": 16,
+    "users": 1000,
+    "first_burst": {"queued": 119, "unavailable": 881},
+    "burst_elapsed_ms": {"50": 1432, "95": 2302, "99": 2376, "100": 2386},
+    "duplicate_requests": 135,
+    "cross_account_checks": 357,
+    "waves": 9,
+    "unique_grants": 1000,
+    "reserved_calls": 2000,
+    "live_calls": 0,
+    "recovery": {
+      "contending_claims": 8,
+      "unique_leases": 3,
+      "expired_before_send": "requeued",
+      "max_attempts": 3,
+      "expired_after_send": "held",
+      "withdrawn": 998,
+      "live_tickets": 0
+    }
+  }
+}

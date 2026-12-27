@@ -11,7 +11,7 @@ import re
 import unicodedata
 import warnings
 
-from PIL import Image, ImageFilter, ImageOps
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
 
 
 class PetArtError(RuntimeError):
@@ -139,6 +139,22 @@ def _reference(data: bytes) -> bytes:
         raise PetReferenceError("invalid-portrait") from None
 
 
+def _cutout_paper(alpha: Image.Image) -> Image.Image:
+    """One connected sheet with a three-pixel edge and paper under the white reserves."""
+    paper = alpha.point(lambda a: 255 if a >= 32 else 0).filter(ImageFilter.MaxFilter(7))
+    first = paper.tobytes().find(b"\xff")
+    if first < 0:
+        raise PetArtError("unusable-silhouette")
+    # Test the actual cut path after expansion. Never discard a separated feature
+    # or choose the largest animal on the reviewer's behalf.
+    ImageDraw.floodfill(paper, (first % paper.width, first // paper.width), 64)
+    if paper.getextrema()[1] == 255:
+        raise PetArtError("unusable-silhouette")
+    # Centering leaves a clear margin. Only the exterior connects to this corner.
+    ImageDraw.floodfill(paper, (0, 0), 128)
+    return paper.point(lambda a: 0 if a == 128 else 255)
+
+
 def _finish(data: bytes) -> tuple[bytes, bytes]:
     """Inspect real transparency, add a consistent fine cut edge and review at both sizes."""
     try:
@@ -157,15 +173,18 @@ def _finish(data: bytes) -> tuple[bytes, bytes]:
             centered.alpha_composite(pet, ((512 - pet.width) // 2, (512 - pet.height) // 2))
     except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
         raise PetArtError("invalid-painting") from None
-    mask = centered.getchannel("A").point(lambda a: 255 if a >= 32 else 0)
-    edge = mask.filter(ImageFilter.MaxFilter(7)).filter(ImageFilter.GaussianBlur(0.65))
-    result = Image.new("RGBA", centered.size, (255, 251, 242, 0))
-    result.putalpha(edge)
-    result.alpha_composite(centered)
+    alpha = centered.getchannel("A")
+    paper = _cutout_paper(alpha)
+    # The paint can contain faint noise and resampling halos outside the paper.
+    # Let only the cut path determine the final alpha, retaining washes inside it.
+    result = Image.new("RGBA", centered.size, (255, 251, 242, 255))
+    result.paste(centered, mask=ImageChops.darker(alpha, paper))
+    result.putalpha(paper.filter(ImageFilter.GaussianBlur(0.65)))
     png = _png(result)
     if len(png) > _MIB:
         raise PetArtError("oversized-sticker")
-    return png, _png(result.resize((112, 112), Image.Resampling.LANCZOS))
+    # Bilinear downsampling avoids ringing beyond the edge in the review thumbnail.
+    return png, _png(result.resize((112, 112), Image.Resampling.BILINEAR))
 
 
 def _review_view(png: bytes) -> bytes:

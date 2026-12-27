@@ -1,0 +1,367 @@
+{
+  "date": "2026-12-27",
+  "scope": "Isolated Linux amd64 worker candidates in us-east-1. No pilot deployment, live requests, model calls or personal inputs.",
+  "sourceZipSHA256": "afb32353bb7674822513bdebbb229fa3c4087e0283542d73cb883ba5cf25faa7",
+  "verificationSHA256": {
+    "worker_components.py": "9c20ce08bf7f326c69541811f81d9f931d7923587a6554f3c98d5ee2b81b9514",
+    "native_inventory.py": "ffde73a64badd310a9867b8635ef4911f87c077716af0306e190b051b29c30a4",
+    "rebuild_images.py": "1f3e748d3d3759227e4c18d6e1e89e40dda68d6127aee29962b8728373d4bbb2",
+    "worker_root.py": "85633613be26dfc7d6bf2855c48dc708923b12f7b9f6661f1d78313945c40ae3"
+  },
+  "build": {
+    "id": "written-campus-security-05e419ac:e98a038e-b64d-4d46-8c50-e0ffdc8ac74a",
+    "status": "SUCCEEDED",
+    "started": "2026-12-27 04:35:17.674000+00:00",
+    "ended": "2026-12-27 04:40:26.571000+00:00",
+    "scanType": "ECR BASIC",
+    "checks": [
+      "Synthetic profile preflight, GNU timeout and JPEG OCR",
+      "Offline pet and city checks",
+      "Non-root runtime, TLS trust, SQLite, UUID, time zone and temporary files",
+      "Stopped container exports, Debian package metadata, privilege checks and native dependencies"
+    ]
+  },
+  "scans": {
+    "profile": {
+      "contextZipSHA256": "2d6b31bf591c4602b7bc55fde47231ef48bb5ce788c92c853c883ca8500568e9",
+      "pushedDigest": "sha256:396b81c84787d8490193ff8550baea6ffb699d953ebff3d43e7c18b7d6db1104",
+      "pushedAt": "2026-12-27 04:40:22.019000+00:00",
+      "digest": "sha256:396b81c84787d8490193ff8550baea6ffb699d953ebff3d43e7c18b7d6db1104",
+      "state": "COMPLETE",
+      "counts": {},
+      "completed": "2026-12-27 04:40:30+00:00",
+      "dbUpdated": "2026-12-27 04:40:30+00:00",
+      "findings": [],
+      "ecrResponse": {
+        "repositoryName": "written-campus-staging/rebuild-05e419ac/profile",
+        "imageId": {
+          "imageDigest": "sha256:396b81c84787d8490193ff8550baea6ffb699d953ebff3d43e7c18b7d6db1104"
+        },
+        "imageScanStatus": {
+          "status": "COMPLETE",
+          "description": "The scan was completed successfully."
+        },
+        "imageScanFindings": {
+          "imageScanCompletedAt": "2026-12-27T04:40:30+00:00",
+          "vulnerabilitySourceUpdatedAt": "2026-12-27T04:40:30+00:00",
+          "findingSeverityCounts": {},
+          "findings": []
+        }
+      },
+      "critical": 0,
+      "high": 0,
+      "components": {
+        "absent": [
+          "Module::Load",
+          "CPAN::Meta::YAML",
+          "tiffcrop",
+          "perl",
+          "util-linux",
+          "system libtiff",
+          "system OpenJPEG"
+        ],
+        "installed": {
+          "base-files": "13.8+deb13u8",
+          "ca-certificates": "20250419+deb13u1",
+          "coreutils": "9.7-3",
+          "libbz2-1.0": "1.0.8-6",
+          "libc6": "2.41-12+deb13u6",
+          "libcrypt1": "1:4.4.38-1",
+          "libffi8": "3.4.8-2",
+          "libgcc-s1": "14.2.0-19",
+          "libgdbm6t64": "1.24-2",
+          "libjpeg62-turbo": "1:2.1.5-4",
+          "liblzma5": "5.8.1-1+deb13u2",
+          "libncursesw6": "6.5+20250216-2",
+          "libpng16-16t64": "1.6.48-1+deb13u6",
+          "libreadline8t64": "8.2-6",
+          "libsqlite3-0": "3.46.1-7+deb13u2",
+          "libssl3t64": "3.5.10-1~deb13u1",
+          "libstdc++6": "14.2.0-19",
+          "libtinfo6": "6.5+20250216-2",
+          "libzstd1": "1.5.7+dfsg-1+deb13u1",
+          "openssl": "3.5.10-1~deb13u1",
+          "tesseract-ocr-eng": "1:4.1.0-2",
+          "tzdata": "2026f-0+deb13u1",
+          "written-leptonica6": "1.84.1-4+written1",
+          "written-tesseract-ocr": "5.5.0-1+written2",
+          "zlib1g": "1:1.3.dfsg+really1.3.1-1+deb13u1"
+        },
+        "sources": {
+          "base-files": "base-files",
+          "ca-certificates": "ca-certificates",
+          "coreutils": "coreutils",
+          "libbz2-1.0": "bzip2",
+          "libc6": "glibc",
+          "libcrypt1": "libxcrypt",
+          "libffi8": "libffi",
+          "libgcc-s1": "gcc-14",
+          "libgdbm6t64": "gdbm",
+          "libjpeg62-turbo": "libjpeg-turbo",
+          "liblzma5": "xz-utils",
+          "libncursesw6": "ncurses",
+          "libpng16-16t64": "libpng1.6",
+          "libreadline8t64": "readline",
+          "libsqlite3-0": "sqlite3",
+          "libssl3t64": "openssl",
+          "libstdc++6": "gcc-14",
+          "libtinfo6": "ncurses",
+          "libzstd1": "libzstd",
+          "openssl": "openssl",
+          "tesseract-ocr-eng": "tesseract-lang",
+          "tzdata": "tzdata",
+          "written-leptonica6": "leptonlib (1.84.1-4)",
+          "written-tesseract-ocr": "tesseract (5.5.0-1)",
+          "zlib1g": "zlib"
+        },
+        "worker": "profile"
+      },
+      "native": {
+        "native_links": {
+          "usr/bin/tesseract": [
+            "libleptonica.so.6"
+          ],
+          "usr/local/lib/python3.12/lib-dynload/_sqlite3.cpython-312-x86_64-linux-gnu.so": [
+            "libsqlite3.so.0"
+          ],
+          "usr/local/lib/python3.12/lib-dynload/pyexpat.cpython-312-x86_64-linux-gnu.so": [],
+          "usr/local/lib/python3.12/site-packages/PIL/_imaging.cpython-312-x86_64-linux-gnu.so": [
+            "libopenjp2-e530e1bf.so.2.5.4",
+            "libtiff-20b7e810.so.6.3.0"
+          ],
+          "usr/local/lib/python3.12/site-packages/psycopg_binary.libs/libldap-fb847fea.so.2.0.200": [
+            "libsasl2-84219a89.so.3.0.0"
+          ],
+          "usr/local/lib/python3.12/site-packages/psycopg_binary.libs/libpq-2d6290c1.so.5.18": [
+            "libldap-fb847fea.so.2.0.200"
+          ]
+        },
+        "ocr_closure": [
+          "usr/bin/tesseract",
+          "usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+          "usr/lib/x86_64-linux-gnu/libc.so.6",
+          "usr/lib/x86_64-linux-gnu/libgcc_s.so.1",
+          "usr/lib/x86_64-linux-gnu/libjpeg.so.62.3.0",
+          "usr/lib/x86_64-linux-gnu/libleptonica.so.6.0.0",
+          "usr/lib/x86_64-linux-gnu/libm.so.6",
+          "usr/lib/x86_64-linux-gnu/libpng16.so.16.48.0",
+          "usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.33",
+          "usr/lib/x86_64-linux-gnu/libz.so.1.3.1"
+        ],
+        "optional_files": [],
+        "pillow_private_codecs": [
+          "usr/local/lib/python3.12/site-packages/pillow.libs/libopenjp2-e530e1bf.so.2.5.4",
+          "usr/local/lib/python3.12/site-packages/pillow.libs/libtiff-20b7e810.so.6.3.0"
+        ],
+        "privileged_executables": [],
+        "sqlite_fts5": {
+          "usr/lib/x86_64-linux-gnu/libsqlite3.so.0.8.6": true
+        },
+        "utilities": {}
+      }
+    },
+    "stickers": {
+      "contextZipSHA256": "ba57d175ee5ab47ffddab9c225ce201d486d77a170775cdf9937985177050539",
+      "pushedDigest": "sha256:7751f8c6b6cec3457201c48933e3886d7d79b5aeef5bf5060e79eaf009050834",
+      "pushedAt": "2026-12-27 04:40:26.001000+00:00",
+      "digest": "sha256:7751f8c6b6cec3457201c48933e3886d7d79b5aeef5bf5060e79eaf009050834",
+      "state": "COMPLETE",
+      "counts": {},
+      "completed": "2026-12-27 04:40:34+00:00",
+      "dbUpdated": "2026-12-27 04:40:34+00:00",
+      "findings": [],
+      "ecrResponse": {
+        "repositoryName": "written-campus-staging/rebuild-05e419ac/stickers",
+        "imageId": {
+          "imageDigest": "sha256:7751f8c6b6cec3457201c48933e3886d7d79b5aeef5bf5060e79eaf009050834"
+        },
+        "imageScanStatus": {
+          "status": "COMPLETE",
+          "description": "The scan was completed successfully."
+        },
+        "imageScanFindings": {
+          "imageScanCompletedAt": "2026-12-27T04:40:34+00:00",
+          "vulnerabilitySourceUpdatedAt": "2026-12-27T04:40:34+00:00",
+          "findingSeverityCounts": {},
+          "findings": []
+        }
+      },
+      "critical": 0,
+      "high": 0,
+      "components": {
+        "absent": [
+          "Module::Load",
+          "CPAN::Meta::YAML",
+          "tiffcrop",
+          "perl",
+          "util-linux",
+          "system libtiff",
+          "system OpenJPEG"
+        ],
+        "installed": {
+          "base-files": "13.8+deb13u8",
+          "ca-certificates": "20250419+deb13u1",
+          "libbz2-1.0": "1.0.8-6",
+          "libc6": "2.41-12+deb13u6",
+          "libcrypt1": "1:4.4.38-1",
+          "libffi8": "3.4.8-2",
+          "libgcc-s1": "14.2.0-19",
+          "libgdbm6t64": "1.24-2",
+          "liblzma5": "5.8.1-1+deb13u2",
+          "libncursesw6": "6.5+20250216-2",
+          "libreadline8t64": "8.2-6",
+          "libsqlite3-0": "3.46.1-7+deb13u2",
+          "libssl3t64": "3.5.10-1~deb13u1",
+          "libstdc++6": "14.2.0-19",
+          "libtinfo6": "6.5+20250216-2",
+          "libzstd1": "1.5.7+dfsg-1+deb13u1",
+          "openssl": "3.5.10-1~deb13u1",
+          "tzdata": "2026f-0+deb13u1",
+          "zlib1g": "1:1.3.dfsg+really1.3.1-1+deb13u1"
+        },
+        "sources": {
+          "base-files": "base-files",
+          "ca-certificates": "ca-certificates",
+          "libbz2-1.0": "bzip2",
+          "libc6": "glibc",
+          "libcrypt1": "libxcrypt",
+          "libffi8": "libffi",
+          "libgcc-s1": "gcc-14",
+          "libgdbm6t64": "gdbm",
+          "liblzma5": "xz-utils",
+          "libncursesw6": "ncurses",
+          "libreadline8t64": "readline",
+          "libsqlite3-0": "sqlite3",
+          "libssl3t64": "openssl",
+          "libstdc++6": "gcc-14",
+          "libtinfo6": "ncurses",
+          "libzstd1": "libzstd",
+          "openssl": "openssl",
+          "tzdata": "tzdata",
+          "zlib1g": "zlib"
+        },
+        "worker": "stickers"
+      },
+      "native": {
+        "native_links": {
+          "usr/local/lib/python3.12/lib-dynload/_sqlite3.cpython-312-x86_64-linux-gnu.so": [
+            "libsqlite3.so.0"
+          ],
+          "usr/local/lib/python3.12/lib-dynload/pyexpat.cpython-312-x86_64-linux-gnu.so": [],
+          "usr/local/lib/python3.12/site-packages/PIL/_imaging.cpython-312-x86_64-linux-gnu.so": [
+            "libopenjp2-e530e1bf.so.2.5.4",
+            "libtiff-20b7e810.so.6.3.0"
+          ],
+          "usr/local/lib/python3.12/site-packages/psycopg_binary.libs/libldap-fb847fea.so.2.0.200": [
+            "libsasl2-84219a89.so.3.0.0"
+          ],
+          "usr/local/lib/python3.12/site-packages/psycopg_binary.libs/libpq-2d6290c1.so.5.18": [
+            "libldap-fb847fea.so.2.0.200"
+          ]
+        },
+        "optional_files": [],
+        "pillow_private_codecs": [
+          "usr/local/lib/python3.12/site-packages/pillow.libs/libopenjp2-e530e1bf.so.2.5.4",
+          "usr/local/lib/python3.12/site-packages/pillow.libs/libtiff-20b7e810.so.6.3.0"
+        ],
+        "privileged_executables": [],
+        "sqlite_fts5": {
+          "usr/lib/x86_64-linux-gnu/libsqlite3.so.0.8.6": true
+        },
+        "utilities": {}
+      }
+    }
+  },
+  "limitations": [
+    "OS package results for the exact digests and scan timestamps only.",
+    "Native inventory does not establish vulnerability status for Python wheels, bundled libraries or static code.",
+    "Both SQLite builds report ENABLE_FTS5. Keep external databases and untrusted SQL out of workers."
+  ],
+  "installedPilot": {
+    "profile": {
+      "tasks": [
+        [
+          "profile",
+          "sha256:36b4834aa9403c0e9c1c064b99735d12da44b0ec0846ef500b891b718a84641b",
+          "65534:65534",
+          {
+            "add": [],
+            "drop": [
+              "ALL"
+            ]
+          }
+        ]
+      ],
+      "rules": [
+        [
+          "DISABLED",
+          "rate(1 minute)"
+        ]
+      ],
+      "clusters": [
+        {
+          "runningTasksCount": 0,
+          "pendingTasksCount": 0,
+          "activeServicesCount": 0
+        }
+      ]
+    },
+    "stickers": {
+      "tasks": [
+        [
+          "origin",
+          "sha256:67c7d6bbaa18d887664f3984a19be57822a682a07b9a4cc1e90745e9728992cf",
+          "65534:65534",
+          {
+            "add": [],
+            "drop": [
+              "ALL"
+            ]
+          }
+        ],
+        [
+          "pet",
+          "sha256:67c7d6bbaa18d887664f3984a19be57822a682a07b9a4cc1e90745e9728992cf",
+          "65534:65534",
+          {
+            "add": [],
+            "drop": [
+              "ALL"
+            ]
+          }
+        ]
+      ],
+      "rules": [
+        [
+          "DISABLED",
+          "rate(1 minute)"
+        ]
+      ],
+      "clusters": [
+        {
+          "runningTasksCount": 0,
+          "pendingTasksCount": 0,
+          "activeServicesCount": 0
+        }
+      ]
+    },
+    "registry": {
+      "scanType": "BASIC",
+      "rules": []
+    }
+  },
+  "cleanup": {
+    "sourceObjectsAfterRemoval": 0,
+    "stack": "DELETE_COMPLETE",
+    "resources": {
+      "Bucket": "DELETE_COMPLETE",
+      "BuildRole": "DELETE_COMPLETE",
+      "Logs": "DELETE_COMPLETE",
+      "ProfileRepo": "DELETE_COMPLETE",
+      "Project": "DELETE_COMPLETE",
+      "StickersRepo": "DELETE_COMPLETE",
+      "Transport": "DELETE_COMPLETE"
+    }
+  },
+  "releaseApproved": false
+}

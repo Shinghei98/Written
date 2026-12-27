@@ -30,16 +30,42 @@ actor PushService {
 
     @MainActor static let growth = GrowNotifications()
 
-    /// Check the whole application at completion, independent of the Grow
-    /// tab. Permission sheets and the app switcher can make it inactive.
+    @MainActor private static var growOwner: String? {
+        guard !ReviewerSignIn.isActive, let owner = SupabaseAuth.shared.userID,
+              owner == AccountScope.current else { return nil }
+        return owner
+    }
+
+    /// A scene can resign activity for a sheet, or while another scene is
+    /// visible. Only the application's background transition permits delivery.
     @MainActor static func finished(_ event: GrowCompletion, owner: String) {
-        guard !Task.isCancelled, !ReviewerSignIn.isActive,
-              owner == AccountScope.current, owner == SupabaseAuth.shared.userID,
-              let request = growth.request(event, owner: owner,
-                                           background: UIApplication.shared.applicationState == .background)
-        else { return }
+        guard !Task.isCancelled, owner == growOwner else { return }
+        let visibility: GrowNotifications.Visibility
+        switch UIApplication.shared.applicationState {
+        case .active: return
+        case .inactive: visibility = .inactive
+        case .background: visibility = .background
+        @unknown default: return
+        }
+        if let request = growth.request(event, owner: owner, visibility: visibility) {
+            submitGrowAlert(request)
+        }
+    }
+
+    @MainActor static func enteredBackground() {
+        guard UIApplication.shared.applicationState == .background else { return }
+        for request in growth.enteredBackground(owner: growOwner) { submitGrowAlert(request) }
+    }
+
+    @MainActor private static func submitGrowAlert(_ request: UNNotificationRequest) {
+        let time = BackgroundTime.begin("grow-local-alert")
+        let id = request.identifier
         UNUserNotificationCenter.current().add(request) { error in
-            if let error { Task { await shared.registrationFailed(error.localizedDescription) } }
+            Task { @MainActor in
+                defer { time.end() }
+                guard growth.submissionFinished(id: id, accepted: error == nil) else { return }
+                if let error { await shared.registrationFailed(error.localizedDescription) }
+            }
         }
     }
 
