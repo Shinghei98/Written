@@ -13,7 +13,12 @@ extension CampusProfileChecks {
         Voice basis — insufficient
         """)
         let record = ChatGPTDistiller.record(doc, id: request.importID, provider: .chatGPT)
-        let marker = try UploadProbe.marker(owner: request.owner, build: "88")
+        #if WRITTEN_CAMPUS_STUDENT
+        let build = "92"
+        #else
+        let build = "91"
+        #endif
+        let marker = try UploadProbe.marker(owner: request.owner, build: build)
         var arguments = [String: Any]()
         var pages = [[String: Any]]()
         for (name, count) in [("solo", 0), ("empty", 0), ("one", 1), ("paged", 501)] {

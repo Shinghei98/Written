@@ -138,10 +138,26 @@ The [combined rehearsal](../aws/campus/joint/verified.json) used one synthetic i
 
 ### 1. Establish a safe release boundary
 
-- **Release owner.** Resolve the Xcode account validation failure for internal build 88. The existing [internal route](../semantic/docs/INTERNAL_RECALL_TESTFLIGHT.md) and [import code](../Written/Services/InternalImport.swift) are restricted to the internal pilot. Keep `WRITTEN_INTERNAL_RECALL` off in the external build. Create a separately reviewed campus feature with server-side cohort and capability checks, a remote stop switch and an external TestFlight or App Store release. [TestFlight](https://developer.apple.com/testflight/) allows up to 100 internal and 10,000 external testers. Allow time for review.
+- **Release owner.** Build 90 reached internal TestFlight. The [release paths](../semantic/docs/INTERNAL_RECALL_TESTFLIGHT.md) reserve 91 for internal campus testing and 92 for the separate [student archive](../tools/student_archive.py). The student build excludes internal recall, replay, staging, timing probes and physical orders. Check both archives, verify server-side invitation and source controls, and exercise the remote stop. Complete external [TestFlight](https://developer.apple.com/testflight/) review or an App Store release before student distribution. No archive command opens access.
 - **Product and privacy.** The [current public disclosure](../web/en-us/privacy/index.html) describes server photo copies for internal testers. Update the app, store disclosures and website together. Record a versioned, revocable choice per source, processor, purpose, region and retention period before transfer. Separate account creation, private analysis, connected pet portrait or description, city art, sharing, printing and optional training. Follow [Apple’s review guidelines](https://developer.apple.com/app-store/review/guidelines/) and each source’s permitted use. Withhold sensitive or unapproved data by default. Declining photos must still allow a text-only experience.
 - **iOS and backend.** Propose a visible first-run photo selection and byte limit. Explain any omitted content and allow an explicit later import. The unreleased [app configuration](../Written/AppConfig.swift) disables the retired API Gateway. [Submission, queued replay and debug probes](../Written/Services/SemanticIngestionService.swift) leave that endpoint unused. Supabase archive uploads remain independent. Installed clients may still send eligible records and Supabase bearer tokens to the old endpoint. Verify the release on-device, retire affected builds and never redirect their queued data to staging. The [historical deployment notes](NEXT-STEPS.md) do not prove current state.
-- **Operations.** Confirm the Supabase region, plan, schema, RLS, usage, auth settings and backups. Compare the live migration ledger against [deployment notes](../supabase/DEPLOY.md). The pilot records 0540–0548 while 0537–0539 remain local. Apply only reviewed additive changes to a staging clone with synthetic fixtures first. Avoid an indiscriminate migration push.
+- **Operations.** Confirm the Supabase region, plan, schema, RLS, usage, auth settings and backups. Compare the live migration ledger against [deployment notes](../supabase/DEPLOY.md). The pilot records 0540–0550 and two campus overlays while 0537–0539 remain local. Apply only reviewed additive changes to a staging clone with synthetic fixtures first. Avoid an indiscriminate migration push.
+
+#### Draft student disclosure for review under 8a
+
+> Joining the Written campus pilot is optional. You can use text only. If you choose Photos, select up to 25 still images and tap Upload. Written saves smaller copies, up to 1 MB each, in private US storage with dates, favorite status and available place names. Granting full photo access does not select your whole library. Your previous uploads remain stored until removed. Use Disconnect all to remove your imports.
+>
+> Before analysis, review the list of connections in Grow. If you approve, Written sends your saved Personality reply, records from the listed connections, prior confirmations and eligible uploaded photos to Amazon Bedrock in the United States. The models can read text in photos. They prepare private Memories and questions and may suggest a hometown. A photo still uploading at the cutoff will not enter that analysis. Permission for the import lasts up to two hours. It does not set the retention period for saved files. You can stop pending analysis in Grow. Stopping cannot undo requests already sent.
+>
+> If enabled, custom stickers use a separate OpenAI service. A city stamp uses a place name and may be reused by others from the same city. A pet painting uses the eligible pet photo or description you approve. You decide whether to open a sticker draft in Instagram. Physical orders and free packs are unavailable in this pilot.
+
+Before publishing, verify per-source permissions, permitted processing regions and
+retention periods for each provider, stored inputs and derived output. Reconcile
+the photo section, processor table and retention table in the
+[public policy](../web/en-us/privacy/index.html) and the App Store disclosures.
+Keep separate Health and Location connections out of the student import until
+reviewed. Location labels in photo metadata require their own disclosure.
+The picker limit is per selection. It cannot enforce a per-account spending limit.
 
 ### 2. Make work recoverable across machines
 
@@ -161,7 +177,7 @@ The [one-job worker](../aws/campus/profile/README.md) and automatic dispatcher r
 
 ### 4. Ship sticker generation independently
 
-The [artwork image](../aws/stickers/Dockerfile) and [dispatcher](../aws/campus/dispatch/README.md) support separate bounded workers. The [hosted test](../aws/campus/dispatch/verified.json) used real Supabase Auth, private storage, a synthetic Chewy profile with a real cat photo and the bundled Hong Kong stamp. Scheduled AWS tasks started from zero and processed both requests. Both paid paintings initially failed abstraction review. Authenticated pet delivery remains unverified. The Swift serializer passed a separate integration check. Deploy a reviewed image and migration 0549 to a matching application staging stack before testing a signed iPhone. The pilot retains 0548, existing inference and no active artwork services.
+The [artwork image](../aws/stickers/Dockerfile) and [dispatcher](../aws/campus/dispatch/README.md) support independently bounded workers. [Staging delivery](../aws/campus/joint/pet-delivery-verified.json) reached an iPhone with a description-based portrait after manual refresh. A [synthetic photo](../aws/campus/joint/photo-rehearsal-verified.json) passed server-side. The pilot now has 0549, 0550, the closed overlay, digital-only checkout restrictions and the [reviewed worker rebuild](../aws/campus/release-verified.json). Both artist keys are intentionally empty. Live retailer consent, automatic photo delivery and revocation on a signed iPhone remain open.
 
 | Stage | Shared home-city stamp | Private pet watercolor |
 |---|---|---|

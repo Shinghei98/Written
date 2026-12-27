@@ -53,6 +53,9 @@ final class DistillViewModel: ObservableObject {
     @Published private(set) var xArchiveAccount: String?
     @Published var duolingoStatus: SourceStatus = .idle
     @Published var photosStatus: SourceStatus = .idle
+    #if WRITTEN_CAMPUS_STUDENT
+    @Published var showsCampusPhotos = false
+    #endif
     private var photoAnalysisTask: Task<Void, Never>?
     private var photoSummaryUpload: Task<Void, Never>?
     @Published var crunchyrollStatus: SourceStatus = .idle
@@ -75,7 +78,7 @@ final class DistillViewModel: ObservableObject {
     // A cancelled attempt may unwind after its replacement has already started.
     @Published private var storyWork: [UUID: (owner: String, importID: UUID)] = [:]
     @Published private var storyCheckpoint = StoryCheckpoint.cached()
-    #if WRITTEN_INTERNAL_RECALL
+    #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
     @Published private var profileImports = PersonalityImportWindow()
     #if WRITTEN_CAMPUS_PROFILE
     @Published private(set) var campusProfile = CampusProfile()
@@ -503,7 +506,12 @@ final class DistillViewModel: ObservableObject {
             }
         case "duolingo": distillDuolingo()
         case "app_store": distillAppStore()
-        case "photos": distillPhotos()
+        case "photos":
+            #if WRITTEN_CAMPUS_STUDENT
+            if !photosStatus.isRunning { showsCampusPhotos = true }
+            #else
+            distillPhotos()
+            #endif
         case "safari": distillSafari()
         case "amazon", "chewy", "petsmart":
             if AppConfig.internalAPIReplayEnabled {
@@ -618,10 +626,10 @@ final class DistillViewModel: ObservableObject {
     private func clearInMemoryState() {
         firstLocationOwner = nil
         cancelPhotoAnalysis()
-        #if WRITTEN_INTERNAL_RECALL && WRITTEN_CAMPUS_PROFILE
+        #if WRITTEN_CAMPUS_PROFILE
         campusProfile = CampusProfile()
         #endif
-        #if WRITTEN_INTERNAL_RECALL
+        #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
         profileImports = PersonalityImportWindow()
         PersonalityImportWindow.unstagedSources = []
         #endif
@@ -1011,7 +1019,7 @@ final class DistillViewModel: ObservableObject {
     var storyPhase: StoryPhase? {
         guard let report = personality, !report.completed, !isDisconnectingAll else { return nil }
         let active = storyWork.values.contains { $0.owner == AccountScope.current && $0.importID == report.importID }
-        #if WRITTEN_INTERNAL_RECALL
+        #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
         guard active || profileImports.hasUploads else { return nil }
         #else
         guard active else { return nil }
@@ -1027,7 +1035,7 @@ final class DistillViewModel: ObservableObject {
         StoryCheckpoint.cache(next)
     }
 
-    #if WRITTEN_INTERNAL_RECALL
+    #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
     /// Invalidate the on-screen list as soon as the user changes a connection.
     var questionRevision: UUID { profileImports.revision }
 
@@ -1163,6 +1171,7 @@ final class DistillViewModel: ObservableObject {
                 }
                 scope.clearStop()
             }
+            var queuedChecks = 0
             while current() {
                 // An upgrade may have a valid receipt but no cloud admission.
                 // Never consult a legacy result to bypass a hold or withdrawal.
@@ -1187,7 +1196,8 @@ final class DistillViewModel: ObservableObject {
                 if let (_, checkpoint) = status, checkpoint.advances(storyCheckpoint) {
                     keepCheckpoint(checkpoint)
                 }
-                try await Task.sleep(for: .seconds(3))
+                queuedChecks = state == .queued ? queuedChecks + 1 : 0
+                try await Task.sleep(for: .seconds(CampusProfile.pollDelay(queuedChecks: queuedChecks)))
                 guard current() else { return }
                 state = try await CampusProfile.call(.status, scope: scope)
             }
@@ -1247,7 +1257,7 @@ final class DistillViewModel: ObservableObject {
         let disconnects = distillationCleared
         let id = UUID()
         let record = ChatGPTDistiller.record(document, id: id, provider: provider)
-        #if WRITTEN_INTERNAL_RECALL
+        #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
         let ticket = profileImports.beginUpload(source: ChatGPTDistiller.source)
         defer { profileImports.finishUpload(ticket, source: ChatGPTDistiller.source) }
         #endif
@@ -1263,7 +1273,13 @@ final class DistillViewModel: ObservableObject {
                   AccountScope.current == owner, disconnects == distillationCleared else {
                 throw ChatGPTDistiller.Failure.accountChanged
             }
-            #if WRITTEN_INTERNAL_RECALL
+            #if WRITTEN_CAMPUS_STUDENT
+            // Do not create a private evaluation marker just for pasting
+            // a reply. Approval will finish the import before admission.
+            try await CampusEnrollment.requireActiveRoute(owner: owner)
+            guard !isDisconnectingAll, disconnects == distillationCleared,
+                  AccountScope.current == owner else { throw ChatGPTDistiller.Failure.accountChanged }
+            #elseif WRITTEN_INTERNAL_RECALL
             guard await InternalImport.shared.record(owner: owner), !isDisconnectingAll,
                   disconnects == distillationCleared else { throw ChatGPTDistiller.Failure.save }
             #endif
@@ -1274,7 +1290,7 @@ final class DistillViewModel: ObservableObject {
         }
         guard AccountScope.current == owner, !isDisconnectingAll, disconnects == distillationCleared,
               treeState.canOpen(.personality) else { throw ChatGPTDistiller.Failure.accountChanged }
-        #if WRITTEN_INTERNAL_RECALL
+        #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
         profileImports.connected()
         #endif
         setPersonality(PersonalityAnalysis(importID: id, completed: false, provider: provider))
@@ -1301,7 +1317,7 @@ final class DistillViewModel: ObservableObject {
                                                         revision: "fixture", phase: $0) })
         }
         #endif
-        #if WRITTEN_INTERNAL_RECALL
+        #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
         guard let status = try? await InternalImport.shared.storyStatus(owner: owner, report: report) else { return nil }
         return (status.0, status.1)
         #else
@@ -1324,7 +1340,7 @@ final class DistillViewModel: ObservableObject {
                   !isDisconnectingAll else { return }
             if let (result, checkpoint) = status, result.importID == id, result.provider == pending.provider {
                 if result.completed {
-                    #if WRITTEN_INTERNAL_RECALL
+                    #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
                     if let checkpoint, checkpoint.owner == owner, checkpoint.importID == id {
                         GardenDraw(owner: owner, importID: id).refreshAfterAnalysis(revision: checkpoint.revision)
                     }
@@ -1391,7 +1407,7 @@ final class DistillViewModel: ObservableObject {
     /// retry we are not going to offer.
     func deleteYouTube(revoking: Bool) {
         guard !youtubeStatus.isRunning, !isDisconnectingAll else { return }
-        #if WRITTEN_INTERNAL_RECALL
+        #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
         try? PendingHealthReplayStore.forAccount(AccountScope.current).removeSummary("youtube")
         PersonalityImportWindow.unstagedSources.remove("youtube")
         #endif
@@ -1422,7 +1438,7 @@ final class DistillViewModel: ObservableObject {
 
             records.removeAll { $0.source == "youtube" }
             knownConnections.remove("youtube")
-            #if WRITTEN_INTERNAL_RECALL
+            #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
             profileChanged()
             #endif
             ConnectionStore.save(knownConnections)
@@ -1648,7 +1664,7 @@ final class DistillViewModel: ObservableObject {
     }
 
     func refreshDuolingoIfDue() {
-        #if WRITTEN_INTERNAL_RECALL && WRITTEN_CAMPUS_PROFILE
+        #if WRITTEN_CAMPUS_PROFILE
         // Even unchanged batches advance the source timestamp, invalidating
         // an import with one-time consent. Explicit reconnects stay available.
         guard !isHydrating, personality == nil else { return }
@@ -1773,6 +1789,9 @@ final class DistillViewModel: ObservableObject {
     }
 
     private func cancelPhotoAnalysis() {
+        #if WRITTEN_CAMPUS_STUDENT
+        showsCampusPhotos = false
+        #endif
         photoAnalysisTask?.cancel()
         photoAnalysisTask = nil
         photoSummaryUpload?.cancel()
@@ -1781,12 +1800,43 @@ final class DistillViewModel: ObservableObject {
     }
 
     private func resumePhotoAnalysisIfNeeded() {
+        #if WRITTEN_CAMPUS_STUDENT
+        guard !isHydrating, !isDisconnectingAll, knownConnections.contains("photos") else { return }
+        // Never synthesize a new selection on an upgrade or a new device.
+        LibraryPhotoUploader.resumeIfOwed()
+        #else
         guard !isHydrating, !isDisconnectingAll, photoAnalysisTask == nil, photoSummaryUpload == nil,
               knownConnections.contains("photos"), PhotosDistiller.hasAccess,
               LibraryPhotoUploader.needsInventory(owner: AccountScope.current) else { return }
         distillPhotos(resuming: true)
+        #endif
     }
 
+    #if WRITTEN_CAMPUS_STUDENT
+    func connectCampusPhotos(_ selection: CampusPhotos, owner: String) {
+        guard AccountScope.current == owner, SupabaseAuth.storedUserID == owner,
+              photoAnalysisTask == nil, !photosStatus.isRunning, !isDisconnectingAll else { return }
+        let disconnects = distillationCleared
+        photosStatus = .running
+        photoAnalysisTask = Task(priority: .utility) {
+            defer { if !Task.isCancelled { photoAnalysisTask = nil } }
+            do {
+                try await CampusEnrollment.requireActiveRoute(owner: owner)
+                let images = try await PhotosDistiller.inventory(selection: selection)
+                guard !Task.isCancelled, AccountScope.current == owner, !isDisconnectingAll,
+                      distillationCleared == disconnects else { return }
+                LibraryPhotoUploader.startAfterImport(owner: owner, selection: selection)
+                replaceRecords(from: "photos", with: [PhotosDistiller.inventoryRecord(count: images.count)])
+                photosStatus = .done(count: images.count)
+                notifyConnection("photos", owner: owner)
+            } catch {
+                guard !Task.isCancelled, AccountScope.current == owner else { return }
+                photosStatus = isDisconnectingAll || distillationCleared != disconnects ? .idle : Self.status(after: error)
+            }
+        }
+        keepGoingOffScreen("photos")
+    }
+    #else
     /// Connect as soon as a readable library exists. The pilot records one
     /// inventory row. No later photo summary can restart a running analysis.
     func distillPhotos(resuming: Bool = false) {
@@ -1802,7 +1852,7 @@ final class DistillViewModel: ObservableObject {
                 guard !Task.isCancelled, AccountScope.current == owner, !isDisconnectingAll,
                       distillationCleared == disconnects else { return }
                 LibraryPhotoUploader.startAfterImport(owner: owner, resuming: resuming)
-                #if WRITTEN_INTERNAL_RECALL
+                #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
                 let recordInventory = !connected || !resuming
                 #else
                 let recordInventory = !connected
@@ -1812,7 +1862,7 @@ final class DistillViewModel: ObservableObject {
                 }
                 photosStatus = .done(count: images.count)
                 if !resuming { notifyConnection("photos", owner: owner) }
-                #if !WRITTEN_INTERNAL_RECALL
+                #if !WRITTEN_INTERNAL_RECALL && !WRITTEN_CAMPUS_STUDENT
                 let newRecords = try await PhotosDistiller().distill(owner: owner, images: images)
                 guard !Task.isCancelled, AccountScope.current == owner, !isDisconnectingAll,
                       distillationCleared == disconnects else { return }
@@ -1826,6 +1876,8 @@ final class DistillViewModel: ObservableObject {
             }
         }
     }
+
+    #endif
 
     /// Signs in on the service's own page with
     /// the login kept on this phone; reconnecting asks for it again, so a
@@ -2125,7 +2177,7 @@ final class DistillViewModel: ObservableObject {
         // A tester's photo upload that iOS cut short carries on.
         LibraryPhotoUploader.resumeIfOwed()
         resumePhotoAnalysisIfNeeded()
-        #if WRITTEN_INTERNAL_RECALL && WRITTEN_CAMPUS_PROFILE
+        #if WRITTEN_CAMPUS_PROFILE
         // The frozen photo set tolerates later transfers. Other source
         // timestamps are part of the sealed report, including on relaunch.
         guard !isHydrating, personality == nil else { return }
@@ -2183,7 +2235,7 @@ final class DistillViewModel: ObservableObject {
                 xArchiveAccount = nil
                 knownConnections.remove("twitter")
                 ConnectionStore.save(knownConnections)
-                #if WRITTEN_INTERNAL_RECALL
+                #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
                 profileChanged()
                 #endif
                 recomputeDerived()
@@ -2214,7 +2266,7 @@ final class DistillViewModel: ObservableObject {
         if uploaded {
             knownConnections.insert("twitter")
             ConnectionStore.save(knownConnections)
-            #if WRITTEN_INTERNAL_RECALL
+            #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
             profileChanged()
             #endif
             recomputeDerived()
@@ -2411,7 +2463,7 @@ final class DistillViewModel: ObservableObject {
 
         let currentBans = bans
         let owner = AccountScope.current
-        #if WRITTEN_INTERNAL_RECALL
+        #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
         let ticket = source == "user" ? nil : profileImports.beginUpload(source: source)
         if ticket != nil {
             if source != "health", UUID(uuidString: owner) != nil {
@@ -2431,12 +2483,12 @@ final class DistillViewModel: ObservableObject {
         if source == "health", let account = SupabaseAuth.storedUserID, account == owner {
             do {
                 stagedHealth = try PendingHealthReplayStore.forAccount(owner).stage(records)
-                #if WRITTEN_INTERNAL_RECALL
+                #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
                 if stagedHealth { PersonalityImportWindow.unstagedSources.remove(source) }
                 #endif
             } catch {
                 stagedHealth = false
-                #if WRITTEN_INTERNAL_RECALL
+                #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
                 PersonalityImportWindow.unstagedSources.insert(source)
                 #endif
                 syncFailure = "Couldn't queue the Apple Health upload. Written will try to send it now."
@@ -2474,7 +2526,7 @@ final class DistillViewModel: ObservableObject {
                 }
             }
             guard !Task.isCancelled, AccountScope.current == owner else { return }
-            #if WRITTEN_INTERNAL_RECALL
+            #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
             if let ticket {
                 await self?.finishSummary(ticket, owner: owner, source: source, saved: failure == nil)
             }
@@ -3648,7 +3700,7 @@ final class DistillViewModel: ObservableObject {
             cleanupFailure = "Couldn’t remove queued imports from this device."
         }
         guard AccountScope.current == owner else { return }
-        #if WRITTEN_INTERNAL_RECALL && WRITTEN_CAMPUS_PROFILE
+        #if WRITTEN_CAMPUS_PROFILE
         // The acknowledged account reset invalidates this job on the server.
         campusScope?.clearStop()
         campusProfile = CampusProfile()
@@ -3657,7 +3709,7 @@ final class DistillViewModel: ObservableObject {
         xArchiveAccount = nil
         records.removeAll { $0.source != "user" }
         knownConnections = knownConnections.filter { $0 == "user" }
-        #if WRITTEN_INTERNAL_RECALL
+        #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
         profileImports = PersonalityImportWindow()
         PersonalityImportWindow.unstagedSources = []
         #endif
@@ -3701,7 +3753,7 @@ final class DistillViewModel: ObservableObject {
     /// Runs on every launch and costs nothing after the first: with no rows,
     /// the DELETE matches nothing and the local filter removes nothing.
     func purgeArchivedSources() {
-        #if WRITTEN_INTERNAL_RECALL
+        #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
         try? PendingHealthReplayStore.forAccount(AccountScope.current).removeSummary("spotify")
         PersonalityImportWindow.unstagedSources.remove("spotify")
         #endif

@@ -99,7 +99,7 @@ struct DashboardView: View {
                     Color.clear.frame(height: 0).id("top")
 
                     VStack(spacing: 14) {
-                        #if WRITTEN_INTERNAL_RECALL
+                        #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
                         if let owner = auth.userID, AccountScope.current == owner,
                            !viewModel.isDisconnectingAll, let analysis = viewModel.personality {
                             ClaimReviewView(owner: owner, importID: analysis.importID,

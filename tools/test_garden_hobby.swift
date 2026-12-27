@@ -1,5 +1,5 @@
 // Standalone offline checks with synthetic claims and a replaceable local model.
-#if WRITTEN_INTERNAL_RECALL
+#if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
 import Foundation
 import NaturalLanguage
 

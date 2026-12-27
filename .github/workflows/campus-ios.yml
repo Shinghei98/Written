@@ -13,12 +13,14 @@ on:
       - .github/workflows/campus-ios.yml
       - tools/internal_testflight.sh
       - tools/test_internal_testflight.py
-      - Written/Services/CampusProfile.swift
-      - Written/Services/GrowNotifications.swift
-      - Written/Services/PushDelegate.swift
-      - Written/Services/PushService.swift
-      - Written/Views/AppShell.swift
-      - Written/Views/GardenStickerExport.swift
+      - tools/student_archive.py
+      - tools/test_student_archive.py
+      - tools/test_campus_profile.*
+      - tools/test_garden_student.sh
+      - Written/**
+      - NotificationService/**
+      - Written-Info.plist
+      - Written.entitlements
       - WrittenStaging/**
       - WrittenStaging-Info.plist
       - WrittenStaging.xcodeproj/**
@@ -26,11 +28,6 @@ on:
       - tools/test_grow_notifications.*
       - tools/test_staging_device_checks.*
       - tools/test_sticker_wallet.*
-      - Written/Views/GardenStickerCheckout.swift
-      - Written/Views/CampusProfileControl.swift
-      - Written/Services/GardenHobbySticker.swift
-      - Written/Views/Tree/SeedlingArt.swift
-      - Written/Views/PersonalitySwipe.swift
       - Written.xcodeproj/project.pbxproj
 
 permissions:
@@ -41,14 +38,17 @@ jobs:
     runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Test the two internal release paths
+      - name: Test the internal and student release paths
         run: |
-          python3 -B -m unittest tools/test_internal_testflight.py
+          python3 -B -m unittest tools/test_internal_testflight.py tools/test_student_archive.py
+          python3 -B tools/student_archive.py --check
+          tools/test_campus_profile.sh
+          bash tools/test_garden_student.sh
           tools/internal_testflight.sh --campus --check
           tools/test_grow_notifications.sh
           tools/test_staging_device_checks.sh
@@ -67,7 +67,7 @@ jobs:
           out="$RUNNER_TEMP/Campus.xcarchive"
           xcodebuild -quiet -project Written.xcodeproj -scheme Written -configuration Release \
             -destination 'generic/platform=iOS' -onlyUsePackageVersionsFromResolvedFile \
-            -archivePath "$out" CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=90 \
+            -archivePath "$out" CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=91 \
             'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) WRITTEN_INTERNAL_RECALL WRITTEN_CAMPUS_PROFILE' archive
           python3 - "$out" <<'PY'
           import pathlib, plistlib, sys
@@ -75,12 +75,17 @@ jobs:
           assert {p.name for p in (app / 'PlugIns').glob('*.appex')} == {'NotificationService.appex'}
           for path in [app, app / 'PlugIns/NotificationService.appex']:
               info = plistlib.loads((path / 'Info.plist').read_bytes())
-              assert str(info['CFBundleVersion']) == '90', path.name
+              assert str(info['CFBundleVersion']) == '91', path.name
               assert not info.get('WrittenReviewerPhone') and not info.get('WrittenReviewerCode')
           image = (app / 'Written').read_bytes()
           for marker in (b'request_campus_profile', b'campus_profile_status', b'revoke_campus_profile',
                          b'campus-profile-us-v1', b'set_grow_notification'):
               assert marker in image, marker
-          assert b'request_personality_analysis' not in image
-          print('Campus build 90, notification extension, Grow and cloud-only routing verified.')
+          for marker in (b'request_personality_analysis', b'written-toon-', b'stickers.purchase', b'stickers.notebookOffer',
+                         b'sticker_share_checkout', b'functions/v1/sticker-checkout'):
+              assert marker not in image, marker
+          assert b'com.instagram.sharedSticker.backgroundImage' in image
+          print('Campus build 91, notification extension, Grow and cloud-only routing verified.')
           PY
+      - name: Inspect the student archive without signing or distributing it
+        run: python3 -B tools/student_archive.py --unsigned

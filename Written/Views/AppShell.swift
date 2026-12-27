@@ -29,7 +29,7 @@ struct AppShell: View {
     @ObservedObject private var gardenAuth = SupabaseAuth.shared
     @ObservedObject private var growth = PushService.growth
 
-    #if WRITTEN_INTERNAL_RECALL
+    #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
     @State private var draw: GardenDraw?
 
     private var activeDraw: GardenDraw? {
@@ -86,7 +86,7 @@ struct AppShell: View {
     #endif
 
     private var growIsVisible: Bool {
-        #if WRITTEN_INTERNAL_RECALL
+        #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
         tab == .distill && activeDraw == nil
         #else
         tab == .distill
@@ -94,7 +94,7 @@ struct AppShell: View {
     }
 
     private func openToon(_ request: GardenDraw) {
-        #if WRITTEN_INTERNAL_RECALL
+        #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
         guard tab == .distill, scenePhase == .active else { return }
         withAnimation(.easeInOut(duration: 0.4)) {
             draw = request
@@ -249,7 +249,7 @@ struct AppShell: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        #if WRITTEN_INTERNAL_RECALL
+        #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
         .accessibilityHidden(activeDraw != nil)
         .allowsHitTesting(activeDraw == nil)
         // Keep the live reader in Grow. The swipe surface sits above the tab
@@ -338,7 +338,7 @@ struct AppShell: View {
         // otherwise: onboarding's freshly-picked array would be overwritten by
         // the server's copy of the same photographs, and one removed while its
         // download was in flight would come back.
-        #if WRITTEN_INTERNAL_RECALL
+        #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
         .task(id: viewModel.knownConnections.contains(where: { $0 != "user" })) {
             await resumeInternalImport()
         }
@@ -367,7 +367,7 @@ struct AppShell: View {
                 viewModel.resumeDisconnectIfNeeded()
                 guard !viewModel.isDisconnectingAll else { return }
                 Task(priority: .utility) {
-                    #if WRITTEN_INTERNAL_RECALL
+                    #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
                     await resumeInternalImport()
                     #endif
                     await RawArchive.shared.flushReplayArchives()
@@ -460,6 +460,11 @@ struct AppShell: View {
                 .interactiveDismissDisabled()
         }
 #endif
+        #if WRITTEN_CAMPUS_STUDENT
+        .sheet(isPresented: $viewModel.showsCampusPhotos) {
+            CampusPhotoSheet(owner: AccountScope.current, viewModel: viewModel)
+        }
+        #endif
         .confirmationDialog("Manage X", isPresented: $viewModel.showsXActions, titleVisibility: .visible) {
             Button("Refresh X") { viewModel.refreshXArchive() }
             Button("Disconnect and delete snapshot", role: .destructive) { viewModel.disconnectXArchive() }
@@ -493,7 +498,7 @@ struct AppShell: View {
                 viewModel.refreshStreamingIfDue()
                 viewModel.importSafariIfDelivered()
                 Task(priority: .utility) {
-                    #if WRITTEN_INTERNAL_RECALL
+                    #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
                     await resumeInternalImport()
                     #endif
                     await RawArchive.shared.flushReplayArchives()
@@ -642,7 +647,7 @@ struct AppShell: View {
 #endif
     }
 
-    #if WRITTEN_INTERNAL_RECALL
+    #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
     #if WRITTEN_CAMPUS_PROFILE
     private var campusWork: CampusProfile.Work? {
         guard scenePhase == .active, reachability.isOnline else { return nil }
@@ -658,11 +663,17 @@ struct AppShell: View {
     #endif
 
     private func resumeInternalImport() async {
+        #if WRITTEN_CAMPUS_STUDENT
+        // Only an explicitly started photo import needs resuming. It checks
+        // the account's route before writing the private import marker.
+        guard !viewModel.isDisconnectingAll else { return }
+        #else
         guard !viewModel.isDisconnectingAll, let owner = SupabaseAuth.storedUserID,
               viewModel.knownConnections.contains(where: { $0 != "user" }),
               await InternalImport.shared.record(owner: owner),
               !Task.isCancelled, !viewModel.isDisconnectingAll,
               AccountScope.current == owner else { return }
+        #endif
         LibraryPhotoUploader.resumeIfOwed()
     }
     #endif
@@ -710,7 +721,7 @@ struct AppShell: View {
         guard let device = growDevice,
               let id = GrowCompletion.pendingImport(viewModel.personality, inactiveOrBackground: scenePhase != .active,
                   hydrating: viewModel.isHydrating, disconnecting: viewModel.isDisconnectingAll) else { return nil }
-        #if WRITTEN_INTERNAL_RECALL && WRITTEN_CAMPUS_PROFILE
+        #if WRITTEN_CAMPUS_PROFILE
         guard let scope = viewModel.campusScope, scope.supported, !scope.stopping,
               GrowCompletion.canWatch(viewModel.campusProfile.progress(for: scope)) else { return nil }
         #endif

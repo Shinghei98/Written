@@ -1,4 +1,4 @@
-#if WRITTEN_INTERNAL_RECALL
+#if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
 import Foundation
 
 /// Only unacknowledged taps survive a suspended or terminated app. No wording

@@ -1,18 +1,26 @@
 # Written — current state
 
-Updated 2026-12-27 · Branch `main` · This readiness commit follows `1154051` · Internal TestFlight 90 at `1154051` · Closed AWS pilot based on `74b26c5` with monitoring and database credentials updated. The [unsigned build 90 archive](https://github.com/Shinghei98/Written/actions/runs/51961696389) passed on Xcode 26.6 at `6305bd7`. The check requires exactly one embedded extension, NotificationService. ShareToWritten left the embed phase in `72cfa1b`.
+Updated 2026-12-27 · Branch `main` · Digital-only campus release preparation following `63c41bd`. Both [semantic checks](https://github.com/Shinghei98/Written/actions/runs/52066905146) and the [unsigned campus archive](https://github.com/Shinghei98/Written/actions/runs/52066905034) passed on that base. Internal TestFlight remains at 90 from `1154051`.
 
-**Cloud processing is deployed and disabled.** The legacy 0547 Mac supervisor remains separate. Supabase received the [one-time pilot installation](aws/campus/profile/closed_install.py) after 0550. All nine [database checks](aws/campus/profile/closed_readiness.sql) passed. Both EventBridge schedules are disabled. The six stack roles have only log stream creation and log write permissions. No dispatcher can launch tasks. No owner, budget, running task or service is configured. [Deployment evidence](aws/campus/pilot-closed.json) covers the release images and remaining checks.
+**The campus pilot is disabled.** The [deployed profile and sticker images](aws/campus/release-verified.json) passed fresh ECR Basic OS package scans with zero Critical and High findings. Both stacks reported UPDATE_COMPLETE. The profile, pet and city task definitions use the verified digests. Both scheduled rules remain disabled, with zero running or pending tasks and zero services. The temporary builder was deleted. The private alert inbox and ten alarms remain active. No model calls, student enrollment or key changes in this release. See [closed state](aws/campus/pilot-closed.json).
+
+**Digital-only cohort.** After 0550 and the original closed installation, Supabase received [the order restriction](aws/campus/profile/digital_notebook.sql) and [checkout](supabase/functions/sticker-checkout/index.ts) version 13. Both handler files matched local source and all ten [database checks](aws/campus/profile/closed_readiness.sql) passed. No owner routes, budget or dispatch windows. No open art gates. Unrouted accounts retain their sandbox path. Do not reinstall either migration.
+
+**Legacy Mac routing is not verified in memory.** The [tested backport](aws/campus/profile/prepare_mac_routes.py) was installed in the existing 0547 worker after two idle checks. Only the two routing scripts changed and the originals are backed up. Launchd denied the sandbox restart. The operator reported a restart but the last read still had the original PID, one run and no fresh log. Confirm a new process and empty roster, then verify route exclusion before granting any cloud owner. [The read-only check](aws/campus/profile/check_mac_agent.py) can verify the installed files but cannot establish the loaded version.
 
 The [hosted handoff](aws/campus/joint/routed-verified.json) passed in written-replay. A signed-in Fargate client exercised the campus admission RPC through a pinned synthetic wrapper. EventBridge and Lambda launched the profile, city and pet workers from zero. One profile receipt and both PNGs survived retry and owner isolation checks. Model and art replies were simulated. A short-lived reader replaced the production Edge broker. No Mac worker participated. Temporary accounts, access, files and stacks were removed. Six temporary secrets are scheduled for deletion with seven-day recovery.
 
-[Build 90](semantic/docs/INTERNAL_RECALL_TESTFLIGHT.md) requires explicit consent and enrollment. The signed TestFlight app showed the expected [access denial](Written/Views/CampusProfileControl.swift) on an unenrolled iPhone. No cloud job starts from that screen. “Check now” only refreshes status. “Stop analysis” can leave an unconfirmed stop on an unenrolled account. The denial path cannot start the Mac worker. Before routing any account, drain the 0547 supervisor and replace it with its route-aware version. See the [release checklist](aws/campus/profile/PROFILE-DEPLOY.md). Bedrock, the signed campus processing trial, image release and live processing capacity remain open. Both pilot artist key slots were intentionally left empty.
+[Build 90](semantic/docs/INTERNAL_RECALL_TESTFLIGHT.md) showed the expected denial to an unenrolled account. The [updated control](Written/Views/CampusProfileControl.swift) removes Stop analysis on initial denial and honors an existing withdrawal. Queued reads back off with jitter. Both campus variants hide ordering and free pack offers and retain Stories export. The student path checks enrollment before the private import marker and Personality transfer, keeps replay flags off, and declines Health and standalone Location in the student import scope. This client boundary does not replace server-side source approval.
+
+[The student photo picker](Written/Views/CampusPhotoSheet.swift) requires an explicit selection and upload action. The provisional per-selection limit is 25 images, each JPEG at most 1 MB. The saved selection is scoped to the owner and upload generation. Earlier full-library uploads cannot authorize this path. Test on a real device with iCloud and interrupted transfers. Finish permissions, provider retention, website and store disclosures before release.
+
+The [archive workflow](.github/workflows/campus-ios.yml) now targets internal 91 and [student 92](tools/student_archive.py). Neither is signed or uploaded. All four source configurations parsed. Both campus variants passed nine Swift-to-database tests each. The student model, upload and view model files passed direct iOS SDK type checking. The local sandbox blocked Xcode's SwiftPM manifest cache and SwiftUI macro process. Run full archive verification and external review before distributing to students.
 
 The [database replay and semantic suite](https://github.com/Shinghei98/Written/actions/runs/51961696421) passed on `6305bd7`. Local checks cover all three iOS configurations, nine [Swift-to-SQL probes](aws/campus/profile/test_ios_import.py) and release selection. The [admission rehearsal](aws/campus/profile/ADMISSION-REHEARSAL.md) exercises 1,000 client submissions, lost replies, retries, withdrawal and interrupted worker leases. On [16 PostgreSQL sessions](aws/campus/profile/admission-verified.json), 119 queued and 881 got unavailable in the first burst. The 95th percentile admission response took 2.302 seconds. Withdrawal and explicit retry across nine waves produced 1,000 unique grants. All 135 duplicate submissions and 357 cross-account checks passed. The fixture used a two-hour deadline at one start per minute. The PostgreSQL 16 fixture adapted two city collation references only. It measured no live model throughput.
 
 The [processing rehearsal](aws/campus/profile/processing-verified.json) then completed 1,000 synthetic profiles, owner readbacks and lost-response retries. It denied all 1,000 comparison reads. Four workers shared a serialized PGlite connection, used accelerated scheduling and simulated 2,000 calls. A 58.59-second outlier is unexplained. This does not measure simultaneous production capacity.
 
-The [minimal worker rebuild](aws/campus/minimal-verified.json) passed Linux amd64 CodeBuild, non-root offline JPEG OCR, pet and city checks, and stopped-container inspection. ECR Basic completed on both exact push digests with zero critical and zero high findings, down from [five critical and ten high](aws/campus/security-verified.json) combined. The [image review](aws/campus/WORKER-IMAGES.md) records the OS scan scope and bundled libraries. Neither candidate was deployed. Both pilot schedules remain disabled, the older installed images still have their original findings and both clusters were idle. Before cutover, verify the intended release digests and repeat scans in the destination repositories.
+The [minimal candidates](aws/campus/minimal-verified.json) were rebuilt from identical source ZIPs into both pilot repositories. [The release review](aws/campus/WORKER-IMAGES.md) explains the scope of package scans. The old digests remain historical and are no longer pinned in the pilot. The Linux OCR build fixture passed. Mac Vision did not confirm the same synthetic text in this sandbox, so cross-platform OCR parity is open. Repeat the checks after a version change.
 
 Three existing AWS secrets were paired to disabled database roles using PostgreSQL SCRAM verifiers. The versions remained unchanged. All four worker roles retain NOLOGIN and all nine checks passed after pairing. A live login remains untested. The two pilot artwork keys remain empty.
 
@@ -25,7 +33,7 @@ They review what Written learned, reveal a character and get a sticker notebook.
 
 ## Build and release
 
-The [Xcode project](Written.xcodeproj/project.pbxproj) defaults to **1.0.2 (89)**. The campus archive overrides the build number to **90** for all targets.
+The [Xcode project](Written.xcodeproj/project.pbxproj) defaults to **1.0.2 (89)**. The next internal campus archive uses **91**. The separate student archive uses **92**.
 The photo and disconnect release follows build 86 (`0ee76d6`). The
 [internal pilot](semantic/docs/INTERNAL_RECALL_TESTFLIGHT.md) uses
 `WRITTEN_INTERNAL_RECALL`. Keep that flag off for public builds.
@@ -146,7 +154,7 @@ remained disabled and both clusters had zero running or pending tasks.
    [Stripe sandbox](supabase/functions/sticker-checkout/index.ts). Opening
    Instagram Stories from the sticker page unlocks a [complimentary pack](supabase/migrations/0534_sticker_share_checkout.sql).
    That event cannot establish that someone published a Story.
-   Deployed checkout v12 matches the tested handler and helper. All 13
+   The updated campus builds contain neither offer. Checkout v13 denies routed accounts and preserves the existing sandbox path for others. All 16
    [intercepted checkout tests](tools/test_sticker_checkout.mjs) and the
    [complimentary checkout contract](supabase/tests/0534_sticker_share_checkout_contract.sql)
    passed locally. The [PassKit tests](tools/test_sticker_wallet.sh) passed for
@@ -336,7 +344,7 @@ live quota reads passed. Luna and Sol 6.1 replies were simulated. No Mac
 worker participated. The schedule and test login are disabled.
 
 The [earlier checks](aws/campus/profile/verification.json) include a 500-photo
-simulation. Before pilot cutover, confirm live access, verify the deployed workers,
+simulation. Before pilot cutover, confirm live access, verify worker login and permissions,
 measure concurrent load, reconcile
 ambiguous provider outcomes and verify a signed iPhone reaches Memories and the notebook
 with no Mac worker. The [campus plan](docs/CAMPUS-AWS.md) still needs a hosted load test with real model throughput. Pilot sticker dispatch requires a separate activation.
@@ -630,7 +638,7 @@ Verify 0537–0539 in the pilot together with the updated worker and iOS build.
 Measure tap to first visible photo and check warm, cold and withdrawn profiles.
 
 1. Check the Favourite label on a phone running build 86.
-   Confirm pickup and mail using sandbox Apple Pay on a designated device.
+   Physical checkout is deferred. Before offering it, confirm pickup and mail using sandbox Apple Pay on a designated device.
 2. Follow the [fresh phone trial rules](AGENTS.md#fresh-phone-trials). Check
    progress after reconnecting, saved answers, the reveal and both order paths.
 3. Use the [frozen prompt and schema](semantic/fixtures/profile_inference/global-shared-interest.json)

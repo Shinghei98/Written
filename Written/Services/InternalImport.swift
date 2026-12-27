@@ -1,8 +1,8 @@
-#if WRITTEN_INTERNAL_RECALL
+#if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
 import Foundation
 
-/// Identifies a connected import from the internal build. This is provenance,
-/// separate from decisions recorded by earlier versions of Written.
+/// Private import provenance. Campus builds share the server's historical
+/// marker format, but only a separate per-import decision can admit a job.
 actor InternalImport {
     static let shared = InternalImport()
 
@@ -12,6 +12,12 @@ actor InternalImport {
     private var acceptedRequest: PersonalityImportWindow.Request?
 
     func record(owner: String) async -> Bool {
+        #if WRITTEN_CAMPUS_STUDENT
+        // Never treat a cached marker, a photo selection or an earlier
+        // connection as continued enrollment after a pause or expiry.
+        do { try await CampusEnrollment.requireActiveRoute(owner: owner) }
+        catch { return false }
+        #endif
         guard !Task.isCancelled, !erasing.contains(owner), !SyncService.hasPendingDisconnect(owner: owner),
               UUID(uuidString: owner) != nil, AccountScope.current == owner else { return false }
         if savedOwner == owner { return true }

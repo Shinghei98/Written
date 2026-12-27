@@ -15,3 +15,6 @@ swiftc -D WRITTEN_INTERNAL_RECALL "${common[@]}" -o "$scratch/internal"
 swiftc -D WRITTEN_INTERNAL_RECALL -D WRITTEN_CAMPUS_PROFILE "${common[@]}" \
     Written/Services/CampusProfile.swift -o "$scratch/cloud"
 "$scratch/cloud"
+swiftc -D WRITTEN_CAMPUS_STUDENT -D WRITTEN_CAMPUS_PROFILE "${common[@]}" \
+    Written/Services/CampusProfile.swift -o "$scratch/student"
+"$scratch/student"

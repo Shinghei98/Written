@@ -1,5 +1,5 @@
 // swiftc -D WRITTEN_INTERNAL_RECALL Written/Services/{TermPolicy,ReviewedTerms,ClaimReview,GardenIdentity,GardenMusicSticker}.swift tools/test_garden_identity.swift -o /tmp/garden-check && /tmp/garden-check
-#if WRITTEN_INTERNAL_RECALL
+#if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
 import Foundation
 
 @main enum GardenIdentityChecks {

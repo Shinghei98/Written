@@ -100,7 +100,7 @@ struct PendingHealthReplayStore {
         }
     }
 
-    #if WRITTEN_INTERNAL_RECALL
+    #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
     private var summaries: URL { directory.appendingPathComponent("summaries", isDirectory: true) }
 
     private func summaryURL(_ source: String) throws -> URL {

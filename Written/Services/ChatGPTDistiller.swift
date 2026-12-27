@@ -1,6 +1,6 @@
 import Foundation
 
-#if WRITTEN_INTERNAL_RECALL
+#if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
 /// A source can finish reading on the phone while its summary is still uploading.
 /// Track each upload independently, even when two belong to the same source.
 struct PersonalityImportWindow {
@@ -134,7 +134,7 @@ struct PersonalityAnalysis: Codable, Equatable, Sendable {
     /// version can change while the app is closed. An idempotent request
     /// validates both before a fresh receipt read opens the deck.
     var restored: Self {
-        #if WRITTEN_INTERNAL_RECALL
+        #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
         if UUID(uuidString: AccountScope.current) != nil {
             return Self(importID: importID, completed: false, provider: provider)
         }
@@ -143,7 +143,7 @@ struct PersonalityAnalysis: Codable, Equatable, Sendable {
     }
 
     static func cache(_ value: Self?) {
-        #if WRITTEN_INTERNAL_RECALL
+        #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
         // Includes sign-out, disconnect, account deletion and report replacement.
         if let old = cached(), old.importID != value?.importID {
             PendingPersonalityAnswers(owner: AccountScope.current, importID: old.importID).clear()
@@ -159,7 +159,7 @@ struct PersonalityAnalysis: Codable, Equatable, Sendable {
         }
     }
 
-    #if WRITTEN_INTERNAL_RECALL
+    #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
     static func notebookKey(owner: String, importID: UUID) -> String {
         "written.drawnNotebook.\(owner).\(importID.uuidString)"
     }

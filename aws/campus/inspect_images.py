@@ -51,8 +51,8 @@ def script(account, record, *, pull):
             '--cap-drop ALL --security-opt no-new-privileges --entrypoint /bin/false "$image")',
             'docker export "$container" > "$work/image.tar"',
             f'echo "Inspecting {lane} {digest}"',
-            f'python3 -IB "$work/inspect.py" --export {lane} < "$work/image.tar"',
-            'python3 -IB "$work/native.py" < "$work/image.tar"',
+            f'python3 -IB "$work/inspect.py" --export {lane} --candidate < "$work/image.tar"',
+            f'python3 -IB "$work/native.py" --check-tools --worker {lane} < "$work/image.tar"',
             'docker rm -v "$container" >/dev/null',
             'container=""',
         ]

@@ -67,7 +67,7 @@ enum PhotoManifest {
 
     static func inventory(owner: String, photos: [Row], pages: [Row], count: Int, missing: Int) -> Row {
         var body: Row = ["visibility": visibility, "photos_still_to_upload": missing]
-        #if WRITTEN_INTERNAL_RECALL
+        #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
         body["selection"] = policy
         body["count"] = count
         #endif

@@ -1,4 +1,4 @@
-#if WRITTEN_INTERNAL_RECALL
+#if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
 import SwiftUI
 
 /// The server chooses one eligible pet for this notebook. Permission applies

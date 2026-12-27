@@ -1,4 +1,4 @@
-#if WRITTEN_INTERNAL_RECALL
+#if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
 import SwiftUI
 
 /// A paper edge with cuts large enough to read on the smallest laptop sticker.

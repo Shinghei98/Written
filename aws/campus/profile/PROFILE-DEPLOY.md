@@ -10,11 +10,28 @@ The [release record](../pilot-closed.json) describes the deployed closed state. 
 
 The three database roles were paired on December 27 with current secret
 versions and NOLOGIN. Skip the pairing step unless a controlled rotation
-or credential change requires it. Verify the nine checks after any change.
+or credential change requires it. Verify the closed database checks after any change.
 Authentication by the worker must wait for the authorized cutover.
 
+**Digital notebook upgrade (6a).** On December 27 the shared backend received
+[checkout](../../../supabase/functions/sticker-checkout/index.ts) version 13 and
+[the digital-only guard](digital_notebook.sql) as migration
+`20261227084847_campus_digital_notebook`. Both deployed source files matched
+the intended versions. All ten [checks](closed_readiness.sql) passed with zero
+routes. The new closed installer includes the guard. Do not reapply it.
+SQL tests with simulated users and intercepted Stripe requests cover both
+kinds of orders. Check the signed app and old clients against an authorized
+staging account before inviting students.
+
+The gate follows route ownership even after expiry or withdrawal. Existing
+free receipts remain readable. Other accounts retain their sandbox checkout.
+Drain and reconcile in-flight sandbox payments before assigning a route.
+Keep the route in place when pausing analysis. To offer physical packs later,
+review fulfillment and payments separately and release the client and server
+changes together. Do not delete enrollment records to enable checkout.
+
 For a new worker build, follow the [image checks](../WORKER-IMAGES.md).
-Keep the installed digests separate from the [minimal candidates](../minimal-verified.json).
+The [deployed rebuild](../release-verified.json) uses the same source ZIPs as the [minimal candidates](../minimal-verified.json) and has its own verified digests.
 Confirm the OCR dependency check, signed source versions and non-root permissions.
 Before changing either task definition, compare each release manifest digest
 with its reviewed digest and check fresh ECR results in the destination repository.
@@ -22,7 +39,7 @@ Stop if a scan is incomplete, critical or high findings return, or a digest
 changes without a new review. Image review does not authorize dispatch.
 
 1. Confirm the [database checks](closed_readiness.sql) all return true and both EventBridge rules are disabled. Confirm the image digests, review outstanding registry findings, and inspect active task counts. Check Bedrock with an approved synthetic request before assigning any owner.
-2. On a trusted operator host with authenticated AWS SDK access to the three database secrets, psycopg 3 and the pilot admin connection supplied privately in `WRITTEN_PILOT_ADMIN_DSN`, run `python3.12 -B aws/campus/profile/pair_workers.py --account "$PILOT_ACCOUNT"`. It verifies the project, pairs the passwords with libpq under a lock and retains NOLOGIN. Credentials must never enter SQL history, shell arguments or committed files. Verify all nine checks again. Only a separate cutover can enable logins. Keep artist keys and artwork grants independent of the profile test.
+2. On a trusted operator host with authenticated AWS SDK access to the three database secrets, psycopg 3 and the pilot admin connection supplied privately in `WRITTEN_PILOT_ADMIN_DSN`, run `python3.12 -B aws/campus/profile/pair_workers.py --account "$PILOT_ACCOUNT"`. It verifies the project, pairs the passwords with libpq under a lock and retains NOLOGIN. Credentials must never enter SQL history, shell arguments or committed files. Verify all closed checks again. Only a separate cutover can enable logins. Keep artist keys and artwork grants independent of the profile test.
 3. Use `--arm --shared-pool` for this account after approval. Reserved capacity is unavailable under the current regional quota. The alternative uses a single conditional DynamoDB write on a fixed key per dispatcher to serialize overlapping invocations. A conditional conflict skips the tick. Other lock failures abort dispatch. Both renderers keep the schedules disabled. Default renders remain closed with no lock or launch permissions. Do not submit the armed templates before approval.
 4. Drain and update the legacy supervisor before creating the first route. Confirm the legacy worker excludes cloud owners. Check alert delivery, worker ACLs and the no-lease probes. Run the [campus build](../../../semantic/docs/INTERNAL_RECALL_TESTFLIGHT.md) on one designated iPhone with a fresh import, current consent, a bounded deadline and one owner. Validate the receipt, foreground silence, background delivery and withdrawal before expanding.
 
@@ -30,7 +47,7 @@ changes without a new review. Image review does not authorize dispatch.
 
 1. Build the Linux amd64 image from the reviewed [pack_worker.py](pack_worker.py) archive using the [worker recipe](README.md#rehearsal). Verify the image contains GNU `/usr/bin/timeout`, passes its offline OCR and credential checks, and uses the approved worker source. Use an immutable private ECR repository named `written-campus-pilot/profile`. Record the registry manifest digest and the source archive digest separately.
 2. Prepare two public subnets in separate availability zones in the same VPC, with internet gateway routing, no inbound rules and outbound HTTPS and TLS pooler access. Use only this stack's cluster and task roles. The closed stack reserves no Lambda slots. See the shared-pool option below for the current low-concurrency account.
-3. On a matching 0550 database with a published ontology, verify legacy art is stopped and no active tickets or windows remain. The [closed installer](closed_install.py) prints one transaction including the profile, consent, archive, dispatcher, worker grants and sticker overlay. It preserves existing access to six older private routines. Apply it only once. Deploy [profile-archive](../../../supabase/functions/profile-archive/index.ts) with the configuration in this repository. It checks the project publishable key and a live ticket. Verify an unknown ticket returns 403. No service key belongs on a worker.
+3. On a matching 0550 database with a published ontology, verify legacy art is stopped and no active tickets or windows remain. The [closed installer](closed_install.py) prints one transaction including the profile, consent, archive, dispatcher, worker grants, artwork and digital notebook overlays. It preserves existing access to six older private routines. Apply it only once. Deploy [profile-archive](../../../supabase/functions/profile-archive/index.ts) with the configuration in this repository. It checks the project publishable key and a live ticket. Verify an unknown ticket returns 403. No service key belongs on a worker.
 4. Provision three independent Secrets Manager secrets under `written/pilot/profile/` in the pilot account. The `password` secret holds only the restricted login password. The `anon` secret holds the project's active publishable key for the broker. The `dispatch` secret holds JSON with exactly `url`, `key` and `token`. Use the pilot HTTPS origin, publishable key and an independently generated 64-character lowercase hexadecimal capability. The dispatch table receives only the SHA-256 digest of its UTF-8 text.
 5. [The alert stack](pilot_alerts.json) provides the same-account SNS topic and a private encrypted SQS inbox. Confirm the on-call operator monitors the inbox. On 27 December a [synthetic alarm](../pilot-closed.json) reached the inbox. Only the matching test message was removed and the temporary alarm was deleted. The closed template has no permanent alarms. Check the real alarm actions before enrollment. The failure rule sends a fixed message and omits job data.
 
@@ -76,6 +93,36 @@ The default template omits model, task launch, credential read and EventBridge i
 
 ## Check operations
 
+Before routing any account, run `python3.12 -B aws/campus/profile/check_mac_agent.py`
+on the Mac that runs the old supervisor. The [read-only check](check_mac_agent.py)
+examines the current user's launch agent and compares the installed selector and
+publisher to the repository. It returns zero only if launchd confirms the agent
+is absent and no plist remains. With a retained supervisor, drain it, verify a
+controlled restart using the reviewed code and confirm that both selection and
+publication exclude cloud owners. Matching files alone cannot prove a running
+process picked up a change. Check for separate manual watchers and stop legacy
+art consumers before opening artwork.
+
+For the existing 0547 installation, [prepare the route changes](prepare_mac_routes.py)
+in a separate directory. This operation requires local git history for
+`26bb8fd` and its parent. It accepts only the known 0547 files and the two
+reviewed output hashes. It preserves the local hometown changes and leaves
+the legacy city consumer unchanged. It does not add a Mac pet consumer.
+
+```bash
+scratch=$(mktemp -d)
+python3.12 -B aws/campus/profile/prepare_mac_routes.py \
+    --installed ../work/worker-0547-8021917 --out "$scratch/guards"
+```
+
+Preparation does not replace any code. For an authorized cutover, leave
+both dispatchers closed and drain existing legacy jobs before unloading the
+KeepAlive agent. Back up both originals together. Install both verified
+scripts while unloaded, preserve the launch configuration and confirm a
+fresh process. Rerun the agent check and verify the route exclusions.
+If either script fails validation, leave the agent unloaded. Never restore
+the old pair while any cloud owners remain assigned.
+
 The [monitoring stack](../monitoring.py) is independent of both worker
 stacks. It monitors Lambda errors, throttling, event delivery failures and
 the age and backlog of the private alert inbox. Only the two Heartbeat
@@ -90,5 +137,14 @@ encrypted inbox directly. Its own two SQS alarms are console-only to
 prevent a notification loop. An inbox operator is still required.
 
 Run [operations.sql](operations.sql) in an operator session after 0549 and the profile install. It reads only aggregate queue health and allowances. A fresh tick confirms scheduler contact. It cannot prove ECS startup or model access. Investigate expired leases and held submissions before changing a limit. Never refund an unknown provider submission automatically. The budget counts calls, so configure separate provider billing controls as well.
+
+The oldest queued grant includes time spent on prior attempts. Retained call
+and retry totals span consent records, including withdrawals. Use provider
+receipts for billing. After the sticker gate is installed, the
+[artwork check](../dispatch/operations.sql) reports the two independent caps,
+unresolved pets and expired leases. Due counts follow the current gate and
+deduplicate shared cities. A stale tick can hide eligible demand, so check
+gate flags and inventory together. Both queries support read-only sessions
+and neither triggers an alarm or claims a job.
 
 Install the [pilot sticker gate](../dispatch/pilot_art.sql) before opening either artwork lane. Keep the database caps at zero until worker credentials and alarms pass. A profile grant alone does not authorize a pet portrait.

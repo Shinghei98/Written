@@ -1,4 +1,4 @@
-#if WRITTEN_INTERNAL_RECALL && WRITTEN_CAMPUS_PROFILE
+#if WRITTEN_CAMPUS_PROFILE
 import SwiftUI
 
 /// The same control reappears for an import restored on another phone.
@@ -23,7 +23,13 @@ struct CampusProfileControl: View {
         case .syncFailed: return "Your uploads aren’t ready. Check your connections."
         case .unknown: return "We couldn’t confirm your profile’s status."
         case .server(.absent):
-            return scope.supported ? "Review your sources before starting." : "Some connections are outside this pilot."
+            if scope.supported { return "Review your sources before starting." }
+            #if WRITTEN_CAMPUS_STUDENT
+            if scope.sources.contains("health") || scope.sources.contains("location") {
+                return "This import includes Health or Location. These connections aren’t part of the campus pilot. Contact the pilot team for help."
+            }
+            #endif
+            return "Some connections are outside this pilot. Contact the pilot team for help."
         case .server(.queued): return "Waiting for analysis to start."
         case .server(.running): return "Written is reading your stories."
         case .server(.complete): return "Checking your finished profile…"
@@ -32,13 +38,6 @@ struct CampusProfileControl: View {
         case .server(.expired): return "Permission for this import expired."
         case .server(.denied): return "Cloud analysis isn’t available for this account or import. Check again when the pilot team confirms access."
         case .server(.unavailable): return "The pilot is unavailable. Check back later."
-        }
-    }
-
-    private var mayStop: Bool {
-        switch progress {
-        case .server(.absent), .server(.expired), .server(.revoked), .server(.complete): return false
-        default: return true
         }
     }
 
@@ -53,11 +52,11 @@ struct CampusProfileControl: View {
                     .accessibilityIdentifier("campus.review")
             } else {
                 HStack {
-                    if mayStop {
+                    if viewModel.campusProfile.canStop(scope) {
                         Button(scope.stopping ? "Retry stop" : "Stop analysis", role: .destructive) {
                             viewModel.stopCampusProfile(scope)
                         }
-                        .disabled(scope.stopping && !network.isOnline)
+                        .disabled(progress == .stopping || (scope.stopping && !network.isOnline))
                         .accessibilityIdentifier("campus.stop")
                     }
                     if !scope.stopping && progress != .submitting {
@@ -98,7 +97,11 @@ struct CampusProfileControl: View {
                     Text(sourceLabel(source))
                 }
                 if scope.sources.contains("photos") {
+                    #if WRITTEN_CAMPUS_STUDENT
+                    Text("Only selected photos that are still visible and have finished uploading can be included. The models can read images and text in them.")
+                    #else
                     Text("Only visible photos already uploaded when you allow this analysis can be included. The models can read images and text in them.")
+                    #endif
                 }
                 if scope.sources.contains("health") {
                     Text("Includes Apple Health activity summaries and workouts.")

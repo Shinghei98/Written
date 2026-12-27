@@ -28,14 +28,14 @@ struct GrowProfileView: View {
         self.onRevealDrag = onRevealDrag
         self.onRevealEnd = onRevealEnd
         _displayedSkeleton = State(initialValue: viewModel.skeleton)
-        #if WRITTEN_INTERNAL_RECALL
+        #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
         let owner = AccountScope.current
         let session = PersonalityReviewSession(owner: owner, previousBloom: PersonalityAnalysis.bloomedImportID,
                                                previousOpening: PersonalityAnalysis.openedImportID)
         _reviewSession = State(initialValue: session)
         #endif
         if let saved = viewModel.personality {
-            #if WRITTEN_INTERNAL_RECALL
+            #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
             let opened = saved.hasOpenedFlower(owner: owner, review: session)
             #else
             let opened = saved.completed
@@ -52,7 +52,7 @@ struct GrowProfileView: View {
     @State private var rainBegan = Date()
     @State private var personalitySheetOwner: String?
     @State private var justImported: UUID?
-    #if WRITTEN_INTERNAL_RECALL
+    #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
     @State private var reviewSession: PersonalityReviewSession
     @State private var nextReview: ReviewDestination?
     @State private var tappedRevealID: UUID?
@@ -668,7 +668,7 @@ struct GrowProfileView: View {
                viewModel.activityExportSource == nil, viewModel.orderImportSheet == nil {
                 NotificationPrimer(forGrow: true, onVisibilityChange: { showingNotificationPrimer = $0 }) { _ in
                     guard !viewModel.isDisconnectingAll else { return false }
-                    #if WRITTEN_INTERNAL_RECALL
+                    #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
                     if let report = viewModel.personality, PersonalityAnalysis.bloomedImportID == report.importID {
                         return false
                     }
@@ -700,7 +700,7 @@ struct GrowProfileView: View {
         // The status is read synchronously while building the card and nothing
         // publishes a change, so without this the warning outlives the problem.
         .onChange(of: scenePhase) { phase in
-            #if WRITTEN_INTERNAL_RECALL
+            #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
             if phase == .background { reviewSession.endPresentation() }
             #endif
             guard phase == .active else { return }
@@ -714,7 +714,7 @@ struct GrowProfileView: View {
         .task(id: rosePresentation) {
             await updateRose(rosePresentation)
         }
-        #if WRITTEN_INTERNAL_RECALL
+        #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
         .onChange(of: viewModel.questionRevision) { _ in
             // A new source can supersede a deck under the same report ID.
             reviewSession.endPresentation()
@@ -952,7 +952,7 @@ struct GrowProfileView: View {
         // All three headers reserve the same space so a status change never moves the plant.
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(height: Self.headerBudget, alignment: .topLeading)
-        #if WRITTEN_INTERNAL_RECALL
+        #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
         .overlay(alignment: .topTrailing) {
             if let analysis = viewModel.personality, !viewModel.isDisconnectingAll,
                let owner = SupabaseAuth.shared.userID ?? SupabaseAuth.storedUserID, owner == AccountScope.current {
@@ -1146,7 +1146,7 @@ struct GrowProfileView: View {
     /// Keep all three dots in the line so the words never move as the dots light up.
     private struct FlowerbudMessage: View {
         let animate: Bool
-        #if WRITTEN_INTERNAL_RECALL
+        #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
         private static let message = "Your flower will open after your first round of questions"
         #else
         private static let message = "Your flower will open when Written finishes reading what you have shared"
@@ -1183,7 +1183,7 @@ struct GrowProfileView: View {
 
     private var rosePresentation: RosePresentation {
         let report = viewModel.personality
-        #if WRITTEN_INTERNAL_RECALL
+        #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
         let ready = report?.hasOpenedFlower(owner: AccountScope.current, review: reviewSession) == true
         #else
         let ready = report?.completed == true
@@ -1200,7 +1200,7 @@ struct GrowProfileView: View {
                                  owner: String) async throws {
         try await viewModel.connectPersonality(reply, provider: provider, owner: owner)
         justImported = viewModel.personality?.importID
-        #if WRITTEN_INTERNAL_RECALL
+        #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
         nextReview = nil
         #endif
         #if DEBUG && WRITTEN_PHONE_TIMING
@@ -1237,7 +1237,7 @@ struct GrowProfileView: View {
         if presentation.readyToOpen {
             rose = .bloom
         } else {
-            #if WRITTEN_INTERNAL_RECALL
+            #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
             // Signed-in polling begins in AppShell after the server has
             // accepted the latest batch and invalidated any older result.
             guard AccountScope.current == "local" else { return }
@@ -1470,7 +1470,7 @@ struct GrowProfileView: View {
         VStack(spacing: 0) {
             Color.clear.frame(height: Self.rowsTopPadding - Self.rowSpacing).id(Self.promptsHead)
 
-            #if WRITTEN_INTERNAL_RECALL
+            #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
             #if WRITTEN_CAMPUS_PROFILE
             if !viewModel.isDisconnectingAll, let scope = viewModel.campusScope {
                 CampusProfileControl(viewModel: viewModel, scope: scope)
@@ -1616,7 +1616,7 @@ struct GrowProfileView: View {
             // content — the message's last lines, and the button under it —
             // went below the fold, where it stayed for a week. Keyed on the
             // statuses because that is what a failure actually moves.
-            #if WRITTEN_INTERNAL_RECALL
+            #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
             .onChange(of: revealImportID) { id in
                 if id != nil { scrollToHead(proxy) }
             }
@@ -2303,7 +2303,7 @@ struct GrowProfileView: View {
     }
 }
 
-#if WRITTEN_INTERNAL_RECALL
+#if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
 private struct DrawnToonSticker: View {
     let draw: GardenDraw
     let animate: Bool
@@ -3222,7 +3222,9 @@ struct SourcePickerSheet: View {
     /// they ever granted YouTube. This is the moment the notice is about.
     private var privacyNotice: some View {
         Group {
-            #if WRITTEN_INTERNAL_RECALL
+            #if WRITTEN_CAMPUS_STUDENT
+            Text("Written saves your connected data privately. You’ll choose separately whether to send it to AWS for analysis. [Privacy Policy](https://written-stl.com/en-us/privacy/)")
+            #elseif WRITTEN_INTERNAL_RECALL
             Text("Connected imports are stored privately for profile testing. [Privacy Policy](https://written-stl.com/en-us/privacy/)")
             #else
             Text("Read once, never in the background. [Privacy Policy](https://written-stl.com/en-us/privacy/)")

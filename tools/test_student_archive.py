@@ -1,0 +1,92 @@
+"""Fixture-only release checks. No Xcode, signing, credentials or Apple services."""
+import plistlib
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch, call
+
+from tools import student_archive as release
+
+
+class StudentArchive(unittest.TestCase):
+    def setUp(self):
+        scratch = TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.archive = Path(scratch.name)
+        self.app = self.archive / "Products/Applications/Written.app"
+        self.extension = self.app / "PlugIns/NotificationService.appex"
+        self.extension.mkdir(parents=True)
+        for target, suffix in ((self.app, ""), (self.extension, ".NotificationService")):
+            (target / "Info.plist").write_bytes(plistlib.dumps(dict(
+                CFBundleIdentifier=release.BUNDLE + suffix, CFBundleVersion=release.VERSION,
+                NSPhotoLibraryUsageDescription=release.PHOTO_NOTICE)))
+        self.image = self.app / "Written"
+        self.image.write_bytes(b" ".join(release.REQUIRED))
+
+    def test_commands_have_no_upload_provisioning_or_inherited_debug_flags(self):
+        release.project_check()
+        for signed in (True, False):
+            cmd = release.build_command(self.archive, signed=signed)
+            self.assertEqual(cmd[-1], "archive")
+            self.assertIn("CURRENT_PROJECT_VERSION=92", cmd)
+            self.assertIn("INFOPLIST_KEY_NSPhotoLibraryUsageDescription=" + release.PHOTO_NOTICE, cmd)
+            self.assertIn("SWIFT_ACTIVE_COMPILATION_CONDITIONS=WRITTEN_CAMPUS_PROFILE WRITTEN_CAMPUS_STUDENT", cmd)
+            self.assertNotRegex(" ".join(cmd), "WRITTEN_INTERNAL_RECALL|inherited|Provisioning|exportArchive|upload")
+            self.assertEqual("CODE_SIGNING_ALLOWED=NO" in cmd, not signed)
+
+    def test_rejects_legacy_all_photos_permission_notice(self):
+        path = self.app / "Info.plist"
+        info = plistlib.loads(path.read_bytes())
+        info["NSPhotoLibraryUsageDescription"] = "Allow upload of all photos"
+        path.write_bytes(plistlib.dumps(info))
+        with self.assertRaisesRegex(ValueError, "photo permission notice"):
+            release.verify_archive(self.archive, signed=False)
+
+    def test_archive_needs_both_signatures(self):
+        with patch.object(release, "verify_signature") as verify:
+            release.verify_archive(self.archive, signed=False)
+            verify.assert_not_called()
+            release.verify_archive(self.archive, signed=True)
+            self.assertEqual(verify.call_args_list, [call(self.app, release.BUNDLE),
+                                                    call(self.extension, release.BUNDLE + ".NotificationService")])
+
+    def test_forbidden_or_missing_capability(self):
+        for forbidden in release.FORBIDDEN:
+            self.image.write_bytes(b" ".join((*release.REQUIRED, forbidden)))
+            with self.assertRaisesRegex(ValueError, "Forbidden"):
+                release.verify_archive(self.archive, signed=False)
+        for missing in release.REQUIRED:
+            self.image.write_bytes(b" ".join(x for x in release.REQUIRED if x != missing))
+            with self.assertRaisesRegex(ValueError, "Missing"):
+                release.verify_archive(self.archive, signed=False)
+
+    def test_reviewer_or_replay_values_in_release(self):
+        path = self.app / "Info.plist"
+        info = plistlib.loads(path.read_bytes())
+        for key in ("WrittenXNativeClientID", "WrittenReviewerCode", "WrittenReviewerPhone"):
+            path.write_bytes(plistlib.dumps({**info, key: "fixture"}))
+            with self.assertRaisesRegex(ValueError, "Reviewer"):
+                release.verify_archive(self.archive, signed=False)
+
+    def test_reject_mismatched_version(self):
+        path = self.extension / "Info.plist"
+        info = plistlib.loads(path.read_bytes())
+        path.write_bytes(plistlib.dumps({**info, "CFBundleVersion": "90"}))
+        with self.assertRaisesRegex(ValueError, "version"):
+            release.verify_archive(self.archive, signed=False)
+
+    def test_reject_bad_entitlements(self):
+        with patch.object(release.subprocess, "run"), patch.object(release.subprocess, "check_output") as read:
+            entitlements = {"com.apple.developer.team-identifier": release.TEAM,
+                            "application-identifier": release.TEAM + "." + release.BUNDLE}
+            read.return_value = plistlib.dumps(entitlements)
+            with self.assertRaisesRegex(ValueError, "APNs"):
+                release.verify_signature(self.app, release.BUNDLE)
+            read.return_value = plistlib.dumps({**entitlements, "aps-environment": "development"})
+            release.verify_signature(self.app, release.BUNDLE)
+            with self.assertRaisesRegex(ValueError, "identity"):
+                release.verify_signature(self.extension, release.BUNDLE + ".NotificationService")
+
+
+if __name__ == "__main__":
+    unittest.main()

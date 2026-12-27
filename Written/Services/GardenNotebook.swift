@@ -1,5 +1,5 @@
 import Foundation
-#if WRITTEN_INTERNAL_RECALL
+#if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
 import CoreGraphics
 #endif
 
@@ -9,7 +9,7 @@ struct GardenDraw: Hashable {
     let importID: UUID
     var entry: Entry = .reveal
 
-    #if WRITTEN_INTERNAL_RECALL
+    #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
     private let revision: String
 
     init(owner: String, importID: UUID, entry: Entry = .reveal, in defaults: UserDefaults = .standard) {
@@ -22,7 +22,7 @@ struct GardenDraw: Hashable {
     #endif
 }
 
-#if WRITTEN_INTERNAL_RECALL
+#if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
 enum DrawnNotebook: Codable {
     case page(GardenReading)
     case toon(GardenIdentity)

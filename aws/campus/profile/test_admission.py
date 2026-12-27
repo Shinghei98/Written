@@ -464,18 +464,31 @@ class Operator(AdmissionFixture):
 
     def test_operator_readback_is_aggregate_and_does_not_claim_work(self):
         def stats():
-            row, = self.sql((contract.HERE / "operations.sql").read_text())
+            try:
+                self.sql("begin read only")
+                row, = self.sql((contract.HERE / "operations.sql").read_text())
+            finally:
+                self.sql("rollback")
             self.assertFalse(any(value in json.dumps(row) for value in [self.owner,self.batch]))
             return row
         self.assertEqual(stats()["profile_dispatch"], "off")
+        self.assertIsNone(stats()["oldest_queued_grant"])
         self.enable()
         self.assertEqual(stats()["profile_dispatch"], "fresh")
         self.assertEqual(self.request(), "queued")
         self.assertEqual(stats()["queued"], 1)
+        self.assertTrue(stats()["oldest_queued_grant"])
+        self.assertEqual(stats()["retained_reserved_calls"], 2)
+        self.assertEqual(stats()["retained_submissions"], 0)
         self.assertEqual(stats()["reservations"], "exhausted")
         self.assertEqual(stats()["signals_left"], 2)
         self.assertTrue(clock.signal(self.sql, self.token))
         self.assertEqual(self.process()["status"], "complete")
         self.assertEqual(stats()["published"], 1)
+        self.assertIsNone(stats()["oldest_queued_grant"])
+        self.assertEqual(stats()["retained_submissions"], 1)
+        self.assertEqual(stats()["retained_retries"], 0)
         self.sql("update private.campus_profile_dispatch set last_tick=now()-interval '4 minutes'")
         self.assertEqual(stats()["profile_dispatch"], "stale")
+        self.sql("update private.campus_profile_dispatch set last_tick=now()+interval '4 minutes'")
+        self.assertEqual(stats()["profile_dispatch"], "invalid")

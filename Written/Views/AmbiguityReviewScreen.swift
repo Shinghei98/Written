@@ -1,4 +1,4 @@
-#if WRITTEN_INTERNAL_RECALL && os(iOS)
+#if (WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT) && os(iOS)
 import SwiftUI
 import UIKit
 

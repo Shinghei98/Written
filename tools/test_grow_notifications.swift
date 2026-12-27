@@ -11,7 +11,7 @@ enum AppConfig {
     static let xReplayEnabled = true
 }
 
-#if WRITTEN_INTERNAL_RECALL && WRITTEN_CAMPUS_PROFILE
+#if WRITTEN_CAMPUS_PROFILE
 enum PostgREST {
     static func callFunction(_ name: String, arguments: [String: Any], expectedOwner: String?) async throws -> [[String: Any]] {
         preconditionFailure("An alert must never request cloud processing")
@@ -46,7 +46,7 @@ enum PostgREST {
         precondition(interest(nil) == nil && interest(done) == nil)
         precondition(interest(pending) == id && interest(pending, background: false) == nil)
         precondition(interest(pending, hydrating: true) == nil && interest(pending, disconnecting: true) == nil)
-        #if WRITTEN_INTERNAL_RECALL && WRITTEN_CAMPUS_PROFILE
+        #if WRITTEN_CAMPUS_PROFILE
         precondition(!GrowCompletion.canWatch(.stopping) && !GrowCompletion.canWatch(.stopUnconfirmed))
         precondition(GrowCompletion.canWatch(.checking) && GrowCompletion.canWatch(.submitting))
         for state in CampusProfile.State.allCases {

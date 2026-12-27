@@ -36,7 +36,7 @@ while [ "$1" != -archivePath ]; do shift; done
         target.write_text("#!/bin/bash\nset -eu\n" + script + "\n")
         target.chmod(0o700)
 
-    def archive(self, *args, version="90", extension=None, markers=None, error=None,
+    def archive(self, *args, version="91", extension=None, markers=None, error=None,
                 embedded=("NotificationService",)):
         app = self.root / "archive/Products/Applications/Written.app"
         for name in ("", *embedded):
@@ -46,9 +46,10 @@ while [ "$1" != -archivePath ]; do shift; done
                         CFBundleVersion=extension if name and extension else version,
                         WrittenXNativeClientID="fixture")
             (target / "Info.plist").write_bytes(plistlib.dumps(info))
-        campus = "request_campus_profile campus_profile_status revoke_campus_profile campus-profile-us-v1"
+        campus = ("request_campus_profile campus_profile_status revoke_campus_profile campus-profile-us-v1 "
+                  "com.instagram.sharedSticker.backgroundImage")
         (app / "Written").write_text(markers or "set_grow_notification " + (
-            campus if version == "90" else "request_personality_analysis"))
+            campus if version == "91" else "request_personality_analysis"))
         script = Path(__file__).resolve().with_name("internal_testflight.sh")
         result = subprocess.run(["/bin/bash", str(script), *args, "--archive"],
                                 env={"TMPDIR": str(self.root), "PATH": str(self.bin)},
@@ -60,7 +61,7 @@ while [ "$1" != -archivePath ]; do shift; done
         command = (self.root / "arguments").read_text().splitlines()
         self.assertIn("CURRENT_PROJECT_VERSION=" + version, command)
         flags = "$(inherited) WRITTEN_INTERNAL_RECALL"
-        if version == "90":
+        if version == "91":
             flags += " WRITTEN_CAMPUS_PROFILE"
         self.assertIn("SWIFT_ACTIVE_COMPILATION_CONDITIONS=" + flags, command)
         self.assertEqual(len((self.root / "signatures").read_text().splitlines()), 2)
@@ -92,6 +93,15 @@ while [ "$1" != -archivePath ]; do shift; done
     def test_reject_campus_request_in_legacy_binary(self):
         self.archive(version="89", markers="set_grow_notification request_personality_analysis "
                      "request_campus_profile", error="Unexpected Personality route")
+
+    def test_reject_campus_order_entry(self):
+        self.archive("--campus", markers="set_grow_notification request_campus_profile campus_profile_status "
+                     "revoke_campus_profile campus-profile-us-v1 com.instagram.sharedSticker.backgroundImage "
+                     "sticker_share_checkout", error="order or prepared sticker path")
+
+    def test_reject_missing_story_handoff(self):
+        self.archive("--campus", markers="set_grow_notification request_campus_profile campus_profile_status "
+                     "revoke_campus_profile campus-profile-us-v1", error="missing the Story handoff")
 
     def test_reject_missing_withdrawal_support(self):
         self.archive("--campus", markers="set_grow_notification request_campus_profile "

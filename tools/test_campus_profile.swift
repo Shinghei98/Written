@@ -6,10 +6,12 @@ enum AccountScope {
     static func key(_ name: String) -> String { "\(name).test.\(current)" }
 }
 
+#if !WRITTEN_CAMPUS_STUDENT
 enum AppConfig {
     static let internalAPIReplayEnabled = true
     static let xReplayEnabled = true
 }
+#endif
 
 enum PostgREST {
     static var calls = [String]()
@@ -38,6 +40,58 @@ enum PostgREST {
             try await emitSyntheticImport(request)
             return
         }
+        #endif
+        #if WRITTEN_CAMPUS_STUDENT
+        precondition(!AppConfig.internalAPIReplayEnabled && !AppConfig.xReplayEnabled)
+        precondition(!AppConfig.semanticIngestionEnabled && AppConfig.semanticIngestionURL == nil)
+        precondition(!Modality.lifestyle.sources.contains("health"))
+        for sensitive in ["health", "location"] {
+            let restored = CampusProfile.Scope(request: request, connections: [sensitive, "photos"])
+            precondition(!restored.supported && restored.sources.contains(sensitive))
+        }
+        let choices = (0..<CampusPhotos.limit).map { "sample-\($0)" }
+        let generation = "selected-v1:" + UUID().uuidString
+        precondition(CampusPhotos([]) == nil && CampusPhotos(["a", "a"]) == nil && CampusPhotos([""]) == nil)
+        precondition(CampusPhotos(choices + ["extra"]) == nil)
+        let selected = CampusPhotos(choices)!
+        selected.save(owner: owner, generation: generation)
+        precondition(CampusPhotos.load(owner: owner, generation: generation)?.identifiers == choices)
+        precondition(CampusPhotos.load(owner: UUID().uuidString, generation: generation) == nil)
+        precondition(CampusPhotos.load(owner: owner, generation: "visible-library-v1:legacy") == nil)
+        precondition(CampusPhotos.load(owner: owner, generation: nil) == nil)
+        let next = generation + "-next"
+        CampusPhotos(["replacement"])!.save(owner: owner, generation: next)
+        precondition(CampusPhotos.load(owner: owner, generation: generation) == nil)
+        CampusPhotos.forget(owner: owner)
+        precondition(CampusPhotos.load(owner: owner, generation: next) == nil)
+        // Only a fresh, absent import on a routed account can start a transfer.
+        for state in CampusProfile.State.allCases {
+            PostgREST.reply = state.rawValue
+            do {
+                try await CampusEnrollment.requireActiveRoute(owner: owner)
+                precondition(state == .absent)
+            } catch CampusEnrollment.unavailable {
+                precondition(state != .absent)
+            }
+            precondition(PostgREST.calls.last == "campus_profile_status")
+            precondition(PostgREST.arguments.keys.sorted() == ["p_import_id"])
+        }
+        PostgREST.switchAccount = true
+        PostgREST.reply = "absent"
+        do {
+            try await CampusEnrollment.requireActiveRoute(owner: owner)
+            preconditionFailure("Wrong-account student preflight")
+        } catch is CancellationError {}
+        AccountScope.current = owner
+        PostgREST.switchAccount = false
+        PostgREST.loseResponse = true
+        do {
+            try await CampusEnrollment.requireActiveRoute(owner: owner)
+            preconditionFailure("Student preflight accepted an unknown route")
+        } catch let error as URLError { precondition(error.code == .timedOut) }
+        PostgREST.loseResponse = false
+        precondition(PostgREST.calls.allSatisfy { $0 == "campus_profile_status" })
+        PostgREST.calls = []
         #endif
         let scope = CampusProfile.Scope(request: request, connections: ["photos", "user", "apple_music"])
         let names = ["apple_music", "chatgpt", "photos"]
@@ -92,6 +146,36 @@ enum PostgREST {
 
         var client = CampusProfile()
         let first = client.work(for: scope)
+        precondition(!client.canStop(scope))
+        for state in CampusProfile.State.allCases {
+            var isolated = CampusProfile()
+            isolated.show(.server(state), for: first)
+            let eligible = [.queued, .running, .held].contains(state)
+            precondition(isolated.canStop(scope) == eligible && !isolated.canStop(other))
+            if !eligible {
+                isolated.stop(scope)
+                precondition(!scope.stopping && isolated.work(for: scope) == first)
+            }
+        }
+        var refused = CampusProfile()
+        refused.show(.server(.absent), for: first)
+        refused.approve(scope)
+        let refusedWork = refused.work(for: scope)
+        precondition(refused.begin(refusedWork) == .request)
+        refused.show(.server(.denied), for: refusedWork)
+        precondition(!refused.canStop(scope))
+        var paused = CampusProfile()
+        paused.show(.server(.running), for: first)
+        paused.refresh(scope)
+        for progress in [CampusProfile.Progress.checking, .unknown, .server(.denied)] {
+            paused.show(progress, for: paused.work(for: scope))
+            precondition(paused.canStop(scope) && !paused.canStop(other))
+        }
+        paused.show(.server(.complete), for: paused.work(for: scope))
+        precondition(!paused.canStop(scope))
+        precondition(CampusProfile.pollDelay(queuedChecks: 0, jitter: 0) == 3)
+        precondition(CampusProfile.pollDelay(queuedChecks: 2, jitter: 0.5) == 6.5)
+        precondition(CampusProfile.pollDelay(queuedChecks: 1000, jitter: 1) == 16)
         client.approve(scope)
         precondition(client.begin(first) == .status) // no eligibility response
         let status = try await CampusProfile.call(.status, scope: scope)
@@ -145,6 +229,7 @@ enum PostgREST {
         client.show(.server(.running), for: previous)
         precondition(client.progress(for: scope) == .stopping && !other.stopping)
         var reopened = CampusProfile()
+        precondition(reopened.canStop(scope) && !reopened.canStop(other))
         precondition(reopened.begin(reopened.work(for: scope)) == .revoke)
         let count = PostgREST.calls.count
         for denied in [unknown, scope] {

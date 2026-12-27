@@ -1,4 +1,4 @@
-#if WRITTEN_INTERNAL_RECALL
+#if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
 import CoreText
 import SwiftUI
 import UIKit
@@ -16,7 +16,9 @@ struct GardenCardReveal: View {
         self.load = load
         self.onContinue = onContinue
         _phase = State(initialValue: draw.entry == .notebook ? .finished : .introduction)
+#if !WRITTEN_CAMPUS_PROFILE
         _stickerPayment = StateObject(wrappedValue: StickerPayment(draw: draw))
+#endif
         _paperLayoutData = AppStorage(wrappedValue: Data(), draw.paperLayoutKey)
         _lidLayoutData = AppStorage(wrappedValue: Data(), draw.lidLayoutKey)
     }
@@ -52,7 +54,9 @@ struct GardenCardReveal: View {
     @State private var shareFailed = false
     @State private var showingStickers = false
     @State private var openingStory = false
+#if !WRITTEN_CAMPUS_PROFILE
     @StateObject private var stickerPayment: StickerPayment
+#endif
     @AccessibilityFocusState private var titleFocused: Bool
 
     private var useFilm: Bool { !reduceMotion && !filmFailed && phase != .finished }
@@ -181,12 +185,15 @@ struct GardenCardReveal: View {
             if !fromCheckout { stickerPanel = .story(image) }
             return false
         }
+#if !WRITTEN_CAMPUS_PROFILE
         if stickerPage { stickerPayment.storyOpened() }
+#endif
         return true
     }
 
     private func notebookActions(height: CGFloat, headerGap: CGFloat, sharePage: @escaping () -> Void) -> some View {
         VStack(spacing: 5) {
+#if !WRITTEN_CAMPUS_PROFILE
             if !stickerPayment.hasShareDiscount {
                 StickerShareOffer(openingStory: openingStory, isPresented: showingStickers,
                                   accessibilityID: "stickers.notebookOffer", action: sharePage)
@@ -197,17 +204,21 @@ struct GardenCardReveal: View {
                     .allowsHitTesting(showingStickers && !openingStory)
                     .accessibilityHidden(!showingStickers || stickerPanel != nil)
             }
+#endif
             HStack(spacing: 10) {
                 Button(action: sharePage) { stickerAction("Instagram Story", icon: "camera") }
                     .buttonStyle(.plain)
                     .disabled(openingStory)
+#if !WRITTEN_CAMPUS_PROFILE
                 if showingStickers {
                     Button { stickerPanel = .purchase } label: {
                         stickerAction("Get sticker pack", icon: "bag")
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("stickers.purchase")
-                } else {
+                }
+#endif
+                if !showingStickers {
                     Button { showingStickers = true } label: {
                         stickerAction("View stickers", icon: "rectangle.on.rectangle")
                     }
@@ -273,9 +284,11 @@ struct GardenCardReveal: View {
                         }
                         .zIndex(2)
                     }
+#if !WRITTEN_CAMPUS_PROFILE
                     .task(id: showingStickers && scenePhase == .active) {
                         if showingStickers && scenePhase == .active { await stickerPayment.restoreShareCart() }
                     }
+#endif
                     .onAppear {
                         // A tap or an interrupted film does not award a notebook.
                         draw.remember(.page(reading))
@@ -285,10 +298,12 @@ struct GardenCardReveal: View {
                         switch panel {
                         case .sharing(let image): GardenStickerShare(image: image)
                         case .story(let image): GardenInstagramStorySheet(image: image)
+#if !WRITTEN_CAMPUS_PROFILE
                         case .purchase:
                             GardenStickerCheckout(draw: draw, checkout: stickerPayment) {
                                 await openStory(reading, stickers: stickers, bookSize: bookSize, stickerPage: true, fromCheckout: true)
                             }
+#endif
                         }
                     }
                     .alert("Couldn’t prepare the image", isPresented: $shareFailed) {

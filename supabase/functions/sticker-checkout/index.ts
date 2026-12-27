@@ -21,7 +21,7 @@ class StripeFailure extends Error {
   }
 }
 
-async function hasShareDiscount(req: Request, pack: string): Promise<boolean> {
+async function checkoutState(req: Request, pack: string): Promise<"disabled" | "discounted" | "payable"> {
   const response = await fetch(Deno.env.get("SUPABASE_URL") + "/rest/v1/rpc/sticker_share_checkout", {
     method: "POST",
     headers: {
@@ -31,9 +31,12 @@ async function hasShareDiscount(req: Request, pack: string): Promise<boolean> {
     body: JSON.stringify({ p_pack: pack }),
   });
   if (!response.ok) throw new Error("share_cart_unavailable");
-  const [cart] = await response.json();
-  if (cart?.status === "full_price" && cart.total_cents === amount) return false;
-  if (["discounted", "ordered"].includes(cart?.status) && cart?.total_cents === 0) return true;
+  const rows = await response.json();
+  if (!Array.isArray(rows) || rows.length !== 1) throw new Error("invalid_share_cart");
+  const [cart] = rows;
+  if (cart?.status === "disabled") return "disabled";
+  if (cart?.status === "full_price" && cart.total_cents === amount) return "payable";
+  if (["discounted", "ordered"].includes(cart?.status) && cart?.total_cents === 0) return "discounted";
   throw new Error("invalid_share_cart");
 }
 
@@ -86,7 +89,11 @@ Deno.serve(async (req) => {
     }
     const order = body.order.toLowerCase();
     const pack = body.pack.toLowerCase();
-    if (!body.intent && await hasShareDiscount(req, pack)) return reply({ error: "share_discount_available" }, 409);
+    // The authenticated RPC uses the server-owned campus route. Older clients
+    // and existing PaymentIntents cannot opt into physical orders.
+    const state = await checkoutState(req, pack);
+    if (state === "disabled") return reply({ error: "orders_disabled" }, 403);
+    if (!body.intent && state === "discounted") return reply({ error: "share_discount_available" }, 409);
 
     async function stripe(path: string, form?: Record<string, string>, idempotencyKey?: string) {
       const headers = new Headers({ Authorization: "Bearer " + secret });
@@ -127,7 +134,12 @@ Deno.serve(async (req) => {
     }
     if (intent.status === "canceled") return reply(result);
     if (!payable.includes(intent.status)) return reply({ error: "checkout_unavailable" }, 409);
-    if (body.intent && await hasShareDiscount(req, pack)) return reply({ error: "share_discount_available" }, 409);
+    if (body.intent) {
+      // The account may have joined the digital cohort during Stripe's read.
+      const current = await checkoutState(req, pack);
+      if (current === "disabled") return reply({ error: "orders_disabled" }, 403);
+      if (current === "discounted") return reply({ error: "share_discount_available" }, 409);
+    }
     if (intent.amount !== amount || intent.metadata.fulfillment !== body.fulfillment) {
       if (paying) return reply({ error: "checkout_changed" }, 409);
       // A canceled delivery intent cannot retain an address on a pickup order.

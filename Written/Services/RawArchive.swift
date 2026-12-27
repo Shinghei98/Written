@@ -912,7 +912,7 @@ actor RawArchive {
         return (sent, staged.count - sent)
     }
 
-    #if WRITTEN_INTERNAL_RECALL
+    #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
     /// The source summary can arrive before its replay pages and manifest.
     func finishImports(owner: String) async -> PersonalityImportWindow.UploadState {
         guard AppConfig.rawArchiveEnabled else { return .ready }

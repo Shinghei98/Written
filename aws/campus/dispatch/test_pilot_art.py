@@ -26,6 +26,54 @@ IDLE = {"pet": False, "origin": False}
 BOTH = {"pet": True, "origin": True}
 
 
+def install_legacy_cart(fixture):
+    # public.users is a view over auth.users in this disposable fixture. Retain
+    # 0534's real owner FK by pointing it at the fixture's backing table.
+    migration = next(fixture.fixture.MIGRATIONS.glob("0534_*.sql")).read_text()
+    fixture.sql(migration.replace("references public.users(id)", "references auth.users(id)"))
+
+
+class DigitalNotebook(admission.AdmissionFixture):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        install_legacy_cart(cls)
+        cls.sql((admission.contract.HERE / "digital_notebook.sql").read_text())
+
+    def test_legacy_receipts_discounts_and_owner_isolation(self):
+        contract, = self.fixture.MIGRATIONS.parent.joinpath("tests").glob("0534_*.sql")
+        self.sql(contract.read_text())
+
+    def test_route_blocks_old_new_and_arbitrary_packs_even_after_expiry(self):
+        def cart(pack, action="status"):
+            return self.rpc("select * from api.sticker_share_checkout($1,$2,$3)",
+                            [pack, action, "pickup" if action == "place" else None])
+
+        ordered, arbitrary = str(uuid4()), str(uuid4())
+        for pack in (ordered, self.batch):
+            self.sql("""insert into private.personality_response_history(user_id,import_id,question_id,response)
+                        values($1,$2,'Q'||repeat('a',24),'yes')""", [self.owner, pack])
+            self.assertEqual(cart(pack, "opened")["status"], "discounted")
+        receipt = cart(ordered, "place")
+        self.assertIsNotNone(receipt["order_id"])
+        self.route(self.owner)
+        for state in ("paused=false", "paused=true", "paused=false,expires_at=now()-interval '1 second'"):
+            self.sql("update private.campus_profile_routes set " + state)
+            self.assertEqual(cart(ordered), receipt)
+            for pack in (self.batch, arbitrary):
+                result = cart(pack)
+                self.assertEqual(result["status"], "disabled")
+                self.assertIsNone(result["total_cents"])
+                for action in ("opened", "place"):
+                    with self.assertRaisesRegex(RuntimeError, "Sticker orders disabled"):
+                        cart(pack, action)
+        with self.assertRaisesRegex(RuntimeError, "permission denied"):
+            self.rpc("select * from private.sticker_share_checkout($1)", [self.batch])
+        self.assertEqual(self.sql("""select count(*)::int as carts,count(order_id)::int as orders
+                                  from private.sticker_share_checkouts where user_id=$1""", [self.owner]),
+                         [dict(carts=2, orders=1)])
+
+
 class ClosedPilot(admission.AdmissionFixture):
     @classmethod
     def setUpClass(cls):
@@ -47,6 +95,7 @@ class ClosedPilot(admission.AdmissionFixture):
             private.replace_personality_questions(uuid,uuid,text,jsonb,text) from public,anon,authenticated;
         """)
         cls.sql(next(cls.fixture.MIGRATIONS.glob("0550_*.sql")).read_text())
+        install_legacy_cart(cls)
         cls.stage = (admission.contract.HERE / "stage_workers.sql").read_text()
         cls.readiness = (admission.contract.HERE / "closed_readiness.sql").read_text()
 
@@ -68,7 +117,12 @@ class ClosedPilot(admission.AdmissionFixture):
         self.sql("revoke select on private.personality_jobs from written_profile_worker")
         self.sql(self.stage)
         state = self.snapshot()
-        self.assertEqual([k for k, v in state.items() if not v], ["art_gate_installed"])
+        self.assertEqual([k for k, v in state.items() if not v], ["art_gate_installed", "digital_notebook_installed"])
+        self.sql((admission.contract.HERE / "digital_notebook.sql").read_text())
+        self.assertTrue(self.snapshot()["digital_notebook_installed"])
+        self.sql("grant execute on function private.sticker_share_checkout(uuid,text,text,jsonb) to authenticated")
+        self.assertFalse(self.snapshot()["digital_notebook_installed"])
+        self.sql("revoke execute on function private.sticker_share_checkout(uuid,text,text,jsonb) from authenticated")
         self.assertEqual(self.request(), "denied")
         self.assertEqual(self.process(), {"status": "idle"})
         self.sql(Path(__file__).with_name("pilot_art.sql").read_text())
@@ -208,6 +262,36 @@ class PilotArt(admission.AdmissionFixture):
         scope = self.queue()
         self.assertEqual(self.tick(), BOTH)
         return scope
+
+    def test_operator_readback_is_private_and_does_not_lease_or_hide_expiries(self):
+        def stats():
+            try:
+                self.sql("begin read only")
+                row, = self.sql(Path(__file__).with_name("operations.sql").read_text())
+            finally:
+                self.sql("rollback")
+            for private in (self.owner, self.batch, self.key, "St. Louis"):
+                self.assertNotIn(private, str(row))
+            return row
+
+        self.assertFalse(stats()["pet_gate_open"])
+        self.open()
+        self.another("ST. LOUIS")
+        row = stats()
+        self.assertEqual((row["pet_due"], row["city_due"]), (1, 1))
+        self.assertTrue(row["oldest_unresolved_pet_request"])
+        self.assertEqual(self.balance(), dict(pet=1, origin=1))
+        for lane in BOTH:
+            self.assertEqual(len(self.lease(lane)), 1)
+        row = stats()
+        self.assertEqual((row["city_leased"], row["pet_leased"]), (1, 1))
+        self.assertEqual((row["city_leases_left"], row["pet_leases_left"]), (0, 0))
+        self.sql("""update private.sticker_dispatch_config set last_tick=now()-interval '5 minutes';
+                    update private.pet_art set expires_at=now()-interval '1 minute', attempts=3;
+                    update private.origin_art set leased_until=now()-interval '1 minute'""")
+        row = stats()
+        self.assertFalse(row["city_gate_open"] or row["pet_gate_open"])
+        self.assertEqual((row["city_expired"], row["pet_expired"], row["pet_failed"]), (1, 1, 1))
 
     def test_off_until_authenticated_fresh_tick_and_explicit_caps(self):
         self.assertIsNone(self.pet())

@@ -1,8 +1,10 @@
-#if WRITTEN_CAMPUS_PROFILE && !WRITTEN_INTERNAL_RECALL
-#error("Campus profiles require the internal Written build.")
+#if WRITTEN_CAMPUS_STUDENT && (!WRITTEN_CAMPUS_PROFILE || WRITTEN_INTERNAL_RECALL || DEBUG || WRITTEN_STAGING || WRITTEN_PHONE_TIMING || WRITTEN_PHOTO_TIMING || WRITTEN_PHOTO_SAMPLE)
+#error("Student campus builds require the cloud route and exclude internal, staging, debug and timing tools.")
+#elseif WRITTEN_CAMPUS_PROFILE && !WRITTEN_INTERNAL_RECALL && !WRITTEN_CAMPUS_STUDENT
+#error("Choose an internal or student campus build explicitly.")
 #endif
 
-#if WRITTEN_INTERNAL_RECALL && WRITTEN_CAMPUS_PROFILE
+#if WRITTEN_CAMPUS_PROFILE
 import Foundation
 
 /// A source connection or a restored Personality reply is never an authorization.
@@ -26,7 +28,15 @@ struct CampusProfile {
             sources = connections.subtracting(["user"]).union(["chatgpt"]).sorted()
         }
 
-        var supported: Bool { Set(sources).isSubset(of: CampusProfile.supported) }
+        var supported: Bool {
+            let selected = Set(sources)
+            #if WRITTEN_CAMPUS_STUDENT
+            // Existing accounts can restore sources that the invitation build
+            // does not offer. Never silently omit one from the exact consent.
+            guard selected.isDisjoint(with: ["health", "location"]) else { return false }
+            #endif
+            return selected.isSubset(of: CampusProfile.supported)
+        }
 
         // A pending withdrawal survives termination. Never persist a grant.
         private var stopKey: String { "written.campus.stop.\(request.owner)" }
@@ -62,6 +72,29 @@ struct CampusProfile {
     private var progress = Progress.checking
     private var generation: UInt = 0
     private var approval: Scope?
+    // A temporary loss of connectivity or a paused route does not cancel an
+    // existing grant. Keep the ability to withdraw for that import only.
+    private var activeImport: PersonalityImportWindow.Request?
+
+    func canStop(_ scope: Scope) -> Bool {
+        if scope.stopping { return true }
+        switch progress(for: scope) {
+        case .submitting, .server(.queued), .server(.running), .server(.held):
+            return true
+        case .checking, .unknown, .server(.denied):
+            return activeImport?.owner == scope.request.owner
+                && activeImport?.importID == scope.request.importID
+        default:
+            return false
+        }
+    }
+
+    // A queued import cannot start more often than a dispatcher tick.
+    // Stagger foreground reads and return to short polls during processing.
+    static func pollDelay(queuedChecks: Int, jitter: Double = .random(in: 0...1)) -> Double {
+        let base = queuedChecks > 0 ? min(15, 3 * min(queuedChecks, 5)) : 3
+        return Double(base) + jitter
+    }
 
     func work(for scope: Scope) -> Work { Work(scope: scope, generation: generation) }
 
@@ -85,6 +118,7 @@ struct CampusProfile {
     }
 
     mutating func stop(_ scope: Scope) {
+        guard canStop(scope) else { return }
         scope.saveStop()
         refresh(scope)
     }
@@ -108,11 +142,25 @@ struct CampusProfile {
     mutating func begin(_ work: Work) -> Action {
         defer { approval = nil }
         if work.scope.stopping { return .revoke }
-        return approval == work.scope ? .request : .status
+        guard approval == work.scope else { return .status }
+        activeImport = work.scope.request
+        return .request
     }
 
     mutating func show(_ progress: Progress, for work: Work) {
         guard generation == work.generation else { return }
+        switch progress {
+        case .server(.queued), .server(.running), .server(.held):
+            activeImport = work.scope.request
+        case .server(.absent), .server(.complete), .server(.expired), .server(.revoked),
+             .server(.unavailable), .syncFailed:
+            activeImport = nil
+        case .server(.denied) where self.progress == .submitting:
+            // Admission explicitly refused this request. Status checks for a
+            // previously running import may also say denied during a pause.
+            activeImport = nil
+        default: break
+        }
         scope = work.scope
         self.progress = progress
     }

@@ -3,7 +3,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 FILES = ("preserve_private_access", "profile", "catalogue", "archive",
-         "dispatch", "admission", "stage_workers", "../dispatch/pilot_art")
+         "dispatch", "admission", "stage_workers", "../dispatch/pilot_art", "digital_notebook")
 
 
 def render():

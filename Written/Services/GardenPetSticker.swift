@@ -1,4 +1,4 @@
-#if WRITTEN_INTERNAL_RECALL
+#if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
 import Foundation
 
 /// A transient, owner-scoped response. Never persist a private PNG or grant

@@ -30,7 +30,7 @@ enum GrowCompletion: Hashable {
 
     #endif
 
-    #if WRITTEN_INTERNAL_RECALL && WRITTEN_CAMPUS_PROFILE
+    #if WRITTEN_CAMPUS_PROFILE
     static func canWatch(_ progress: CampusProfile.Progress) -> Bool {
         switch progress {
         // A restored job may still be running during the first status read.

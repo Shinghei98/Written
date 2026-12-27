@@ -17,6 +17,7 @@ import worker_components as check
 
 ACCOUNT = "123456789012"
 RECORD = json.loads((inspect_images.HERE / "pilot-closed.json").read_text())
+PREVIOUS = RECORD["previous_installation"]
 
 
 def sample(worker="profile", extra=()):
@@ -191,18 +192,37 @@ class WorkerComponents(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Incomplete dynamic"):
                     native_inventory.needed(b"bad")
 
-    def test_review_matches_both_release_digests_and_all_critical_and_high_findings(self):
+    def test_installed_release_has_verified_source_destination_and_closed_rules(self):
+        verified = json.loads((inspect_images.HERE / RECORD["release_evidence"]).read_text())
+        baseline = json.loads((inspect_images.HERE / "minimal-verified.json").read_text())
+        self.assertEqual(verified["sourceZipSHA256"], baseline["sourceZipSHA256"])
+        self.assertEqual(RECORD["source_zip_sha256"], verified["sourceZipSHA256"])
+        self.assertEqual(verified["builderCleanup"], "DELETE_COMPLETE")
+        self.assertEqual(verified["build"]["status"], "SUCCEEDED")
+        for lane, repo in inspect_images.REPOS.items():
+            row = verified["scans"][lane]
+            stack = RECORD["stacks"][lane]
+            self.assertEqual(row["contextZipSHA256"], baseline["scans"][lane]["contextZipSHA256"])
+            self.assertEqual(row["digest"], stack["worker_image"])
+            self.assertEqual(len(row["tasks"]), stack["task_definitions"])
+            self.assertEqual(stack["rule"], "DISABLED")
+            self.assertEqual([stack[key] for key in ("services", "running", "pending")], [0, 0, 0])
+            counts = check_worker_scans.check_scan(row["ecrResponse"], repo, row["digest"], row["pushed"])
+            self.assertEqual(counts, stack["scan_findings"])
+            self.assertEqual((row["critical"], row["high"]), (0, 0))
+
+    def test_prior_review_matches_both_release_digests_and_all_critical_and_high_findings(self):
         review = json.loads((inspect_images.HERE / "worker-image-review.json").read_text())
         native = json.loads((inspect_images.HERE / "worker-native-review.json").read_text())
         self.assertEqual(set(native["cleanup"].values()), {"DELETE_COMPLETE"})
-        self.assertEqual(review["release_source_sha256"], RECORD["source_zip_sha256"])
+        self.assertEqual(review["release_source_sha256"], PREVIOUS["source_zip_sha256"])
         self.assertEqual(review["inspection"]["build_status"], "SUCCEEDED")
         self.assertEqual(set(review["images"]), set(inspect_images.REPOS))
         for lane, image in review["images"].items():
             self.assertEqual(native["images"][lane]["digest"], image["digest"])
-            self.assertEqual(image["digest"], RECORD["stacks"][lane]["worker_image"])
+            self.assertEqual(image["digest"], PREVIOUS["stacks"][lane]["worker_image"])
             self.assertEqual(image["scan_status"], "COMPLETE")
-            self.assertEqual(image["scan_counts"], RECORD["stacks"][lane]["scan_findings"])
+            self.assertEqual(image["scan_counts"], PREVIOUS["stacks"][lane]["scan_findings"])
             self.assertEqual(image["inventory"]["worker"], lane)
             for severity in ("critical", "high"):
                 findings = [cve for group in image[severity].values() for cve in group]
@@ -277,7 +297,7 @@ class WorkerComponents(unittest.TestCase):
             self.assertEqual("ocr_closure" in scan["native"], lane == "profile")
             installed = report["installedPilot"][lane]
             self.assertEqual([r[0] for r in installed["rules"]], ["DISABLED"])
-            self.assertEqual({t[1] for t in installed["tasks"]}, {RECORD["stacks"][lane]["worker_image"]})
+            self.assertEqual({t[1] for t in installed["tasks"]}, {PREVIOUS["stacks"][lane]["worker_image"]})
             self.assertNotIn(scan["digest"], [t[1] for t in installed["tasks"]])
             cluster, = installed["clusters"]
             self.assertEqual(cluster, dict(activeServicesCount=0, pendingTasksCount=0, runningTasksCount=0))
@@ -443,6 +463,8 @@ class WorkerComponents(unittest.TestCase):
             self.assertEqual(script.count("docker create --pull never"), 2)
             for lane, repo in inspect_images.REPOS.items():
                 self.assertIn(repo + "@" + RECORD["stacks"][lane]["worker_image"], script)
+                self.assertIn(f'--export {lane} --candidate', script)
+                self.assertIn(f'--check-tools --worker {lane}', script)
 
     def test_forbid_mutable_or_untrusted_input(self):
         for value in ("latest", "sha256:" + "0" * 64 + "\nfalse"):

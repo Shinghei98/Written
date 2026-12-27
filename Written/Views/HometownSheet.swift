@@ -29,7 +29,7 @@ struct HometownSheet: View {
 
     private var subtitle: String {
         if clearing { return "This will stay blank until you add a hometown." }
-        #if WRITTEN_INTERNAL_RECALL
+        #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
         return "Your hometown sets the city on your Origin stamp."
         #else
         return "Choose the city or town you call home."

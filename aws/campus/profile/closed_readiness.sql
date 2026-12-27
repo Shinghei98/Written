@@ -86,6 +86,16 @@ select
         and to_regprocedure('private.pet_archive_path(uuid,text)') is not null
         and to_regprocedure('private.pet_sticker(uuid,text,text)') is not null
         as art_gate_installed,
+    to_regprocedure('private.sticker_share_checkout(uuid,text,text,jsonb)') is not null
+        and to_regprocedure('api.sticker_share_checkout(uuid,text,text,jsonb)') is not null
+        and not exists(
+            select from pg_roles r
+             where r.rolname in ('anon','authenticated','service_role',
+                                 'written_profile_job','written_profile_worker','written_pet','written_origin')
+               and (has_function_privilege(r.oid,to_regprocedure('private.sticker_share_checkout(uuid,text,text,jsonb)'),'execute')
+                    or has_function_privilege(r.oid,to_regprocedure('api.sticker_share_checkout(uuid,text,text,jsonb)'),'execute')
+                       <> (r.rolname='authenticated')))
+        as digital_notebook_installed,
     private.personality_card_selection()='written-cards-15' and exists (
         select from ontology.versions v join ontology.concept_revisions c on c.ontology_version_id=v.id
          where v.status='published' and c.status='active') as catalogue_ready;

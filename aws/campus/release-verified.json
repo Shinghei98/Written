@@ -1,0 +1,79 @@
+{
+  "sourceZipSHA256": "afb32353bb7674822513bdebbb229fa3c4087e0283542d73cb883ba5cf25faa7",
+  "scope": "Release images in us-east-1. Rebuilt from the verified minimal source and inspected before push. No model requests.",
+  "build": {
+    "id": "written-campus-release-4ef0acfb:93f0e763-a8e9-4a9c-8553-f6a75437927e",
+    "status": "SUCCEEDED",
+    "started": "2026-12-27T08:35:19.891000+00:00",
+    "finished": "2026-12-27T08:40:29.255000+00:00"
+  },
+  "scans": {
+    "profile": {
+      "contextZipSHA256": "2d6b31bf591c4602b7bc55fde47231ef48bb5ce788c92c853c883ca8500568e9",
+      "digest": "sha256:5601845f6ee9d79860eeddc6ec7716c3ed4ea4666d576d7bb8c1e7ef05591ff5",
+      "repository": "written-campus-pilot/profile",
+      "pushed": "2026-12-27T08:40:24.407000+00:00",
+      "scanCompleted": "2026-12-27T08:40:33+00:00",
+      "scanType": "ECR Basic",
+      "critical": 0,
+      "high": 0,
+      "findings": {},
+      "ecrResponse": {
+        "repositoryName": "written-campus-pilot/profile",
+        "imageId": {
+          "imageDigest": "sha256:5601845f6ee9d79860eeddc6ec7716c3ed4ea4666d576d7bb8c1e7ef05591ff5"
+        },
+        "imageScanStatus": {
+          "status": "COMPLETE",
+          "description": "The scan was completed successfully."
+        },
+        "imageScanFindings": {
+          "imageScanCompletedAt": "2026-12-27T08:40:33+00:00",
+          "vulnerabilitySourceUpdatedAt": "2026-12-27T08:40:33+00:00",
+          "findingSeverityCounts": {},
+          "findings": []
+        }
+      },
+      "tasks": [
+        "Task"
+      ]
+    },
+    "stickers": {
+      "contextZipSHA256": "ba57d175ee5ab47ffddab9c225ce201d486d77a170775cdf9937985177050539",
+      "digest": "sha256:c849d837a926bed964f7983536ffb17f98a37d7921de1815bbee940e65becafd",
+      "repository": "written-campus-pilot/stickers",
+      "pushed": "2026-12-27T08:40:28.670000+00:00",
+      "scanCompleted": "2026-12-27T08:40:36+00:00",
+      "scanType": "ECR Basic",
+      "critical": 0,
+      "high": 0,
+      "findings": {},
+      "ecrResponse": {
+        "repositoryName": "written-campus-pilot/stickers",
+        "imageId": {
+          "imageDigest": "sha256:c849d837a926bed964f7983536ffb17f98a37d7921de1815bbee940e65becafd"
+        },
+        "imageScanStatus": {
+          "status": "COMPLETE",
+          "description": "The scan was completed successfully."
+        },
+        "imageScanFindings": {
+          "imageScanCompletedAt": "2026-12-27T08:40:36+00:00",
+          "vulnerabilitySourceUpdatedAt": "2026-12-27T08:40:36+00:00",
+          "findingSeverityCounts": {},
+          "findings": []
+        }
+      },
+      "tasks": [
+        "PetJob",
+        "OriginJob"
+      ]
+    }
+  },
+  "builderCleanup": "DELETE_COMPLETE",
+  "alarmStates": {
+    "ok": 10,
+    "total": 10
+  },
+  "changes": "Existing CloudFormation templates matched saved closed releases. Only the profile, pet and origin image pins differed in the reviewed change sets."
+}

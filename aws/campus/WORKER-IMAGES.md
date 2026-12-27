@@ -2,6 +2,17 @@
 
 The [closed release record](pilot-closed.json) pins two Linux amd64 manifests. Keep the pilot disabled. The results below apply only to the named digests.
 
+## December 27 closed release
+
+[Release evidence](release-verified.json) ties both installed digests to the minimal
+candidate source. The temporary builder verified the combined ZIP, non-root
+containers, offline OCR, sticker checks and exported files. Both immutable
+destination images passed fresh ECR Basic scans with zero Critical or High OS
+package findings. The three task definitions now use those images. Both
+stacks reported UPDATE_COMPLETE, their worker schedules stayed disabled,
+and the temporary build stack reported DELETE_COMPLETE. Old images remain
+historical evidence only. Do not redeploy them without a new review.
+
 ## December 27 minimal candidates
 
 Both [new candidates](minimal-verified.json) passed CodeBuild. ECR Basic
@@ -36,8 +47,8 @@ images counts twice.
 
 | Image | Critical | High | Medium | Low |
 | --- | ---: | ---: | ---: | ---: |
-| Installed profile, disabled | 3 | 19 | 41 | 2 |
-| Installed stickers, disabled | 2 | 6 | 24 | 0 |
+| Prior profile, disabled | 3 | 19 | 41 | 2 |
+| Prior stickers, disabled | 2 | 6 | 24 | 0 |
 | Previous profile candidate | 3 | 17 | 23 | 2 |
 | Previous sticker candidate | 2 | 5 | 6 | 0 |
 | Reduced profile candidate | 3 | 5 | 8 | 0 |
@@ -151,3 +162,37 @@ time. The checker cannot authenticate local JSON or authorize a deployment.
 python3.12 -B aws/campus/check_worker_scans.py --since "$review_started" \
     "$work/profile-scan.json" "$work/stickers-scan.json"
 ```
+
+### Check the closed release files together
+
+The [offline release check](check_closed_release.py) rebuilds the three source
+ZIPs in memory, compares the verification scripts with the reviewed hashes,
+and renders both closed stacks from private metadata. It compares each result
+with its saved template, checks the pinned image and checks the destination
+scans against the same AWS account. Use a directory with `profile.json`,
+`stickers.json`, `profile-closed.json` and `stickers-closed.json` and the two
+scan filenames above. Keep those files private.
+
+```bash
+python3.12 -B aws/campus/check_closed_release.py \
+    --deploy out/campus-pilot-build/deploy --since "$review_started" --scans "$work"
+```
+
+Omitting both scan arguments runs the source and template checks and reports
+each missing scan as null. Any missing or failed check returns nonzero. The
+December 27 candidate registry was temporary. Rebuilding may produce different
+digests even with identical source ZIPs. Review those images separately before
+updating the evidence. A pass covers local files only. Verify live task
+definitions, IAM, schedules, idle clusters and monitoring bindings separately.
+
+If an independently reviewed rebuild produced different digests, add
+`--reviewed-destination "$work/reviewed-destination.json"`. Include
+`sourceZipSHA256` and a `scans` object with exactly `profile` and `stickers`.
+Each entry needs `contextZipSHA256` and the approved registry `digest`.
+Compare the pushed manifests, stopped-container inventories and build logs
+before recording this approval. Keep the review separate from automated
+builder output. The checker still verifies the original source archive,
+both worker contexts and all verification scripts against
+[the pinned baseline](minimal-verified.json). The new digest pair must match
+the closed templates and fresh destination ECR results. This local check
+cannot authenticate the reviewer or authorize a live update.

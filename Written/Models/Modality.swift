@@ -231,7 +231,11 @@ enum Modality: Int, CaseIterable, Identifiable, Hashable {
         // (browserkitd rejects the connection without the web-browser
         // entitlement) and the export file is ~five taps. `"safari"` comes
         // back here; its policy entry comes back with it.
+        #if WRITTEN_CAMPUS_STUDENT
+        case .lifestyle: return ["photos", "amazon"]
+        #else
         case .lifestyle: return ["health", "photos", "amazon"]
+        #endif
         // Steam first (owner, 2026-11-28): iOS cannot list installed apps,
         // so "Apple Games" has nothing to read; Steam's Web API has the whole
         // library.

@@ -45,10 +45,19 @@ struct PhotosDistiller {
             library.object(at: position)
         }
 
+        #if WRITTEN_CAMPUS_STUDENT
+        static func selected(_ selection: CampusPhotos?) -> Self {
+            let options = PhotosDistiller.options()
+            options.predicate = NSPredicate(format: "mediaType == %d", PHAssetMediaType.image.rawValue)
+            let library = PHAsset.fetchAssets(withLocalIdentifiers: selection?.identifiers ?? [], options: options)
+            return Self(library: library)
+        }
+        #else
         static func images(newestFirst: Bool = true) -> Self {
             let library = PHAsset.fetchAssets(with: .image, options: PhotosDistiller.options(newestFirst: newestFirst))
             return Self(library: library)
         }
+        #endif
     }
 
     // Fetch results are snapshots. Check current membership again before
@@ -81,7 +90,7 @@ struct PhotosDistiller {
     }
 
     static func inventoryRecord(count: Int) -> DistilledRecord {
-        #if WRITTEN_INTERNAL_RECALL
+        #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
         let extra = "images=\(count)"
         #else
         let extra = "images=\(count);analysed=0;pending=\(count)"
@@ -92,19 +101,30 @@ struct PhotosDistiller {
             extra: extra, collectedAt: Date())
     }
 
+    #if WRITTEN_CAMPUS_STUDENT
+    static func inventory(selection: CampusPhotos) async throws -> Inventory {
+        let status = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+        guard status == .authorized || status == .limited else { throw PhotosError.denied }
+        try Task.checkCancellation()
+        let images = Inventory.selected(selection)
+        guard images.count == selection.identifiers.count else { throw PhotosError.denied }
+        return images
+    }
+    #else
     static func inventory(replacing: Bool) async throws -> Inventory {
         let status = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
         guard status == .authorized || status == .limited else { throw PhotosError.denied }
         // Oldest first keeps completed local batches stable when new photos arrive.
         let images = Inventory.images(newestFirst: false)
-        #if !WRITTEN_INTERNAL_RECALL
+        #if !WRITTEN_INTERNAL_RECALL && !WRITTEN_CAMPUS_STUDENT
         guard images.count > 0 || replacing else { throw PhotosError.empty }
         #endif
         try Task.checkCancellation()
         return images
     }
+    #endif
 
-    #if !WRITTEN_INTERNAL_RECALL
+    #if !WRITTEN_INTERNAL_RECALL && !WRITTEN_CAMPUS_STUDENT
     func distill(owner: String, images: Inventory) async throws -> [DistilledRecord] {
         var totals = Totals()
         let directory = LibraryPhotoUploader.visionDirectory(owner: owner)

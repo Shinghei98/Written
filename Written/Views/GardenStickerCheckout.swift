@@ -1,4 +1,4 @@
-#if WRITTEN_INTERNAL_RECALL
+#if WRITTEN_INTERNAL_RECALL && !WRITTEN_CAMPUS_PROFILE
 import Contacts
 import PassKit
 import StripeApplePay

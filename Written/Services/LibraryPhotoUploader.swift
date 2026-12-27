@@ -50,7 +50,9 @@ enum LibraryPhotoUploader {
 
     private static func currentScope(owner: String) -> Bool {
         guard let generation = UserDefaults.standard.string(forKey: generationKey(owner)) else { return false }
-        #if WRITTEN_INTERNAL_RECALL
+        #if WRITTEN_CAMPUS_STUDENT
+        return CampusPhotos.load(owner: owner, generation: generation) != nil
+        #elseif WRITTEN_INTERNAL_RECALL
         return generation.hasPrefix(PhotoManifest.policy + ":")
         #else
         return UUID(uuidString: generation) != nil
@@ -66,7 +68,7 @@ enum LibraryPhotoUploader {
         let defaults = UserDefaults.standard
         let didImportHere = defaults.string(forKey: generationKey(owner)) != nil
             || defaults.object(forKey: uploadedKey(owner)) != nil
-        #if WRITTEN_INTERNAL_RECALL
+        #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
         return didImportHere && !currentScope(owner: owner)
         #else
         return defaults.bool(forKey: visionKey(owner)) || (didImportHere && !currentScope(owner: owner))
@@ -78,7 +80,7 @@ enum LibraryPhotoUploader {
     }
 
     private static func owedKey(_ owner: String) -> String { "library-photos-owed.\(owner)" }
-    #if WRITTEN_INTERNAL_RECALL
+    #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
     /// Freeze receipts before reading any metadata. Uploads can continue
     /// throughout staging without entering this investigation.
     static func readyManifest(owner: String, stage: PhotoManifest.Stage) async throws -> [String: Any] {
@@ -96,7 +98,7 @@ enum LibraryPhotoUploader {
                   key == uploadedKey(owner), !SyncService.hasPendingDisconnect(owner: owner)
             else { throw CancellationError() }
         }
-        let assets = PhotosDistiller.Inventory.images()
+        let assets = inventoryAssets(owner: owner)
         let metadata = Metadata(owner: owner)
         let manifest = try await PhotoManifest.snapshot(assetCount: assets.count, rows: { indices in
             try checkScope()
@@ -190,7 +192,7 @@ enum LibraryPhotoUploader {
     @discardableResult
     static func resumeIfOwed(afterUnlock: Bool = false) -> Bool {
         guard let owner = SupabaseAuth.storedUserID, !SyncService.hasPendingDisconnect(owner: owner) else { return false }
-        #if WRITTEN_INTERNAL_RECALL
+        #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
         guard currentScope(owner: owner) else { return false }
         // A profile picture or a different account's permission is not a library import.
         guard UserDefaults.standard.bool(forKey: owedKey(owner)) else { return false }
@@ -201,6 +203,25 @@ enum LibraryPhotoUploader {
         return true
     }
 
+    private static func inventoryAssets(owner: String) -> PhotosDistiller.Inventory {
+        #if WRITTEN_CAMPUS_STUDENT
+        let generation = UserDefaults.standard.string(forKey: generationKey(owner))
+        return .selected(CampusPhotos.load(owner: owner, generation: generation))
+        #else
+        return .images()
+        #endif
+    }
+
+    #if WRITTEN_CAMPUS_STUDENT
+    static func startAfterImport(owner: String, selection: CampusPhotos) {
+        guard SupabaseAuth.storedUserID == owner, !SyncService.hasPendingDisconnect(owner: owner) else { return }
+        let generation = "selected-v1:" + UUID().uuidString
+        selection.save(owner: owner, generation: generation)
+        UserDefaults.standard.set(generation, forKey: generationKey(owner))
+        UserDefaults.standard.set(true, forKey: owedKey(owner))
+        resumeIfOwed()
+    }
+    #else
     static func startAfterImport(owner: String, resuming: Bool) {
         guard SupabaseAuth.storedUserID == owner, !SyncService.hasPendingDisconnect(owner: owner) else { return }
         // Foregrounding resumes both the upload and local Vision. Join the
@@ -211,18 +232,19 @@ enum LibraryPhotoUploader {
             resumeIfOwed()
             return
         }
-        #if WRITTEN_INTERNAL_RECALL
+        #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
         let generation = PhotoManifest.policy + ":" + UUID().uuidString
         #else
         let generation = UUID().uuidString
         #endif
         UserDefaults.standard.set(generation, forKey: generationKey(owner))
-        #if !WRITTEN_INTERNAL_RECALL
+        #if !WRITTEN_INTERNAL_RECALL && !WRITTEN_CAMPUS_STUDENT
         UserDefaults.standard.set(true, forKey: visionKey(owner))
         #endif
         UserDefaults.standard.set(true, forKey: owedKey(owner))
         resumeIfOwed()
     }
+    #endif
 
     static func erase(
         owner: String,
@@ -231,7 +253,7 @@ enum LibraryPhotoUploader {
         guard AccountScope.current == owner, await gate.stopForErasure(owner: owner) else {
             return ("Couldn’t pause photo uploads. Try disconnecting again.", nil)
         }
-        #if WRITTEN_INTERNAL_RECALL
+        #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
         await InternalImport.shared.beginErasure(owner: owner)
         #endif
         let key = uploadedKey(owner)
@@ -240,7 +262,7 @@ enum LibraryPhotoUploader {
         }
         let failure = await reset()
         let localFailure = failure == nil ? eraseStoppedUploads(owner: owner, key: key) : nil
-        #if WRITTEN_INTERNAL_RECALL
+        #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
         await InternalImport.shared.finishErasure(owner: owner)
         #endif
         await gate.finishErasure(owner: owner)
@@ -248,7 +270,10 @@ enum LibraryPhotoUploader {
     }
 
     private static func eraseStoppedUploads(owner: String, key: String) -> String? {
-        #if WRITTEN_INTERNAL_RECALL
+        #if WRITTEN_CAMPUS_STUDENT
+        CampusPhotos.forget(owner: owner)
+        #endif
+        #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
         UserDefaults.standard.removeObject(forKey: "library-photos-pending.\(owner)")
         UserDefaults.standard.removeObject(forKey: "library-final-manifest.\(key)")
         #endif
@@ -283,7 +308,7 @@ enum LibraryPhotoUploader {
         // that quietly, without announcing another connection to the user.
         let time = await BackgroundTime.begin("photo-inventory")
         defer { Task { @MainActor in time.end() } }
-        #if WRITTEN_INTERNAL_RECALL
+        #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
         guard await InternalImport.shared.record(owner: owner) else { return }
         #else
         guard await SupabaseAuth.shared.currentUserID() == owner,
@@ -557,7 +582,7 @@ enum LibraryPhotoUploader {
         #if DEBUG && WRITTEN_PHOTO_TIMING
         let settle = PhotoTiming.start("settle", pass)
         #endif
-        let assets = PhotosDistiller.Inventory.images()
+        let assets = inventoryAssets(owner: userID)
         guard current() else { return }
         if assets.count == 0, await !UIApplication.shared.isProtectedDataAvailable { return }
         let pending = Set(await BackgroundUploads.shared.inFlight(prefix: prefix).map { String($0.dropFirst(prefix.count)) })
@@ -780,7 +805,7 @@ enum LibraryPhotoUploader {
         #endif
         guard current() else { return }
         // A long import can outlive the snapshot that started it.
-        let visible = PhotosDistiller.Inventory.images()
+        let visible = inventoryAssets(owner: userID)
         guard let final = await Self.inventory(visible, scope: scope, receipts: confirmed, collectPlaces: false),
               current() else { return }
         if final.count < max(assets.count, visible.count), await !UIApplication.shared.isProtectedDataAvailable { return }
@@ -890,7 +915,16 @@ enum LibraryPhotoUploader {
         return PhotoTiming.measure("encode", id) { image.jpegData(compressionQuality: 0.72) }
         #else
         guard let image = await PhotoImageRequest.image(asset, edge: edge, mode: .aspectFit) else { return nil }
+        #if WRITTEN_CAMPUS_STUDENT
+        for quality in [CGFloat(0.72), 0.55, 0.35] {
+            if let jpeg = image.jpegData(compressionQuality: quality), jpeg.count <= CampusPhotos.jpegLimit {
+                return jpeg
+            }
+        }
+        return nil
+        #else
         return image.jpegData(compressionQuality: 0.72)
+        #endif
         #endif
     }
 }

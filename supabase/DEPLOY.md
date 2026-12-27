@@ -738,3 +738,15 @@ passed. The [archive function](functions/profile-archive/index.ts) version 1
 requires an exact project publishable key plus an active, scoped ticket.
 A missing key returned 401 and an unknown ticket returned 403. Neither returned
 file bytes. The [release record](../aws/campus/pilot-closed.json) lists open checks.
+
+### Digital-only campus accounts
+
+On 27 December 2026, [checkout](functions/sticker-checkout/index.ts) version 13
+and [the order guard](../aws/campus/profile/digital_notebook.sql) were deployed
+as a handler update and migration `20261227084847_campus_digital_notebook`.
+Do not replay the migration. Routed owners cannot create paid or free orders
+even on legacy clients or after their routes expire. Old complimentary receipts
+remain visible. The private implementation is inaccessible directly to app roles.
+Both deployed source files matched the local versions. All ten closed checks
+passed with no active routes or processing windows. Before enrollment,
+reconcile any existing sandbox intents and verify a routed staging account.

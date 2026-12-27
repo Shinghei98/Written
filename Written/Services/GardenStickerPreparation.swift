@@ -1,7 +1,7 @@
-#if WRITTEN_INTERNAL_RECALL
+#if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
 import Foundation
 
-/// The pilot's finished selections and optional watercolor live with their owner and import.
+/// Legacy internal builds may have a locally prepared sticker file for an import.
 /// These are presentation inputs. They never create or answer claims.
 struct GardenStickerPreparation: Codable {
     let origin: String?
@@ -11,6 +11,11 @@ struct GardenStickerPreparation: Codable {
     // The Nomad writer supplies the finished body for this owner and import.
     var nomadNote: String? = nil
 
+#if WRITTEN_CAMPUS_PROFILE || WRITTEN_CAMPUS_STUDENT
+    // A file left by an earlier install cannot stand in for current consent.
+    // Supplying a local portrait also hides the live pet status and removal UI.
+    static func load(owner: String, importID: UUID) -> (Self?, Data?) { (nil, nil) }
+#else
     private static func baseURL(owner: String, importID: UUID) -> URL? {
         guard let userID = UUID(uuidString: owner) else { return nil }
         return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
@@ -24,5 +29,6 @@ struct GardenStickerPreparation: Codable {
         let portrait = preparation.hasPetWatercolor == true ? try? Data(contentsOf: base.appendingPathExtension("png")) : nil
         return (preparation, portrait)
     }
+#endif
 }
 #endif

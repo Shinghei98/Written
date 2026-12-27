@@ -28,7 +28,7 @@ team=$(awk '/DEVELOPMENT_TEAM = / {gsub(";", "", $3); print $3}' "$plist" | sort
 if [[ "$route" == campus ]]; then
   # Pin the two identities. An older wrapper must not silently claim a new build number.
   [[ "$version" == 89 ]] || { echo "Review the campus build number before release." >&2; exit 1; }
-  version=90
+  version=91
 fi
 plutil -lint "$plist" Written-Info.plist
 echo "Written internal $route build $version from $(git rev-parse --short HEAD)"
@@ -76,6 +76,12 @@ if any(marker not in binary for marker in required + (b"set_grow_notification",)
     sys.exit(f"Missing Grow or {route} Personality support.")
 if any(marker in binary for marker in forbidden + (b"written-photo-timing.csv",)):
     sys.exit(f"Unexpected Personality route or photo timing harness in {route} build.")
+if route == "campus":
+    if b"com.instagram.sharedSticker.backgroundImage" not in binary:
+        sys.exit("Campus archive is missing the Story handoff.")
+    if any(marker in binary for marker in (b"written-toon-", b"stickers.purchase", b"stickers.notebookOffer",
+                                           b"sticker_share_checkout", b"functions/v1/sticker-checkout")):
+        sys.exit("Campus archive includes an order or prepared sticker path.")
 options = dict(method="app-store-connect", destination="upload", teamID=team,
                testFlightInternalTestingOnly=True, manageAppVersionAndBuildNumber=False,
                signingStyle="automatic", uploadSymbols=True)

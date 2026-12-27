@@ -60,13 +60,13 @@ is implemented.
 - The phone requests analysis after Personality, connection summaries and non-photo imports are ready. The updated client takes the photos ready at that point, even if the set is empty. Each tester has a separate queue, key, evidence cache and private report. Pilot participation does not grant training access or publish a profile.
 - Apple Health activity is part of the internal packet. One day and one recorded workout have distinct actions. The hourly bins describe the entire measurement window and share one undated card. Age only contributes to the coverage count. Missing workouts cannot establish inactivity.
 
-## Opt-in AWS profile route for internal builds
+## Opt-in AWS profile route for internal and student builds
 
 The [internal uploader](../../tools/internal_testflight.sh) builds two separate
 variants. The default build 89 retains the existing pilot route. For designated
-cloud testers, `--campus` sets build 90 on the app and its notification extension and adds
-`WRITTEN_CAMPUS_PROFILE` alongside `WRITTEN_INTERNAL_RECALL`. Keep both flags
-out of public releases. The dedicated Written Staging app remains a synthetic
+internal cloud testers, `--campus` now sets build 91 on the app and its notification extension and adds
+`WRITTEN_CAMPUS_PROFILE` alongside `WRITTEN_INTERNAL_RECALL`. Keep the internal flag
+out of student and public releases. The dedicated Written Staging app remains a synthetic
 fixture.
 
 From a clean checkout on a signed-in Mac, verify the selection with
@@ -86,8 +86,30 @@ An unassigned or paused account cannot start analysis. Leave the enrollment
 list empty, budgets closed and schedules off while waiting for model access.
 Uploading a build never grants access to a worker.
 
-Install the [profile admission functions](../../aws/campus/profile/admission.sql)
-and the matching worker and route controls before enabling a test. Use a
+**Student candidate 92** uses only `WRITTEN_CAMPUS_PROFILE` and
+`WRITTEN_CAMPUS_STUDENT`. Debug, staging, timing and internal recall flags
+fail compilation in this configuration. The ordinary public build receives
+neither flag. A student import uses a fresh-ID status read to check for an
+active route before saving a Personality reply or writing the historical
+private import marker. A connection alone never authorizes the worker.
+This check does not replace server-side route, source, budget or consent checks.
+The marker remains required by the current scoped archive protocol. Keep
+desktop selection and publication fenced before assigning any campus route.
+
+Run `python3 -B tools/student_archive.py --check` to check team and version
+pins. The [student archive tool](../../tools/student_archive.py) supports
+`--unsigned` for CI and `--archive` on a clean Mac checkout with existing
+signing assets. It verifies the app and extension, checks for the private
+campus route and Instagram handoff, and rejects legacy processing, internal
+replay settings, local sticker files and order offers. It has no provisioning
+or upload action. A local archive or an unsigned CI result does not establish
+Apple distribution approval. Verify consent, route denial, resume, withdrawal
+and restored user data using a designated external test account, then obtain
+separate release approval before any student invitations.
+
+Check the [profile admission functions](../../aws/campus/profile/admission.sql)
+and the matching worker and route controls before enabling a test. The closed
+pilot already has the admission schema. Do not reinstall it. Use a
 fresh synthetic account excluded from desktop processing. Run
 [the offline checks](../../tools/test_campus_profile.sh) first. On macOS,
 run the following from the repository root with the project's Python 3.12

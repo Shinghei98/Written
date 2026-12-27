@@ -35,7 +35,7 @@ SECRETS = {
 }
 CHECKS = {"logins_disabled_and_limited", "private_worker_grants_exact", "worker_tables_denied",
           "rpc_grants_exact", "controls_rls_enabled", "profile_closed", "artwork_idle",
-          "art_gate_installed", "catalogue_ready"}
+          "art_gate_installed", "digital_notebook_installed", "catalogue_ready"}
 
 
 def admin_target(dsn):

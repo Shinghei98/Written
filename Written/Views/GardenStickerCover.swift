@@ -1,4 +1,4 @@
-#if WRITTEN_INTERNAL_RECALL
+#if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
 import CoreText
 import UIKit
 import SwiftUI
@@ -162,12 +162,17 @@ struct GardenStickerShare: UIViewControllerRepresentable {
 }
 
 enum GardenStickerPanel: Identifiable {
-    case sharing(UIImage), story(UIImage), purchase
+    case sharing(UIImage), story(UIImage)
+#if !WRITTEN_CAMPUS_PROFILE
+    case purchase
+#endif
     var id: String {
         switch self {
         case .sharing: "share"
         case .story: "story"
+#if !WRITTEN_CAMPUS_PROFILE
         case .purchase: "purchase"
+#endif
         }
     }
 }

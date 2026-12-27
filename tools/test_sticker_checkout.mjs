@@ -28,7 +28,8 @@ function fixture(t, options = {}) {
     if (origin === root && pathname === "/auth/v1/user") return Response.json({ id: owner });
     if (origin === root && pathname === "/rest/v1/rpc/sticker_share_checkout") {
       events.at(-1).cart = JSON.parse(init.body);
-      return Response.json(options.cart ?? [{ status: "full_price", total_cents: 349 }]);
+      const result = typeof options.cart === "function" ? options.cart() : options.cart;
+      return Response.json(result ?? [{ status: "full_price", total_cents: 349 }]);
     }
     if (origin !== "https://api.stripe.com") throw Error("Unrecognized service");
     if (pathname.endsWith("/cancel")) return Response.json({ ...intent, status: "canceled" });
@@ -67,7 +68,7 @@ for (const fulfillment of ["pickup", "mail"]) {
         assert.equal(e.headers.get("content-profile"), "api");
       }
     }
-    assert.equal(events.filter(e => e.cart).length, 4);
+    assert.equal(events.filter(e => e.cart).length, 6);
     for (const i of [0, 3]) {
       const [create, read, confirm] = calls.slice(i, i + 3);
       assert.equal(create.pathname, "/v1/payment_intents");
@@ -111,6 +112,30 @@ for (const status of ["discounted", "ordered"]) {
     assert.deepEqual(stripe(events).map(e => e.method), ["GET"]);
   });
 }
+
+test("Digital-only owners cannot start, resume or authorize orders for any pack", async t => {
+  const events = fixture(t, { cart: [{ status: "disabled", total_cents: null }] });
+  for (const request of [base, { ...base, intent: pay.intent }, pay,
+    { ...pay, pack: crypto.randomUUID(), fulfillment: "mail", shipping: address, digitalOnly: false }]) {
+    assert.equal((await send(request, 403)).error, "orders_disabled");
+  }
+  assert.equal(stripe(events).length, 0);
+});
+
+test("Enrollment during an intent lookup stops confirmation", async t => {
+  let checks = 0;
+  const events = fixture(t, { cart: () => ++checks === 1
+    ? [{ status: "full_price", total_cents: 349 }] : [{ status: "disabled" }] });
+  assert.equal((await send(pay, 403)).error, "orders_disabled");
+  assert.deepEqual(stripe(events).map(e => e.method), ["GET"]);
+});
+
+test("Ambiguous cart data cannot authorize a charge", async t => {
+  const events = fixture(t, { cart: [{ status: "full_price", total_cents: 349 }, { status: "disabled" }] });
+  await send(base, 503);
+  await send(pay, 503);
+  assert.equal(stripe(events).length, 0);
+});
 
 test("Unavailable cart fails closed", async t => {
   const events = fixture(t, { cart: [] });

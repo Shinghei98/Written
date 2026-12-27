@@ -2,7 +2,7 @@
   "as_of": "2026-12-27",
   "scope": "Written pilot, us-east-1",
   "mode": "closed",
-  "source_zip_sha256": "58d81f2783322cd0d928500b72725186c8f1e0b2f3287e3417cafea57a48721d",
+  "source_zip_sha256": "afb32353bb7674822513bdebbb229fa3c4087e0283542d73cb883ba5cf25faa7",
   "stacks": {
     "profile": {
       "stack_state": "UPDATE_COMPLETE",
@@ -11,13 +11,8 @@
       "running": 0,
       "pending": 0,
       "task_definitions": 1,
-      "worker_image": "sha256:36b4834aa9403c0e9c1c064b99735d12da44b0ec0846ef500b891b718a84641b",
-      "scan_findings": {
-        "HIGH": 19,
-        "MEDIUM": 41,
-        "LOW": 2,
-        "CRITICAL": 3
-      }
+      "worker_image": "sha256:5601845f6ee9d79860eeddc6ec7716c3ed4ea4666d576d7bb8c1e7ef05591ff5",
+      "scan_findings": {}
     },
     "stickers": {
       "stack_state": "UPDATE_COMPLETE",
@@ -26,12 +21,8 @@
       "running": 0,
       "pending": 0,
       "task_definitions": 2,
-      "worker_image": "sha256:67c7d6bbaa18d887664f3984a19be57822a682a07b9a4cc1e90745e9728992cf",
-      "scan_findings": {
-        "HIGH": 6,
-        "MEDIUM": 24,
-        "CRITICAL": 2
-      }
+      "worker_image": "sha256:c849d837a926bed964f7983536ffb17f98a37d7921de1815bbee940e65becafd",
+      "scan_findings": {}
     }
   },
   "operations": {
@@ -131,7 +122,8 @@
       "profile_closed": true,
       "artwork_idle": true,
       "art_gate_installed": true,
-      "catalogue_ready": true
+      "catalogue_ready": true,
+      "digital_notebook_installed": true
     },
     "profile_archive": {
       "version": 1,
@@ -147,9 +139,14 @@
       "running": 0,
       "held": 0,
       "sticker_tick_fresh": false,
-      "checked_at": "2026-12-27 03:47:56.763749+00",
+      "checked_at": "2026-12-27 08:42:21.69888+00",
       "expired_leases": 0,
-      "timed_out": 0
+      "timed_out": 0,
+      "art_checked_at": "2026-12-27 08:42:29.279985+00",
+      "pet_due": 0,
+      "city_due": 0,
+      "pet_gate_open": false,
+      "city_gate_open": false
     },
     "worker_pairing": {
       "current_versions_unchanged": true,
@@ -161,6 +158,14 @@
       "login_roles_enabled": 0,
       "closed_checks_passed": 9,
       "mode": "PostgreSQL SCRAM verifiers only. No login or worker connection test."
+    },
+    "digital_checkout": {
+      "ledger": "20261227084847_campus_digital_notebook",
+      "sql_file_sha256": "f3f1193d8baf6a465d02036bf1e21a1fef2521f1bd1c3968d6c0ba2ce9ff3219",
+      "handler": 13,
+      "deployed_source_and_helper_verified": true,
+      "existing_routes": 0,
+      "mode": "Digital only for routed accounts. Other accounts retain sandbox checkout."
     }
   },
   "ios": {
@@ -186,8 +191,16 @@
       "foreground_request": false,
       "local_alerts": {
         "environment": "Physical iPhone via iPhone Mirroring, immediate request on sample completion",
-        "home_transition": {"accepted": true, "seen_while_away": false, "seen_on_return": false},
-        "sample_finishing_two_seconds_later": {"accepted": true, "seen_while_away": true, "seen_on_return": true},
+        "home_transition": {
+          "accepted": true,
+          "seen_while_away": false,
+          "seen_on_return": false
+        },
+        "sample_finishing_two_seconds_later": {
+          "accepted": true,
+          "seen_while_away": true,
+          "seen_on_return": true
+        },
         "banner_verified": false
       }
     },
@@ -199,10 +212,32 @@
   },
   "pending": [
     "Bedrock live approval and a restricted canary",
-    "Review the minimal-verified.json candidates, verify the actual release digests and repeat ECR scans before any approved promotion",
     "Supply dedicated pilot artwork keys before enabling artwork",
-    "Assign an inbox operator and verify live application queue health",
+    "Assign an inbox operator and check active workload metrics at cutover",
     "Update the Mac supervisor before assigning owners",
-    "Verify campus APNs, live processing capacity, withdrawal and Apple Pay on hardware"
-  ]
+    "Verify campus APNs, live processing capacity and withdrawal on hardware. Physical orders deferred"
+  ],
+  "previous_installation": {
+    "source_zip_sha256": "58d81f2783322cd0d928500b72725186c8f1e0b2f3287e3417cafea57a48721d",
+    "stacks": {
+      "profile": {
+        "worker_image": "sha256:36b4834aa9403c0e9c1c064b99735d12da44b0ec0846ef500b891b718a84641b",
+        "scan_findings": {
+          "HIGH": 19,
+          "MEDIUM": 41,
+          "LOW": 2,
+          "CRITICAL": 3
+        }
+      },
+      "stickers": {
+        "worker_image": "sha256:67c7d6bbaa18d887664f3984a19be57822a682a07b9a4cc1e90745e9728992cf",
+        "scan_findings": {
+          "HIGH": 6,
+          "MEDIUM": 24,
+          "CRITICAL": 2
+        }
+      }
+    }
+  },
+  "release_evidence": "release-verified.json"
 }

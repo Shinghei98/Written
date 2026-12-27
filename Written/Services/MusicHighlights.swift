@@ -323,7 +323,7 @@ enum MusicHighlights {
             : "\(title)|\(performer)"
     }
 
-    #if WRITTEN_INTERNAL_RECALL
+    #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
     /// Count recordings chosen for a library or returned as repeat listening.
     /// Pool tags across duplicate imports before computing any genre share.
     static func stickerTracks(in records: [DistilledRecord]) -> [GardenMusicSticker.Track] {
