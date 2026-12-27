@@ -91,10 +91,17 @@ struct CampusProfileControl: View {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Allow cloud analysis?").font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 Text("For this import, Written will send your saved reply, connected records and previous confirmations to AWS in the United States. AI models on Amazon Bedrock will create your private Memories and questions and may suggest a hometown.")
-                Text("Permission lasts up to two hours for this import. You can decline and keep your existing connections.")
+                Text("Permission lasts up to two hours for this import. Your saved data stays in your account after that. You can decline and keep your connections.")
                 Text("Sources for this import").font(.headline)
                 ForEach(scope.sources, id: \.self) { source in
-                    Text(sourceLabel(source))
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(sourceLabel(source))
+                        #if WRITTEN_CAMPUS_STUDENT
+                        if let detail = CampusConnectionReview.details[source] {
+                            Text(detail).font(.subheadline).foregroundStyle(GardenPalette.softInk)
+                        }
+                        #endif
+                    }
                 }
                 if scope.sources.contains("photos") {
                     #if WRITTEN_CAMPUS_STUDENT
@@ -106,7 +113,7 @@ struct CampusProfileControl: View {
                 if scope.sources.contains("health") {
                     Text("Includes Apple Health activity summaries and workouts.")
                 }
-                Text("You can stop pending analysis in Grow. Stopping can’t undo a request already sent. To remove your imports, use Disconnect all.")
+                Text("Tap Stop analysis in Grow to withdraw while work is pending. Requests already sent can’t be recalled. Disconnect all removes imported records and starts file cleanup.")
                     .font(.footnote).foregroundStyle(GardenPalette.softInk)
                 Button("Allow this analysis") {
                     guard canApprove else { return }
@@ -125,6 +132,62 @@ struct CampusProfileControl: View {
         }
         .background(GardenPalette.card.ignoresSafeArea())
         .presentationDragIndicator(.visible)
+    }
+}
+#endif
+
+#if WRITTEN_CAMPUS_STUDENT
+/// Keep the second step in the existing picker. Only the outer sheet’s
+/// onDismiss starts OAuth, system access or the separate photo selection.
+struct CampusConnectionPicker: View {
+    let modality: Modality
+    @ObservedObject var viewModel: DistillViewModel
+    let owner: String
+    let onChoose: (String) -> Void
+    @State private var review: CampusConnectionReview?
+
+    var body: some View {
+        if let review {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Connect \(Modality.displayName(forSource: review.source))?")
+                        .font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                    Text(review.records)
+                    if review.savesLogin {
+                        Text("Written can keep your login in this iPhone’s Keychain for reconnecting. Sign out or use Disconnect all to remove it.")
+                    }
+                    Text("Written saves imported records and may keep copies of source data with your account in Supabase in the United States. You’ll choose separately whether to use AI to build your profile.")
+                    Text("This connection is optional. Disconnect all removes imported records and starts file cleanup.")
+                    Link("Privacy Policy", destination: URL(string: "https://written-stl.com/en-us/privacy/")!)
+                    Button("Connect and save") {
+                        guard !viewModel.isDisconnectingAll,
+                              review.canConnect(currentOwner: AccountScope.current,
+                                                available: SourceAvailability.sources(for: modality)) else { return }
+                        onChoose(review.source)
+                    }
+                    .buttonStyle(PressShrinkButtonStyle(fill: GardenPalette.ink, foreground: GardenPalette.card))
+                    .accessibilityIdentifier("campus.connection.confirm")
+                    Button("Back") { self.review = nil }
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .padding(24)
+                .foregroundStyle(GardenPalette.ink)
+            }
+            .background(GardenPalette.card.ignoresSafeArea())
+            .preferredColorScheme(.light)
+            .presentationDetents([.large])
+            .presentationDragIndicator(.visible)
+        } else {
+            let picker = SourcePickerSheet(modality: modality, viewModel: viewModel) { source in
+                guard owner == AccountScope.current else { return }
+                if source == "photos" {
+                    onChoose(source)
+                } else {
+                    review = CampusConnectionReview(source: source, owner: owner)
+                }
+            }
+            picker.presentationDetents([.height(picker.detentHeight + 32), .large])
+        }
     }
 }
 #endif

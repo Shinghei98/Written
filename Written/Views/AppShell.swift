@@ -357,7 +357,10 @@ struct AppShell: View {
         .task {
             await viewModel.refreshOrderArchives()
             await RawArchive.shared.flushReplayArchives()
+            // Campus imports require a new choice. Resume only unfinished transfers.
+            #if !WRITTEN_CAMPUS_STUDENT
             viewModel.refreshDuolingoIfDue()
+            #endif
         }
         .onReceive(NotificationCenter.default.publisher(for: RawArchive.orderArchiveChanged)) { _ in
             Task { @MainActor in await viewModel.refreshOrderArchives() }
@@ -495,8 +498,10 @@ struct AppShell: View {
             if phase == .active {
                 returnedToApp()
                 viewModel.resumeDisconnectIfNeeded()
+                #if !WRITTEN_CAMPUS_STUDENT
                 viewModel.refreshStreamingIfDue()
                 viewModel.importSafariIfDelivered()
+                #endif
                 Task(priority: .utility) {
                     #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
                     await resumeInternalImport()

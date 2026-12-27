@@ -19,8 +19,9 @@ struct CampusPhotoSheet: View {
             VStack(alignment: .leading, spacing: 18) {
                 Text("Choose photos for Written").font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 Text("Photos are optional. Select up to \(CampusPhotos.limit) still images. Only the photos you choose here will be uploaded, even if you give Written full access.")
-                Text("Written saves smaller copies in private US storage, up to 1 MB each. They may include dates, favorite status and place names. You can remove your imports with Disconnect all.")
-                Text("You’ll review cloud analysis separately. Photos still uploading when you approve it won’t be included. You can choose photos again for a later import.")
+                Text("Tap Upload to save smaller JPEG copies in your Supabase account storage in the United States, up to 1 MB each. These may include dates, favorite status, image size and type.")
+                Text("For photos with location data, Written can use Apple’s map and location services to save a neighborhood, nearby places and distances.")
+                Text("You’ll review AI analysis separately. It leaves out unfinished uploads. Choosing new photos won’t remove earlier copies. Use Disconnect all to start removing your imports.")
                 PhotosPicker(selection: $picks, maxSelectionCount: CampusPhotos.limit,
                              matching: .images, photoLibrary: .shared()) {
                     Label(picks.isEmpty ? "Choose photos" : "Edit selection", systemImage: "photo.on.rectangle")

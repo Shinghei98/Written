@@ -19,6 +19,55 @@ enum CampusEnrollment: LocalizedError {
     }
 }
 
+/// Notices cover one explicit connection on the account that opened Grow.
+/// The photos and Personality sheets have their own final save controls.
+/// A restored source can be described during review without being offered.
+struct CampusConnectionReview {
+    let owner: String
+    let source: String
+    let records: String
+
+    static let details = [
+        "apple_music": "Music, playlists, ratings, recommendations and recent listening, including songs and play counts from your device library.",
+        "music_library": "Songs, artists, genres and play counts from your device library.",
+        "apple_podcasts": "Shows and episodes in the media library on this device.",
+        "youtube": "Channel subscriptions, liked videos, playlists and their contents, including titles and channel names.",
+        "crunchyroll": "Viewing history for your chosen profile, including titles and watch dates when available.",
+        "prime_video": "Viewing activity, titles and lists from your Prime Video profile. This may use your Amazon sign-in.",
+        "apple_calendar": "Calendar events, including synced calendars, titles, dates, locations, notes, links and organizers. These may include other people’s information.",
+        "google_calendar": "Calendar names and events, including titles, dates, locations, organizers and links. These may include other people’s information.",
+        "outlook_calendar": "Calendar names, event titles and times, categories, availability, privacy and recurrence settings.",
+        "amazon": "Order history, including products, links and purchase dates when available.",
+        "duolingo": "Public profile, username, bio, courses, progress, achievements and activity streaks.",
+        "steam": "Public profile, Steam ID, games you own or recently played, and playtime.",
+        "twitch": "Profile, followed channels, follow dates and information about their streams.",
+        "chewy": "Saved pet profiles, including available pet photos, names, breeds, birthdays and weights, and products you’ve bought.",
+        "petco": "Saved pet details and purchase history, including product names and links.",
+        "netflix": "Saved viewing history from an earlier connection.",
+        "petsmart": "Saved pet profiles and purchase history from an earlier connection.",
+        "twitter": "Previously imported follows, liked posts, bookmarks, posts and replies.",
+        "chatgpt": "Your pasted reply, including any writing guide you kept.",
+        "photos": "Your selected photos and available dates, favorites, image details and place labels."
+    ]
+
+    init?(source: String, owner: String) {
+        guard UUID(uuidString: owner) != nil, let records = Self.details[source],
+              !["music_library", "chatgpt", "photos", "netflix", "petsmart", "twitter"].contains(source)
+        else { return nil }
+        self.owner = owner
+        self.source = source
+        self.records = records
+    }
+
+    var savesLogin: Bool {
+        ["amazon", "prime_video", "crunchyroll", "chewy", "petco"].contains(source)
+    }
+
+    func canConnect(currentOwner: String, available: [String]) -> Bool {
+        owner == currentOwner && available.contains(source)
+    }
+}
+
 /// Student-only import policy. Never infer a selection from full PhotoKit
 /// access or from an upload started by an older internal build.
 struct CampusPhotos {

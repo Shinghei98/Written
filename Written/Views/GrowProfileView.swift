@@ -118,6 +118,9 @@ struct GrowProfileView: View {
     /// What the picker was asked for, held between the tap and the sheet
     /// finishing its dismissal. See the `.sheet`'s `onDismiss`.
     @State private var chosenSource: String?
+    #if WRITTEN_CAMPUS_STUDENT
+    @State private var campusPickerOwner: String?
+    #endif
 
     /// The tree currently on screen, which lags the view model's by one
     /// watering: the new shape must not appear until the can has poured, or the
@@ -921,6 +924,14 @@ struct GrowProfileView: View {
                     try await savePersonality(reply, provider: provider, owner: owner)
                 }
             } else {
+                #if WRITTEN_CAMPUS_STUDENT
+                if let owner = campusPickerOwner {
+                    CampusConnectionPicker(modality: modality, viewModel: viewModel, owner: owner) { source in
+                        chosenSource = source
+                        pickedModality = nil
+                    }
+                }
+                #else
                 // Built once so the detent and the content agree on how many rows
                 // there are — asking the sheet for 280pt regardless left a
                 // single-app modality in a half-empty card.
@@ -933,6 +944,7 @@ struct GrowProfileView: View {
                     }
                 )
                 sheet.presentationDetents([.height(sheet.detentHeight)])
+                #endif
             }
         }
     }
@@ -2094,8 +2106,16 @@ struct GrowProfileView: View {
 
     private func startChosenSource() {
         personalitySheetOwner = nil
+        #if WRITTEN_CAMPUS_STUDENT
+        let owner = campusPickerOwner
+        campusPickerOwner = nil
+        #endif
         guard let source = chosenSource else { return }
         chosenSource = nil
+        #if WRITTEN_CAMPUS_STUDENT
+        // Never apply a source choice to an account that signed in during dismissal.
+        guard owner == AccountScope.current, !viewModel.isDisconnectingAll else { return }
+        #endif
 
         // **Health is asked what its data is *for* before iOS is asked whether
         // it may be read.** Two different questions: HealthKit's sheet grants
@@ -2143,6 +2163,9 @@ struct GrowProfileView: View {
             return
         }
 #endif
+        #if WRITTEN_CAMPUS_STUDENT
+        campusPickerOwner = AccountScope.current
+        #endif
         pickedModality = modality
         // Remembered here rather than worked out when the distillation starts:
         // by then the only thing left to go on is `nextModality`, which is a
@@ -3222,7 +3245,11 @@ struct SourcePickerSheet: View {
         switch sources.count {
         case 0 where !modality.plannedApps.isEmpty: return "Coming soon."
         case 0: return "Nothing here can be connected from this device."
+        #if WRITTEN_CAMPUS_STUDENT
+        case 1: return "Review what you’ll share before connecting."
+        #else
         case 1: return "One tap, and the branch starts growing."
+        #endif
         case 2: return "Either one grows the branch. Both grow it further."
         default: return "Any one grows the branch. Each more grows it further."
         }

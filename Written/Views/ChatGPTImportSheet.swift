@@ -33,8 +33,13 @@ private struct PersonalityImportSheet: View {
     @State private var isSaving = false
 
     private var instructions: String {
+        #if WRITTEN_CAMPUS_STUDENT
+        if opened { return "Copy the reply you want to save from \(provider.name)." }
+        return "We’ll fill in the prompt. Tap Send in \(provider.name), copy your reply, then come back here."
+        #else
         if opened { return "Copy your reply in \(provider.name), then tap Paste here to connect." }
         return "We’ll fill in the prompt. Tap Send in \(provider.name), copy the reply, then come back and tap Paste."
+        #endif
     }
 
     var body: some View {
@@ -72,6 +77,13 @@ private struct PersonalityImportSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
+                #if WRITTEN_CAMPUS_STUDENT
+                Text("Paste and save uploads your reply to your Written account in Supabase in the United States. Remove sensitive details or the writing guide in section 3 before copying.")
+                Text("You’ll review AI analysis separately in Grow. Use Disconnect all to remove your imports.")
+                    .font(.subheadline)
+                    .foregroundStyle(GardenPalette.softInk)
+                #endif
+
                 if let errorMessage {
                     Label(errorMessage, systemImage: "exclamationmark.circle")
                         .font(.subheadline.weight(.medium))
@@ -91,10 +103,12 @@ private struct PersonalityImportSheet: View {
                     pasteButton
                 }
 
+                #if !WRITTEN_CAMPUS_STUDENT
                 Label("Written saves your reply privately. You can remove the writing guide in section 3 before pasting.", systemImage: "lock.fill")
                     .font(.footnote)
                     .foregroundStyle(GardenPalette.muted)
                     .fixedSize(horizontal: false, vertical: true)
+                #endif
             }
             .foregroundStyle(GardenPalette.ink)
             .padding(22)
@@ -103,7 +117,11 @@ private struct PersonalityImportSheet: View {
         .interactiveDismissDisabled(isSaving)
         .background(GardenPalette.card.ignoresSafeArea())
         .preferredColorScheme(.light)
+        #if WRITTEN_CAMPUS_STUDENT
+        .presentationDetents([.large])
+        #else
         .presentationDetents([.height(errorMessage == nil ? 420 : 494), .large])
+        #endif
         .presentationDragIndicator(.hidden)
     }
 
@@ -138,6 +156,14 @@ private struct PersonalityImportSheet: View {
         .accessibilityIdentifier("\(provider.rawValue).open")
     }
 
+    private var pasteLabel: LocalizedStringKey {
+        #if WRITTEN_CAMPUS_STUDENT
+        return "Paste and save"
+        #else
+        return "Paste"
+        #endif
+    }
+
     private var pasteButton: some View {
         Button {
             guard !isSaving else { return }
@@ -148,7 +174,7 @@ private struct PersonalityImportSheet: View {
             // asynchronous item-provider callback could lose the reply.
             pasteReply(UIPasteboard.general.string)
         } label: {
-            Label("Paste", systemImage: "doc.on.clipboard")
+            Label(pasteLabel, systemImage: "doc.on.clipboard")
                 .frame(maxWidth: .infinity, minHeight: 48)
                 .contentShape(Rectangle())
         }
