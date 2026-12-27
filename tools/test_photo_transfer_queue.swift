@@ -3,17 +3,18 @@ import Foundation
 
 @main
 enum PhotoTransferQueueTests {
-    static let total = 5_001
 
     /// The consumer owns the pending files while the producer is suspended.
     /// Give the producer every wake together, as iOS can do on a relaunch.
     private actor Transfers {
+        private let total: Int
         private var pending: [Int]
         private var received: Set<Int> = []
         private var peak: Int
         private let events = AsyncStream<Int>.makeStream()
 
-        init(recovered: Int) {
+        init(recovered: Int, total: Int) {
+            self.total = total
             pending = Array(0..<recovered)
             peak = recovered
         }
@@ -38,14 +39,14 @@ enum PhotoTransferQueueTests {
                 queue.changed()
                 if received.count == total { break }
             }
-            precondition(peak == 128 && received == Set(0..<total))
+            precondition(peak == min(total, 128) && received == Set(0..<total))
         }
     }
 
-    static func main() async {
-        for recovered in [0, 64, 128] {
+    static func exercise(total: Int) async {
+        for recovered in [0, 64, 128] where recovered <= total {
             let queue = PhotoTransferQueue()
-            let session = Transfers(recovered: recovered)
+            let session = Transfers(recovered: recovered, total: total)
             async let consumer: Void = session.drain(queue)
             for start in stride(from: recovered, to: total, by: PhotoTransferQueue.window) {
                 let batch = start..<min(start + PhotoTransferQueue.window, total)
@@ -57,7 +58,10 @@ enum PhotoTransferQueueTests {
             precondition(empty)
             await consumer
         }
+    }
 
+    static func main() async {
+        for count in [0, 1, 25, 128, 501, 5_001] { await exercise(total: count) }
         // A receipt arrives inside the occupancy read, before next() starts.
         let queue = PhotoTransferQueue()
         var checks = 0
@@ -83,6 +87,6 @@ enum PhotoTransferQueueTests {
         producer.cancel()
         let continued = await producer.value
         precondition(!continued)
-        print("\(total) unique uploads passed from 0, 64 and 128 recovered tasks. Wake races and cancellation passed.")
+        print("PASS transfer queue for 0, 1, 25, 128, 501 and 5,001 items. Resume, wake races and cancellation passed.")
     }
 }

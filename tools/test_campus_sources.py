@@ -1,0 +1,94 @@
+"""Keep the student disclosure inventory aligned with the protocol. No network."""
+from pathlib import Path
+import re
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def read(name):
+    return (ROOT / name).read_text(encoding="utf-8")
+
+
+class CampusSources(unittest.TestCase):
+    def test_all_identifiers_accounted_for_once(self):
+        client = read("Written/Services/CampusProfile.swift")
+        sql = read("aws/campus/profile/admission.sql")
+        rows = read("docs/CAMPUS-SOURCES.md").split("## What the source list means")[1]
+        groups = {}
+        for line in rows.splitlines():
+            if line.startswith("| ") and line.count("|") == 4:
+                _, title, sources, _, _ = line.split("|")
+                groups[title.strip()] = re.findall(r"`([a-z_]+)`", sources)
+        listed = [source for items in groups.values() for source in items]
+        swift_sources = re.findall(r'"([a-z_]+)"', client.split('static let supported: Set<String> = [')[1].split(']')[0])
+        sql_sources = re.findall(r"'([a-z_]+)'", sql.split("allowed_sources <@ array[")[1].split("]")[0])
+        self.assertGreater(len(listed), 0)
+        self.assertCountEqual(listed, swift_sources)
+        self.assertCountEqual(listed, sql_sources)
+        excluded = re.search(r'selected\.isDisjoint\(with: \[([^\]]+)\]', client)
+        self.assertIsNotNone(excluded)
+        self.assertCountEqual(groups["Excluded from student analysis"], re.findall(r'"([a-z_]+)"', excluded[1]))
+
+    def test_analysis_policy_and_photo_limits(self):
+        doc = read("docs/CAMPUS-SOURCES.md")
+        policy = re.search(r'static let policy = "([^"]+)"', read("Written/Services/CampusProfile.swift"))[1]
+        sql = read("aws/campus/profile/admission.sql")
+        self.assertIn(f"policy='{policy}'", sql)
+        self.assertIn(f"`{policy}`", doc)
+        self.assertIn("interval '2 hours'", sql)
+        self.assertIn("up to two hours", doc)
+        limits = read("Written/Services/CampusEnrollment.swift").split("struct CampusPhotos {")[1]
+        count, size = (int(re.search(rf"static let {key} = ([0-9_]+)", limits)[1])
+                       for key in ("limit", "jpegLimit"))
+        self.assertIn(f"up to {count} still images per selection", doc)
+        self.assertIn(f"up to {size / 1_000_000:g} MB each", doc)
+
+    def test_invitation_required_at_connection_and_retry(self):
+        model = read("Written/ViewModels/DistillViewModel.swift")
+        sync = read("Written/Services/SyncService.swift")
+        raw = read("Written/Services/RawArchive.swift")
+        for source, function, action in (
+            (model, "distill(source:", "dispatchDistill(source:"),
+            (sync, "importRoot(owner:", "ImportStorage.root(owner:"),
+            (raw, "flushReplayArchives()", "await upload("),
+        ):
+            with self.subTest(function=function):
+                body = source.split("func " + function, 1)[1].split("\n    }", 1)[0]
+                check = body.index("try await CampusEnrollment.requireActiveRoute(owner: owner)")
+                self.assertIn("#if WRITTEN_CAMPUS_STUDENT", body[:check])
+                self.assertLess(check, body.index(action))
+
+    def test_student_build_excludes_legacy_data_and_publication(self):
+        model = read("Written/ViewModels/DistillViewModel.swift")
+        sync = read("Written/Services/SyncService.swift")
+        raw = read("Written/Services/RawArchive.swift")
+        for source, name in ((model, "distillHealth"), (model, "publishDiscoveryCard"),
+                             (model, "retryPendingHealthReplay"), (sync, "flushHealthReplay")):
+            with self.subTest(name=name):
+                body = source.split("func " + name + "(", 1)[1].split("\n    }", 1)[0]
+                self.assertTrue(body.split("{", 1)[1].strip().startswith("#if !WRITTEN_CAMPUS_STUDENT"))
+                self.assertTrue(body.strip().endswith("#endif"))
+        self.assertEqual(sync.count('guard source != "health", source != "location"'), 2)
+        self.assertIn('source != "health", source != "location"', model)
+        export = raw.split("private func permittedReplaySource", 1)[1].split("return source", 1)[0]
+        self.assertIn("#if WRITTEN_CAMPUS_STUDENT", export)
+        self.assertIn("return nil", export)
+
+    def test_release_binary_checks_the_text_entry_and_location_row(self):
+        from tools import student_archive
+        self.assertIn(b"campus.continuePersonality", student_archive.REQUIRED)
+        self.assertIn(b"Set your location", student_archive.FORBIDDEN)
+        grow = read("Written/Views/GrowProfileView.swift")
+        self.assertIn('accessibilityIdentifier("campus.continuePersonality")', grow)
+        self.assertIn('"Continue with text only"', grow)
+
+    def test_local_references(self):
+        for path in re.findall(r'\]\(([^)]+)\)', read("docs/CAMPUS-SOURCES.md")):
+            if not path.startswith(("https://", "mailto:")):
+                self.assertTrue((ROOT / "docs" / path).is_file(), path)
+
+
+if __name__ == "__main__":
+    unittest.main()

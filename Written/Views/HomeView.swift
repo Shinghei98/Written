@@ -135,6 +135,7 @@ struct DashboardTab: View {
                 lift = 0
                 isShowingProfiles = false
             }
+            #if !WRITTEN_CAMPUS_STUDENT
             // The district row is meant to be there without being asked for, so
             // the fix is taken when this screen is first *looked at* — not when
             // it is first mounted, which `AppShell` does for all five tabs at
@@ -150,6 +151,7 @@ struct DashboardTab: View {
                 guard isVisible, !viewModel.isHydrating else { return }
                 viewModel.captureLocationIfNeeded()
             }
+            #endif
 #if DEBUG
             // `-screen profiles` on the launch line; see `DebugLaunch`. The
             // dashboard itself is now `-tab dashboard` and needs no delay.

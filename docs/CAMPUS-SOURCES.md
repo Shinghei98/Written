@@ -1,0 +1,39 @@
+# Campus source review · 8a
+
+Reviewed the December 27, 2026 student candidate based on `ab23813`. The copy below is a draft. It changes no public policy or account access. Keep enrollment closed.
+
+## Student copy for review
+
+**Before connecting.** Joining is optional. Written saves the information you connect and your pasted Personality reply in your account using Supabase in the United States. Some connections also save copies of source records. Saving happens before you decide about AI analysis. Review the information on each connection screen and leave out anything you do not want to share. Avoid other people’s private information.
+
+**Optional photos.** Choose up to 25 still images per selection and tap Upload. Written saves smaller JPEG copies, up to 1 MB each. The upload may include dates, favorite status, image dimensions and type. For photos with location information, Written can use Apple’s location and map services to estimate the neighborhood, nearby venues and distances. A new selection does not erase earlier uploads. Photos still uploading when you approve an analysis are left out of that analysis.
+
+**Before analysis.** Review the connections listed in Grow. If you choose Allow this analysis, Written uses Amazon Bedrock in the United States to process your saved reply, records from the listed connections, previous confirmations and eligible photos. AI can read text in pictures, including screenshots. It prepares Memories and questions and may suggest a hometown. Check the results and correct mistakes. Choose Not now to keep your connections without starting analysis.
+
+**Stopping and removing data.** Permission to analyze this import lasts up to two hours. That limit applies to processing. Saved files may remain afterward. Use Stop analysis in Grow to withdraw a pending request. A request already sent cannot be recalled. Use Disconnect all to remove imported records and start file cleanup. For help, contact [Written support](mailto:hello@written-stl.com).
+
+**If enabled.** Custom art uses OpenAI separately. City stamps use a place name and can be reused for the same city. A pet painting uses the eligible photo or description you approve. Opening an Instagram draft passes your design to Instagram. You choose whether to publish. The campus notebook is digital only.
+
+## What the source list means
+
+The [client](../Written/Services/CampusProfile.swift) and [database](../aws/campus/profile/admission.sql) recognize the following identifiers under `campus-profile-us-v1`. The server requires the exact connected set apart from the user profile record. Each route must separately allow every requested source. Technical support does not grant permission. Only approve documented sources for each cohort.
+
+| Group | Identifiers | Release check |
+| --- | --- | --- |
+| Personality | `chatgpt` | The pasted ChatGPT, Claude or Gemini reply uses one storage identifier. Verify provider attribution. |
+| Calendar | `apple_calendar`, `google_calendar`, `outlook_calendar` | Check titles, times, notes, locations and synced calendars. Review third-party fields before upload. |
+| Media | `apple_music`, `music_library`, `apple_podcasts`, `youtube`, `crunchyroll`, `prime_video` | Apple Music can add the device music library. Review both permissions and which activity records each provider allows. |
+| Lifestyle | `amazon`, `photos` | Explain order history and the photo controls separately. Verify zero photos, limited access and iCloud retries. |
+| Interests and games | `duolingo`, `steam`, `twitch` | Review activity, progress, libraries and follows before including them. |
+| Pets | `chewy`, `petco` | Check eligibility separately from retailer purchases. Use Chewy for the fresh pet test. |
+| Hidden in new student connections | `netflix`, `petsmart`, `twitter` | Test restored accounts and outstanding uploads from earlier builds. Keep new connections off. |
+| Excluded from student analysis | `health`, `location` | Exclude from server route grants. Check both new and restored accounts. Photo place labels need separate review. |
+
+## Release decisions and verification
+
+- **Before collection.** The student client checks invitation status when connecting and rechecks before uploads. [Saving a reply](../Written/ViewModels/DistillViewModel.swift) and [uploading photos](../Written/Views/CampusPhotoSheet.swift) precede [analysis consent](../Written/Views/CampusProfileControl.swift). Confirm source-specific permission and server enforcement for each connection. Test [archive retries](../Written/Services/RawArchive.swift) after upgrade, sign-out and withdrawal with staged files. Student builds skip old internal activity files and [Health retries](../Written/Services/SyncService.swift). The legacy API and Supabase archives use different paths.
+- **Declining sources.** [Grow](../Written/Views/GrowProfileView.swift) now offers a direct path to Personality for students without requiring other branches. The student build omits [automatic location](../Written/Views/HomeView.swift), [manual pinning](../Written/Views/DashboardView.swift) and the matching radius prompt. Hometown and place labels from selected photos are separate. Verify that a fresh invited account can finish with text alone on the signed candidate and that older records cannot accidentally expand its scope.
+- **Audience.** The student build skips [automatic discovery card publication](../Written/ViewModels/DistillViewModel.swift). This leaves old cards and [social navigation](../Written/Views/AppShell.swift) unchanged. Decide whether social features are offered under 8f. [Discovery cards](../Written/Services/DiscoveryCardService.swift) can include interests, display name, age, district and profile photo paths. Verify reading and writing from a second account and confirm the visibility choice before publication.
+- **Before publication.** Approve retention and deletion intervals for source copies, [photo locations](../Written/Services/PhotoPlaces.swift), generated results, provider requests and backups. Confirm provider settings, training exclusions, contact ownership and any separate art choices. Add the verified terms to the notice, [website](../web/en-us/privacy/index.html), store disclosures and [release plan](CAMPUS-AWS.md). The website currently describes server photo copies for internal testers and describes OpenAI for profile assistance. Neither describes this student path completely.
+
+Run `python3 -B -m unittest tools.test_campus_sources` to compare this inventory with the Swift and SQL contracts and photo limits. A passing comparison cannot verify account eligibility, provider terms or real device behavior.

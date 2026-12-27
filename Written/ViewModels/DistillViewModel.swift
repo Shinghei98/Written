@@ -444,8 +444,30 @@ final class DistillViewModel: ObservableObject {
     /// grace everywhere else), ended the moment its status stops running.
     func distill(source: String) {
         guard !isDisconnectingAll else { return }
+        #if WRITTEN_CAMPUS_STUDENT
+        guard let owner = SupabaseAuth.storedUserID, owner == AccountScope.current,
+              source != "health", source != "location" else { return }
+        let generation = distillationCleared
+        Task {
+            do { try await CampusEnrollment.requireActiveRoute(owner: owner) }
+            catch {
+                guard !Task.isCancelled, AccountScope.current == owner,
+                      generation == distillationCleared, !isDisconnectingAll else { return }
+                saveError = error is CampusEnrollment
+                    ? CampusEnrollment.unavailable.localizedDescription
+                    : "Couldn’t check your invitation. Check your connection and try again."
+                return
+            }
+            guard !isDisconnectingAll, generation == distillationCleared,
+                  owner == SupabaseAuth.storedUserID, owner == AccountScope.current,
+                  !status(for: source).isRunning else { return }
+            dispatchDistill(source: source)
+            keepGoingOffScreen(source)
+        }
+        #else
         dispatchDistill(source: source)
         keepGoingOffScreen(source)
+        #endif
     }
 
     /// Sources read inside a hidden web page, which iOS freezes off screen —
@@ -489,7 +511,9 @@ final class DistillViewModel: ObservableObject {
         switch source {
         case "youtube": distillYouTube()
         case "apple_music": distillAppleMusic()
+        #if !WRITTEN_CAMPUS_STUDENT
         case "health": distillHealth()
+        #endif
         case "apple_podcasts": distillPodcasts()
         case "apple_calendar": distillCalendar()
         case "google_calendar": distillGoogleCalendar()
@@ -1521,6 +1545,7 @@ final class DistillViewModel: ObservableObject {
     /// in Health, come back and tap. Blocking the retry breaks precisely the
     /// person who did what they were told.
     func distillHealth() {
+        #if !WRITTEN_CAMPUS_STUDENT
         guard !healthStatus.isRunning, !isDisconnectingAll else { return }
         healthStatus = .running
         // Stamped here, on the main actor, at the moment the tap is handled —
@@ -1562,6 +1587,7 @@ final class DistillViewModel: ObservableObject {
                 healthStatus = .failed(message: error.localizedDescription)
             }
         }
+        #endif
     }
 
     /// The HealthKit rows that outlive the distillation that produced them.
@@ -2364,6 +2390,7 @@ final class DistillViewModel: ObservableObject {
     }
 
     private func queueMissingHealthSummaries(from snapshot: RestoreService.Snapshot, owner: String) {
+        #if !WRITTEN_CAMPUS_STUDENT
         guard SupabaseAuth.storedUserID == owner, !isDisconnectingAll,
               snapshot.connectedSources.contains("health") else { return }
         let missing = PendingHealthReplayStore.missingSummaries(local: records, cloud: snapshot.records)
@@ -2376,10 +2403,12 @@ final class DistillViewModel: ObservableObject {
         } catch {
             syncFailure = "Couldn't queue the missing Apple Health summaries."
         }
+        #endif
     }
 
     /// Retry previously captured activity without invoking HealthKit.
     func retryPendingHealthReplay() async {
+        #if !WRITTEN_CAMPUS_STUDENT
         guard !isDisconnectingAll, let owner = SupabaseAuth.storedUserID,
               let store = try? PendingHealthReplayStore.forAccount(owner) else { return }
         do {
@@ -2390,6 +2419,7 @@ final class DistillViewModel: ObservableObject {
         } catch {
             syncFailure = "Couldn't read the saved Apple Health upload."
         }
+        #endif
     }
 
     /// Pushes the derived health figures on their own.
@@ -2399,6 +2429,7 @@ final class DistillViewModel: ObservableObject {
     /// the records too. Striking off a sport now changes the figures without
     /// touching a single record, so it needs its own way up.
     private func syncLifestyle() {
+        #if !WRITTEN_CAMPUS_STUDENT
         let chronotype = self.chronotype
         let sports = self.sports
         let hourly = self.hourlyActivity
@@ -2414,6 +2445,7 @@ final class DistillViewModel: ObservableObject {
                 expectedOwner: owner
             )
         }
+        #endif
     }
 
     /// Struck-off entries follow the records up, so the server knows what the
@@ -2763,6 +2795,7 @@ final class DistillViewModel: ObservableObject {
     /// the second question asked as well, and it is the one that is easy to
     /// forget, because nothing in the schema or the type system asks it.
     func publishDiscoveryCard() {
+        #if !WRITTEN_CAMPUS_STUDENT
         guard let name = SupabaseAuth.shared.firstName, !name.isEmpty else { return }
 
         let age = identity.age
@@ -2869,6 +2902,7 @@ final class DistillViewModel: ObservableObject {
                 }
             }
         }
+        #endif
     }
 
     /// Photographs changed on the dashboard, owed to the server.
@@ -3047,6 +3081,7 @@ final class DistillViewModel: ObservableObject {
         photoBackgroundTask = .invalid
     }
 
+    #if !WRITTEN_CAMPUS_STUDENT
     /// One location fix, the first time the dashboard needs it.
     ///
     /// Not part of a distillation run: nothing else asks for a permission when a
@@ -3072,6 +3107,7 @@ final class DistillViewModel: ObservableObject {
         }
     }
 
+    #endif
     /// A birthday the user typed in, replacing whatever age Health reported.
     ///
     /// The floor the Terms of Service have always stated, enforced rather than
@@ -3359,6 +3395,7 @@ final class DistillViewModel: ObservableObject {
         replaceRecords(from: "user", with: userRecords(replacing: dataType, with: record))
     }
 
+    #if !WRITTEN_CAMPUS_STUDENT
     /// Where the phone is, for centring the map. `nil` when location is off.
     func currentCoordinate() async -> CLLocationCoordinate2D? {
         try? await location.currentCoordinate()
@@ -3376,6 +3413,7 @@ final class DistillViewModel: ObservableObject {
         replaceRecords(from: "location", with: [record])
     }
 
+    #endif
     /// Records why a biographics write was refused, and answers whether it was.
     ///
     /// Written as a filter over the push's own result so the call sites keep

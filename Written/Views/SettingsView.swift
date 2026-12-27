@@ -206,10 +206,12 @@ struct SettingsView: View {
                 row("Gender preference", value: preferences.genderLabel)
             }
 
+            #if !WRITTEN_CAMPUS_STUDENT
             NavigationLink(value: Page.radius) {
                 row("Matching radius", value: "\(preferences.radiusMiles) mi")
             }
 
+            #endif
             NavigationLink(value: Page.ageRange) {
                 row("Age range", value: "\(preferences.minAge)–\(preferences.maxAge)")
             }

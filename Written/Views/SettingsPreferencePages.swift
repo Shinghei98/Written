@@ -135,11 +135,13 @@ struct MatchingRadiusView: View {
     var body: some View {
         PreferencePage(title: "Matching radius") {
             VStack(spacing: 20) {
+                #if !WRITTEN_CAMPUS_STUDENT
                 map
                     .frame(height: 260)
                     .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                     .padding(.horizontal, 20)
 
+                #endif
                 SyncedSlider(
                     value: Binding(
                         get: { Double(miles) },
@@ -152,6 +154,7 @@ struct MatchingRadiusView: View {
             }
             .padding(.top, 8)
         }
+        #if !WRITTEN_CAMPUS_STUDENT
         .task {
             // One fix, on appearing. A failure draws the slider without a map
             // rather than an error: the radius is still settable, and somebody
@@ -169,6 +172,7 @@ struct MatchingRadiusView: View {
                 failed = true
             }
         }
+        #endif
         .onChange(of: miles) { _ in
             guard let centre else { return }
             withAnimation(.easeOut(duration: 0.2)) {

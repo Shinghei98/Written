@@ -7,7 +7,9 @@ enum BiographicsEditor: Identifiable {
     case name
     case birthday
     case gender
+    #if !WRITTEN_CAMPUS_STUDENT
     case place
+    #endif
     case hometown
     case education
     case occupation

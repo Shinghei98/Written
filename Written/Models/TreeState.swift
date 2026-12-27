@@ -44,8 +44,14 @@ struct TreeState: Equatable {
         switch modality {
         case .music: return branches[.lifestyle] != nil || branches[.music] != nil
         case .personality:
+            #if WRITTEN_CAMPUS_STUDENT
+            // A student can contribute just a written reply. Server admission
+            // still requires an invitation and consent for the exact sources.
+            return true
+            #else
             return Modality.offered.allSatisfy { branches[$0] != nil }
                 && (branches[.games] != nil || branches[.pets] != nil)
+            #endif
         default: return true
         }
     }

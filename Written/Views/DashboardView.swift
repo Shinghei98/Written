@@ -678,6 +678,7 @@ struct DashboardView: View {
 
                 identityDivider
 
+                #if !WRITTEN_CAMPUS_STUDENT
                 Button { withAnimation(.easeOut(duration: 0.18)) { editor = .place } } label: {
                     identityRow(
                         icon: "mappin.and.ellipse",
@@ -690,6 +691,7 @@ struct DashboardView: View {
 
                 identityDivider
 
+                #endif
                 hometownRow
 
                 identityDivider
@@ -860,6 +862,7 @@ struct DashboardView: View {
                 },
                 onCancel: closeEditor
             )
+        #if !WRITTEN_CAMPUS_STUDENT
         case .place:
             PlaceSheet(
                 initialCoordinate: nil,
@@ -870,6 +873,7 @@ struct DashboardView: View {
                 },
                 onCancel: closeEditor
             )
+        #endif
         case .hometown:
             if let owner = hometownOwner, owner == hometown.owner, hometown.value != nil {
                 HometownSheet(store: hometown, owner: owner, onClose: closeEditor)

@@ -50,6 +50,7 @@ actor SyncService {
 
     /// Share one worker per owner so retries preserve the order of captures.
     func flushHealthReplay(owner: String) async -> String? {
+        #if !WRITTEN_CAMPUS_STUDENT
         while let worker = healthReplayWorkers[owner] {
             let failure = await worker.task.value
             if healthReplayWorkers[owner]?.id == worker.id {
@@ -66,6 +67,9 @@ actor SyncService {
         let failure = await task.value
         if healthReplayWorkers[owner]?.id == id { healthReplayWorkers.removeValue(forKey: owner) }
         return failure
+        #else
+        return nil // Student builds leave old Health batches untouched.
+        #endif
     }
 
     func pauseHealthReplay(owner: String) {
@@ -114,6 +118,12 @@ actor SyncService {
     private func importRoot(owner: String) async throws -> String {
         guard !Task.isCancelled, AccountScope.current == owner, !suspendedHealthReplay.contains(owner),
               !Self.hasPendingDisconnect(owner: owner) else { throw CancellationError() }
+        #if WRITTEN_CAMPUS_STUDENT
+        // Recheck at upload time, including background retries after an upgrade.
+        try await CampusEnrollment.requireActiveRoute(owner: owner)
+        guard !suspendedHealthReplay.contains(owner), !Self.hasPendingDisconnect(owner: owner)
+        else { throw CancellationError() }
+        #endif
         return try await ImportStorage.root(owner: owner)
     }
 
@@ -185,6 +195,11 @@ actor SyncService {
     /// to travel.
     @discardableResult
     func push(source: String, records: [DistilledRecord], expectedOwner: String? = nil) async -> String? {
+        #if WRITTEN_CAMPUS_STUDENT
+        guard source != "health", source != "location" else {
+            return "This connection is unavailable in the student build."
+        }
+        #endif
         guard !Self.localOnlySources.contains(source) else { return nil }
         let owner = expectedOwner ?? AccountScope.current
         let root: String?
@@ -405,6 +420,11 @@ actor SyncService {
     /// would read as never connected the moment its raw rows stop being kept.
     @discardableResult
     func pushConnection(source: String, recordCount: Int) async -> String? {
+        #if WRITTEN_CAMPUS_STUDENT
+        guard source != "health", source != "location" else {
+            return "This connection is unavailable in the student build."
+        }
+        #endif
         let owner = AccountScope.current
         let root: String?
         do {
@@ -453,6 +473,7 @@ actor SyncService {
         averageDailySteps: Int?,
         expectedOwner: String? = nil
     ) async -> String? {
+        #if !WRITTEN_CAMPUS_STUDENT
         let owner = expectedOwner ?? AccountScope.current
         let root: String
         do {
@@ -518,6 +539,9 @@ actor SyncService {
             lastError = error.localizedDescription
             return lastError
         }
+        #else
+        return "Health uploads are unavailable in the student build."
+        #endif
     }
 
 

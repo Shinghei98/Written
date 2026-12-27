@@ -934,8 +934,16 @@ actor RawArchive {
               flushingReplayArchives.insert(owner).inserted else { return }
         let reset = localReset[owner]
         defer { flushingReplayArchives.remove(owner) }
+        #if WRITTEN_CAMPUS_STUDENT
+        do { try await CampusEnrollment.requireActiveRoute(owner: owner) }
+        catch { return }
+        guard reset == localReset[owner], !erasingOwners.contains(owner),
+              !SyncService.hasPendingDisconnect(owner: owner) else { return }
+        #endif
 
+        #if !WRITTEN_CAMPUS_STUDENT
         pruneUnfinishedActivityExports(owner: owner)
+        #endif
         if AppConfig.internalAPIReplayEnabled, !erasingOwners.contains(owner) {
             recoverNetflixDownloads(owner: owner)
             for orderSource in OrderHistorySource.allCases {
@@ -1005,7 +1013,12 @@ actor RawArchive {
     private func permittedReplaySource(for file: URL) -> ReplayArchiveSource? {
         let name = file.lastPathComponent
         if let source = ReplayArchiveSource.activityExports.first(where: { ReplayArchiveFormat.isRunObject(name, source: $0) }) {
+            #if WRITTEN_CAMPUS_STUDENT
+            // Preserve legacy internal exports on disk without forwarding them.
+            return nil
+            #else
             return source
+            #endif
         }
         if name.hasPrefix(ReplayArchiveSource.appleMusic.filenamePrefix) {
             return MusicAuthorization.currentStatus == .authorized ? .appleMusic : nil

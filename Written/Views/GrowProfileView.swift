@@ -1188,7 +1188,12 @@ struct GrowProfileView: View {
         #else
         let ready = report?.completed == true
         #endif
+        #if WRITTEN_CAMPUS_STUDENT
+        // A reply can be the first connection, before the illustrated sapling.
+        let eligible = viewModel.treeState.canOpen(.personality)
+        #else
         let eligible = viewModel.treeState.canOpen(.personality) && displayedSkeleton.illustrated == .sapling
+        #endif
         let analysis = ready || eligible ? report : nil
         return RosePresentation(analysis: analysis,
             active: scenePhase == .active && isVisible && personalitySheetOwner == nil
@@ -1536,6 +1541,21 @@ struct GrowProfileView: View {
                             .id(prompt)
                             .tutorialTarget(.promptCard)
                     }
+
+                    #if WRITTEN_CAMPUS_STUDENT
+                    if viewModel.personality == nil, promptModality != .personality,
+                       !viewModel.isHydrating, !viewModel.isDistilling,
+                       !viewModel.isDisconnectingAll, tutorialStep == nil {
+                        Button(viewModel.knownConnections.subtracting(["user"]).isEmpty
+                               ? "Continue with text only" : "Continue to Personality") {
+                            connect(.personality)
+                        }
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(GardenPalette.ink)
+                        .frame(minHeight: 44)
+                        .accessibilityIdentifier("campus.continuePersonality")
+                    }
+                    #endif
 
                     // Keep the unconnected choice in the visible part of the
                     // list, directly below Personality and above completed rows.

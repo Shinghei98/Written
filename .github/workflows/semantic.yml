@@ -43,6 +43,7 @@ on:
       - 'supabase/functions/pet-archive/**'
       - 'supabase/functions/push/**'
       - 'tools/test_grow_push.mjs'
+      - 'tools/test_campus_operations.sh'
       - 'tools/test_sticker_checkout.mjs'
       - 'supabase/functions/sticker-checkout/**'
       - 'supabase/functions/_shared/providerReplay.ts'
@@ -108,6 +109,7 @@ on:
       - 'supabase/functions/pet-archive/**'
       - 'supabase/functions/push/**'
       - 'tools/test_grow_push.mjs'
+      - 'tools/test_campus_operations.sh'
       - 'tools/test_sticker_checkout.mjs'
       - 'supabase/functions/sticker-checkout/**'
       - 'supabase/functions/_shared/providerReplay.ts'
@@ -279,12 +281,22 @@ jobs:
             python -B -m unittest aws.campus.profile.replay.test_pgcmd test_admission test_mac_supervisor
           AWS_EXECUTION_ENV=AWS_ECS_FARGATE AWS_REGION=us-east-1 WRITTEN_PROFILE_MODE=campus-us-sol61 \
             python -B aws/campus/profile/rehearse_processing.py --pglite "$WRITTEN_PGLITE" --smoke
+          AWS_EXECUTION_ENV=AWS_ECS_FARGATE AWS_REGION=us-east-1 WRITTEN_PROFILE_MODE=campus-us-sol61 \
+            python -B -m unittest discover -s aws/campus/recovery
           export PYTHONPATH="$PYTHONPATH:aws/campus/hosted:aws/campus/dispatch"
           python -B -m unittest test_release_stickers test_release_workers test_dispatch_stack test_scheduler
           AWS_EXECUTION_ENV=AWS_ECS_FARGATE AWS_REGION=us-east-1 WRITTEN_PROFILE_MODE=campus-us-sol61 \
-            python -B -m unittest test_pilot_art
+            python -B -m unittest test_pilot_art aws.campus.budget.test_budget
           AWS_EXECUTION_ENV=AWS_ECS_FARGATE AWS_REGION=us-east-1 WRITTEN_PROFILE_MODE=campus-us-sol61 \
             python -B -m unittest discover -s aws/campus/joint
+
+      - name: Race Mac routing and spending reservations on isolated PostgreSQL
+        run: |
+          if ! compgen -G '/usr/lib/postgresql/1[678]/bin/initdb' >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends postgresql-16
+          fi
+          bash tools/test_campus_operations.sh --native
 
       - name: Check the pet archive broker, Grow notifications and sticker checkout
         run: node --test tools/test_pet_archive.mjs tools/test_grow_push.mjs tools/test_sticker_checkout.mjs

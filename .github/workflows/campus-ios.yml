@@ -16,7 +16,14 @@ on:
       - tools/student_archive.py
       - tools/test_student_archive.py
       - tools/test_campus_profile.*
+      - tools/test_campus_sources.py
+      - docs/CAMPUS-SOURCES.md
       - tools/test_garden_student.sh
+      - tools/test_garden_*.swift
+      - tools/test_campus_transfers.sh
+      - tools/test_photo_transfer_queue.swift
+      - tools/test_photo_manifest.swift
+      - tools/test_legacy_ingestion.swift
       - Written/**
       - NotificationService/**
       - Written-Info.plist
@@ -45,10 +52,11 @@ jobs:
           persist-credentials: false
       - name: Test the internal and student release paths
         run: |
-          python3 -B -m unittest tools/test_internal_testflight.py tools/test_student_archive.py
+          python3 -B -m unittest tools/test_internal_testflight.py tools/test_student_archive.py tools/test_campus_sources.py
           python3 -B tools/student_archive.py --check
           tools/test_campus_profile.sh
           bash tools/test_garden_student.sh
+          bash tools/test_campus_transfers.sh
           tools/internal_testflight.sh --campus --check
           tools/test_grow_notifications.sh
           tools/test_staging_device_checks.sh

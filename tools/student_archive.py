@@ -18,10 +18,10 @@ PHOTO_NOTICE = ("Written uses the photos you select for your private profile. On
 REQUIRED = (
     b"request_campus_profile", b"campus_profile_status", b"revoke_campus_profile",
     b"campus-profile-us-v1", b"set_grow_notification", b"Campus imports are available by invitation.",
-    b"com.instagram.sharedSticker.backgroundImage",
+    b"com.instagram.sharedSticker.backgroundImage", b"campus.continuePersonality",
 )
 FORBIDDEN = (
-    b"request_personality_analysis", b"written-toon-", b"written-photo-timing.csv", b"written-phone-timing.jsonl",
+    b"Set your location", b"request_personality_analysis", b"written-toon-", b"written-photo-timing.csv", b"written-phone-timing.jsonl",
     b"stickers.purchase", b"stickers.notebookOffer", b"sticker_share_checkout",
     b"functions/v1/sticker-checkout", b"Share on Instagram for free stickers!", b"Get sticker pack",
 )

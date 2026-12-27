@@ -43,6 +43,13 @@ enum PostgREST {
         #endif
         #if WRITTEN_CAMPUS_STUDENT
         precondition(!AppConfig.internalAPIReplayEnabled && !AppConfig.xReplayEnabled)
+        // With no prior connections, only the pasted text is submitted.
+        let textOnly = CampusProfile.Scope(request: request, connections: ["user"])
+        precondition(TreeState.empty.canOpen(.personality))
+        precondition(textOnly.supported && textOnly.sources == ["chatgpt"])
+        let complete = PersonalityAnalysis(importID: id, completed: true)
+        precondition(complete.canReview(owner: owner, tree: .empty))
+        precondition(!complete.canReview(owner: "local", tree: .empty))
         precondition(!AppConfig.semanticIngestionEnabled && AppConfig.semanticIngestionURL == nil)
         precondition(!Modality.lifestyle.sources.contains("health"))
         for sensitive in ["health", "location"] {
