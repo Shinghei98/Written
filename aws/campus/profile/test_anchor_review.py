@@ -193,16 +193,39 @@ class Review(TestCase):
         self.send.assert_not_called()
 
     def test_photos_need_only_a_well_formed_frozen_sample(self):
-        for sample in (None, [], [["cat"]] * 51, [None], [[]], ["dog"], [["cat", "cat"]],
-                       [["a", "b", "c", "d", "e"]], [["photokit/id"]], [["a" * 65]], [[42]]):
+        for sample in database.invalid_photo_samples():
             with self.subTest(sample=sample), self.assertRaises(ValueError):
                 review.generate_source(dict(source(), source="photos", records=[], photo_sample=sample),
                                        self.provider, lambda: True)
-        for data in (dict(source(), source="photos", photo_sample=[["dog"]]),
-                     dict(source(), photo_sample=[["dog"]])):
+        for data in (dict(source(), source="photos", photo_sample=database.ONE_PHOTO),
+                     dict(source(), photo_sample=database.ONE_PHOTO)):
             with self.assertRaises(ValueError):
                 review.generate_source(data, self.provider, lambda: True)
         self.send.assert_not_called()
+
+    def test_all_photo_counts_reach_both_models(self):
+        for images, distinct in ((1, 1), (29, 9), (51, 204), (2897, 1300), (10000, 1)):
+            hits, remainder = divmod(images, distinct)
+            counts = {f"tag_{i}": max(1, hits + (i < remainder)) for i in range(distinct)}
+            sample = dict(images=images, counts=counts)
+            data = dict(source(), source="photos", records=[], photo_sample=sample)
+
+            def inspect(body):
+                rows = ledger(body)["evidence"]
+                self.assertEqual(len(rows), distinct)
+                self.assertEqual({r[4] for r in rows},
+                                 {name.replace("_", " ") + " · photos=" + str(count)
+                                  for name, count in counts.items()})
+                if json.loads(body)["model"] == fixture.LUNA:
+                    return fixture.answer(dict(claims=[]))
+                return fixture.answer(dict(terms=[], ambiguity=[]))
+
+            with self.subTest(images=images, distinct=distinct):
+                self.send.reset_mock()
+                self.send.side_effect = inspect
+                result = review.generate_source(data, self.provider, lambda: True)
+                self.assertEqual(result, dict(questions=[], tree=None))
+                self.assertEqual(self.send.call_count, 2)
 
     def test_bad_answer_and_wrong_lane_rejected_before_send(self):
         for anchor in (dict(tap(PLAY, "yes"), question="Other"), tap(PLAY, "true"), dict(tap(PLAY, "no"),source="other")):
@@ -233,15 +256,15 @@ class Handoff(TestCase):
         db.setUp()
         db.enable()
         selection = db.inventory()
-        db.sql("update private.campus_profile_budget set max_photos=50")
-        sample = [["chess_set", "board"], ["chess_set"]] + [["landscape"]] * 48
+        db.sql("update private.campus_profile_budget set max_photos=108")
+        sample = {"images": 108, "counts": {"board": 1, "chess_set": 2, "landscape": 106}}
         self.assertEqual(db.photos(selection, sample)["state"], "queued")
 
         def photo_reply(body):
             rows = ledger(body)["evidence"]
             self.assertEqual({r[1] for r in rows}, {"photos"})
             self.assertEqual({r[4] for r in rows},
-                             {"board · photos=1", "chess set · photos=2", "landscape · photos=48"})
+                             {"board · photos=1", "chess set · photos=2", "landscape · photos=106"})
             self.assertNotIn(selection.encode(), body)
             self.assertNotIn(b"must not be sent", body)
             chess, = [r[0] for r in rows if r[4].startswith("chess set")]

@@ -34,7 +34,7 @@ create table private.campus_anchors (
     event_id uuid not null,
     run_id uuid not null unique,
     revision text not null check(revision ~ '^[a-f0-9]{64}$'),
-    policy text not null check(policy=case when source='photos' then 'campus-photo-anchors-us-v1'
+    policy text not null check(policy=case when source='photos' then 'campus-photo-anchors-us-v2'
                                          else 'campus-anchors-us-v1' end),
     granted_at timestamptz not null,
     valid_until timestamptz not null check(valid_until<=granted_at+interval '2 hours'),
@@ -307,26 +307,37 @@ declare
     t timestamptz;
     deadline timestamptz;
     prepare_until timestamptz;
-    labels jsonb;
+    completed numeric;
+    observations numeric:=0;
+    label record;
     inventory jsonb;
     pending integer;
 begin
     if me is null or p_source is null or p_source in ('twitter','chatgpt','user','health','location')
     then return '{"state":"denied"}'; end if;
     if p_source='photos' then
-        if p_policy is distinct from 'campus-photo-anchors-us-v1' or p_selection is null
+        if p_policy is distinct from 'campus-photo-anchors-us-v2' or p_selection is null
            or p_remaining_ms is null or p_remaining_ms not between 1 and 30000
-           or jsonb_typeof(p_sample) is distinct from 'array' or pg_column_size(p_sample)>16384
+           or jsonb_typeof(p_sample) is distinct from 'object' or pg_column_size(p_sample)>262144
         then return '{"state":"denied"}'; end if;
-        if jsonb_array_length(p_sample) not between 1 and 50 then return '{"state":"denied"}'; end if;
-        for labels in select value from jsonb_array_elements(p_sample) loop
-            if jsonb_typeof(labels)<>'array' then return '{"state":"denied"}'; end if;
-            if jsonb_array_length(labels) not between 1 and 4
-               or (select count(distinct value) from jsonb_array_elements(labels)
-                    where jsonb_typeof(value)='string' and (value #>> '{}') collate "C" ~ '^[a-z][a-z0-9_]{0,63}$')
-                  <>jsonb_array_length(labels)
+        -- One frozen histogram for the whole timed pass. No per-image rows,
+        -- identifiers or metadata. The byte bound limits distinct label data.
+        if p_sample-'images'-'counts'<>'{}'::jsonb
+           or jsonb_typeof(p_sample->'images') is distinct from 'number'
+           or p_sample->>'images' !~ '^[1-9][0-9]{0,18}$'
+           or jsonb_typeof(p_sample->'counts') is distinct from 'object'
+        then return '{"state":"denied"}'; end if;
+        completed:=(p_sample->>'images')::numeric;
+        for label in select key,value from jsonb_each(p_sample->'counts') loop
+            if label.key collate "C" !~ '^[a-z][a-z0-9_]{0,63}$'
+               or jsonb_typeof(label.value)<>'number'
+               or label.value::text !~ '^[1-9][0-9]{0,18}$'
             then return '{"state":"denied"}'; end if;
+            if label.value::numeric>completed then return '{"state":"denied"}'; end if;
+            observations:=observations+label.value::numeric;
         end loop;
+        -- Each contributing image provides one to four distinct labels.
+        if observations not between completed and 4*completed then return '{"state":"denied"}'; end if;
         -- Include time spent waiting on locks. Later polls cannot restart the timer.
         prepare_until:=statement_timestamp()+p_remaining_ms*interval '1 millisecond';
     elsif p_policy is distinct from 'campus-anchors-us-v1' then return '{"state":"denied"}'; end if;
@@ -340,9 +351,9 @@ begin
         inventory:=snap #> '{records,0,extra}';
         if inventory->>'sample' is distinct from p_selection::text
            or jsonb_typeof(inventory->'images') is distinct from 'string'
-           or inventory->>'images' !~ '^([1-9][0-9]{0,3}|10000)$'
+           or inventory->>'images' !~ '^[1-9][0-9]{0,18}$'
         then return '{"state":"denied"}'; end if;
-        if jsonb_array_length(p_sample)>(inventory->>'images')::int then return '{"state":"denied"}'; end if;
+        if completed>(inventory->>'images')::numeric then return '{"state":"denied"}'; end if;
     end if;
     rev:=private.anchor_revision(snap);
     select * into a from private.campus_anchors where user_id=me and source=p_source;
@@ -370,7 +381,7 @@ begin
        or d.pipeline<>'campus-us-sol61' or d.enabled_until<e.closes_at or d.remaining<=pending+1
        or d.last_tick is null or d.last_tick not between t-interval '3 minutes' and t
        or b.opens_at>t or b.closes_at<e.closes_at or b.jobs_left<2 or b.calls_left<5
-       or (p_source='photos' and (prepare_until<=t or jsonb_array_length(p_sample)>b.max_photos))
+       or (p_source='photos' and (prepare_until<=t or completed>b.max_photos))
        then return '{"state":"unavailable"}'; end if;
     debit:=sha256(convert_to(p_policy,'UTF8')||uuid_send(me)||uuid_send(run));
     perform private.spend_reserve('profile',me,debit,debit,2);

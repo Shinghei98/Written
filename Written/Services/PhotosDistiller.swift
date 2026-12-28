@@ -6,7 +6,7 @@ import UIKit
 import Vision
 
 /// Full profiles use the uploaded images available at handoff. The optional
-/// student question pass uses ephemeral Vision labels from the priority batch.
+/// student question pass uses ephemeral Vision labels completed during a timed pass.
 struct PhotosDistiller {
     enum PhotosError: LocalizedError {
         case denied
@@ -131,7 +131,7 @@ struct PhotosDistiller {
         #if WRITTEN_CAMPUS_ANCHORS
         // The count is the approved scope. Never expand it to compensate
         // for photos that became unavailable after the user confirmed.
-        let width = CampusPhotoPass.limit
+        let width = PhotoManifest.pageSize
         for start in stride(from: 0, to: images.count, by: width) {
             try Task.checkCancellation()
             if !images.visible(start..<min(start + width, images.count)).isEmpty { return images }
@@ -224,22 +224,24 @@ struct PhotosDistiller {
     #endif
 
     #if WRITTEN_CAMPUS_STUDENT && WRITTEN_CAMPUS_ANCHORS
-    /// Read the same random prefix as the first upload window, never a new
-    /// draw. The owner, PhotoKit IDs and change dates stay on this device.
-    static func anchorSample(owner: String, selection: UUID,
+    private struct Observation: Sendable {
+        let revision: Date?
+        let labels: [String]
+    }
+
+    /// Resolve only IDs that actually get a turn before the cutoff. Checking
+    /// the entire library up front can consume the time meant for Vision.
+    static func anchorSample(owner: String, selection: UUID, identifiers: [String],
                              until deadline: ContinuousClock.Instant) async throws -> [[String]] {
-        guard let picks = LibraryPhotoUploader.anchorSelection(owner: owner, selection: selection)
+        guard LibraryPhotoUploader.anchorIsCurrent(owner: owner, selection: selection)
         else { throw CancellationError() }
-        let versions = Dictionary(uniqueKeysWithValues: visibleAssets(picks.quickIDs)
-            .filter { $0.mediaType == .image }.map { ($0.localIdentifier, $0.modificationDate) })
-        let completed = try await CampusPhotoPass.collect(picks.quickIDs, until: deadline) { id in
-            guard ContinuousClock.now < deadline, let version = versions[id],
-                  LibraryPhotoUploader.anchorIsCurrent(owner: owner, selection: selection),
+        let completed = try await CampusPhotoPass.collect(identifiers, until: deadline) { id -> Observation? in
+            guard LibraryPhotoUploader.anchorIsCurrent(owner: owner, selection: selection),
                   let asset = visibleAssets([id]).first, asset.mediaType == .image,
-                  asset.modificationDate == version, let analysis = await analyse(asset),
+                  ContinuousClock.now < deadline, let analysis = await analyse(asset),
                   ContinuousClock.now < deadline,
-                  LibraryPhotoUploader.anchorIsCurrent(owner: owner, selection: selection),
-                  stillVisible(asset) else { return nil }
+                  LibraryPhotoUploader.anchorIsCurrent(owner: owner, selection: selection)
+            else { return nil }
             let labels = analysis.labels.sorted {
                 $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value
             }.map(\.key)
@@ -250,17 +252,23 @@ struct PhotosDistiller {
                 row.append(label)
                 if row.count == 4 { break }
             }
-            return row.isEmpty ? nil : row
+            return row.isEmpty ? nil : Observation(revision: asset.modificationDate, labels: row)
         }
-        // Early results may have changed while later iCloud images arrived.
-        let valid = Set(visibleAssets(completed.map { $0.0 }).compactMap { asset -> String? in
-            guard asset.mediaType == .image, let version = versions[asset.localIdentifier],
-                  version == asset.modificationDate else { return nil }
-            return asset.localIdentifier
-        })
-        guard LibraryPhotoUploader.anchorSelection(owner: owner, selection: selection)?.quickIDs == picks.quickIDs
+        // Revalidate only finished work, excluding newly hidden, changed
+        // or revoked assets before reducing observations to a tally.
+        var sample = [[String]]()
+        for start in stride(from: 0, to: completed.count, by: PhotoManifest.pageSize) {
+            try Task.checkCancellation()
+            let end = min(start + PhotoManifest.pageSize, completed.count)
+            let batch = Dictionary(uniqueKeysWithValues: completed[start..<end])
+            for asset in visibleAssets(Array(batch.keys)) {
+                if let item = batch[asset.localIdentifier], asset.mediaType == .image,
+                   asset.modificationDate == item.revision { sample.append(item.labels) }
+            }
+        }
+        guard LibraryPhotoUploader.anchorIsCurrent(owner: owner, selection: selection)
         else { throw CancellationError() }
-        return completed.compactMap { valid.contains($0.0) ? $0.1 : nil }
+        return sample
     }
     #endif
 

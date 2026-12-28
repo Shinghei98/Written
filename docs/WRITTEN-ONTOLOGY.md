@@ -42,7 +42,7 @@ Musicians and music groups can appear in private Memories when the evidence supp
 
 ## Owner corrections and ambiguity
 
-The quick Photos review uses a random sample of visible, authorized still images. One image can have multiple on-device labels. Counts describe images, not independent occasions. A label offers at most indirect support for an activity or interest. It cannot establish who is pictured, ownership or frequency. Missing images supply no negative evidence. The full review uses approved images and the owner's answers without counting the quick sample a second time.
+The quick Photos review shuffles all visible, authorized still images in the selection and counts usable labels completed within 30 seconds. Download speed can affect which photos finish in time. One image can have multiple on-device labels. Counts describe images. Several may come from the same occasion. A label offers at most indirect support for an activity or interest. It cannot establish who is pictured, ownership or frequency. Missing images supply no negative evidence. The full review uses approved images and the owner's answers without counting the quick sample a second time.
 
 An explicit **False** records the owner's rejection of the exact proposition. Treat it as false while that correction applies. Never turn it into a positive finding based on indirect evidence. Rejecting “I play chess” leaves “I enjoy watching chess” open. A skipped question supplies no truth value. A Favourite counts as one affirmative answer.
 

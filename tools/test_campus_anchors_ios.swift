@@ -36,84 +36,65 @@ enum PostgREST {
 
     private static func testPhotos(owner: String) async throws {
         var rng = Seeded()
-        let ids = (0..<5000).map { "photo-\($0)" }
+        let ids = (0..<800).map { "photo-\($0)" }
         let draw = CampusPhotos.Draw(ids, using: &rng)!
-        let first = draw.sample.identifiers
-        let all = draw.extended!
-        precondition(first.count == 50 && Set(first).count == 50)
-        precondition(Set(all.identifiers) == Set(ids) && all.identifiers.count == 5000)
-        precondition(first == all.quickIDs && first == Array(all.identifiers.prefix(50)))
+        let first = draw.selection.identifiers
+        precondition(first != ids && Set(first) == Set(ids) && first.count == ids.count)
         precondition(CampusPhotos(ids) == nil && CampusPhotos.Draw([], using: &rng) == nil)
         precondition(CampusPhotos.Draw(["a", "a"], using: &rng) == nil)
-        // A short deadline can stop even a small library after a few reads.
-        // Exercise the first reads too, with newest-first inputs.
-        var smallRng = Seeded()
-        for size in [1, 24, 25, 32, 49, 50, 51, 177, 912] {
-            let limited = Array(ids.prefix(size).reversed())
-            let small = CampusPhotos.Draw(limited, using: &smallRng)!
-            let upload = small.extended ?? small.sample
-            precondition(upload.identifiers.count == size && Set(upload.identifiers) == Set(limited))
-            precondition(small.sample.identifiers == Array(upload.identifiers.prefix(min(size, 50))))
-            precondition((small.extended == nil) == (size <= 50))
-            if size > 1 {
-                precondition(upload.identifiers.prefix(4) != limited.prefix(4))
-            }
-            let generation = "selected-v1:" + UUID().uuidString
-            upload.save(owner: owner, generation: generation)
-            let resumed = CampusPhotos.load(owner: owner, generation: generation)!
-            precondition(resumed.identifiers == upload.identifiers)
-            let read = try await CampusPhotoPass.collect(resumed.quickIDs, until: .now + .seconds(2)) { [$0] }
-            precondition(read.map(\.0) == small.sample.identifiers)
-            CampusPhotos.forget(owner: owner)
-        }
-        // Oldest to newest. Across draws, all ten date bands should have
-        // similar representation. A recent-only prefix fails this test.
-        var counts = [Int](repeating: 0, count: 10)
-        for _ in 0..<100 {
-            let chosen = CampusPhotos.Draw(ids, using: &rng)!.sample.identifiers
-            for id in chosen { counts[Int(id.dropFirst(6))! / 500] += 1 }
-        }
-        precondition(counts.allSatisfy { (360...640).contains($0) })
-        print("Random 50 from 5,000, ten chronological groups over 100 draws", counts)
-        let large = CampusPhotos.Draw((0..<20000).map(String.init), using: &rng)!
-        precondition(large.extended!.identifiers.count == 9975)
-        precondition(large.sample.identifiers.contains { Int($0)! >= 10000 })
-        precondition(large.sample.identifiers == large.extended!.quickIDs)
-        precondition(CampusPhotos.backgroundLimit * CampusPhotos.reviewJPEGLimit < 4_294_967_296)
-        precondition(CampusPhotoPass.readWindow + CampusPhotoPass.modelReserve == .seconds(30))
-
+        precondition(CampusPhotoPass.readWindow == .seconds(30))
         let nonce = UUID(), generation = "selected-v1:" + nonce.uuidString
         defer { CampusPhotos.forget(owner: owner) }
-        draw.sample.save(owner: owner, generation: generation)
+        let upload = draw.selection.withUploads()
+        precondition(upload.uploadIdentifiers == first && draw.selection.uploadIdentifiers.isEmpty)
+        upload.save(owner: owner, generation: generation)
         precondition(CampusPhotos.load(owner: owner, generation: generation)?.identifiers == first)
-        let replacement = "selected-v1:" + UUID().uuidString
-        all.save(owner: owner, generation: replacement)
-        precondition(CampusPhotos.load(owner: owner, generation: replacement)?.identifiers == all.identifiers)
+        precondition(CampusPhotos.load(owner: owner, generation: "selected-v1:" + UUID().uuidString) == nil)
+        precondition(CampusPhotos.load(owner: UUID().uuidString, generation: generation) == nil)
+        draw.selection.save(owner: owner, generation: "review-only:" + nonce.uuidString)
         precondition(CampusPhotos.load(owner: owner, generation: generation) == nil)
-        precondition(CampusPhotos.load(owner: UUID().uuidString, generation: replacement) == nil)
-        let attempted = try await CampusPhotoPass.collect(all.quickIDs, until: .now + .seconds(2)) { [$0] }
-        precondition(attempted.map(\.0) == first)
-        let expired = try await CampusPhotoPass.collect(first, until: .now) { _ in
+        precondition(CampusPhotos(["manual"])!.uploadIdentifiers == ["manual"])
+
+        for size in [1, 24, 32, 50, 51, 177, 800] {
+            let limited = Array(ids.prefix(size).reversed())
+            let small = CampusPhotos.Draw(limited, using: &rng)!.selection
+            let read = try await CampusPhotoPass.collect(small.identifiers, until: .now + .seconds(5)) { [$0] }
+            precondition(Set(read.map(\.0)) == Set(limited) && read.count == size)
+            precondition(read.map(\.0) == small.withUploads().uploadIdentifiers)
+        }
+        let large = CampusPhotos.Draw((0..<20000).map(String.init), using: &rng)!.selection
+        precondition(large.identifiers.count == 20000 && large.uploadIdentifiers.isEmpty)
+        precondition(large.withUploads().uploadIdentifiers == Array(large.identifiers.prefix(9975)))
+        precondition(CampusPhotos.backgroundLimit * CampusPhotos.reviewJPEGLimit < 4_294_967_296)
+        // Simulate newest-first input and stop after the first few reads.
+        var counts = [Int](repeating: 0, count: 4)
+        for _ in 0..<250 {
+            let order = CampusPhotos.Draw(Array(ids.reversed()), using: &rng)!.selection.identifiers
+            for id in order.prefix(8) { counts[Int(id.dropFirst(6))! / 200] += 1 }
+        }
+        precondition(counts.allSatisfy { (360...640).contains($0) })
+        print("First reads across chronological quartiles", counts)
+        let expired = try await CampusPhotoPass.collect(first, until: .now) { _ -> String? in
             fatalError("Read began after deadline")
         }
         precondition(expired.isEmpty)
         let start = ContinuousClock.now
-        let completed = try await CampusPhotoPass.collect(first, until: start + .milliseconds(200)) { id in
+        let completed = try await CampusPhotoPass.collect(first, until: start + .milliseconds(500)) { id -> [String]? in
             if id == first[0] {
                 await withCheckedContinuation { callback in
-                    DispatchQueue.global().asyncAfter(deadline: .now() + 2) { callback.resume() }
+                    DispatchQueue.global().asyncAfter(deadline: .now() + 3) { callback.resume() }
                 }
                 return ["late"]
             }
             if id == first[1] { return nil }
             return ["chess_set"]
         }
-        precondition(start.duration(to: .now) < .seconds(1))
+        precondition(start.duration(to: .now) < .seconds(2))
         precondition(completed.map(\.0) == Array(first.dropFirst(2)))
 
         var queue = CampusAnchorQueue()
         let ticket = UUID()
-        queue.connect("photos", owner: owner, selection: nonce)
+        queue.connect("photos", owner: owner, selection: nonce, photoIDs: first)
         queue.uploading("photos", owner: owner, ticket: ticket, hasRecords: true)
         queue.finished(ticket, owner: owner, source: "photos", saved: true)
         let offer = queue.offers.first!
@@ -121,7 +102,7 @@ enum PostgREST {
         let late = try await offer.requestPhotos([["dog"]], until: .now)
         let empty = try await offer.requestPhotos([], until: .now + .seconds(20))
         precondition(generic == .unavailable && late == .timedOut && empty == .complete)
-        for invalid in [[["bad/id"]], [["cat", "cat"]], [[]], Array(repeating: ["dog"], count: 51)] {
+        for invalid in [[["bad/id"]], [["cat", "cat"]], [[]], Array(repeating: ["dog"], count: first.count + 1)] {
             do {
                 _ = try await offer.requestPhotos(invalid, until: .now + .seconds(20))
                 fatalError("Invalid photo sample")
@@ -132,9 +113,11 @@ enum PostgREST {
         precondition(accepted == .waiting && PostgREST.calls == ["request_campus_photo_anchors"])
         let sent = PostgREST.arguments
         precondition(sent.count == 4 && sent["p_selection"] as? String == nonce.uuidString.lowercased())
-        precondition(sent["p_sample"] as? [[String]] == Array(repeating: ["chess_set"], count: 48))
+        let tally = sent["p_sample"] as! [String: Any]
+        precondition(tally.count == 2 && tally["images"] as? Int == 798)
+        precondition(tally["counts"] as? [String: Int] == ["chess_set": 798])
         precondition((1...20000).contains(sent["p_remaining_ms"] as! Int))
-        precondition(sent["p_policy"] as? String == "campus-photo-anchors-us-v1")
+        precondition(sent["p_policy"] as? String == "campus-photo-anchors-us-v2")
         queue.connect("photos", owner: owner, selection: UUID())
         precondition(queue.offers.isEmpty)
         PostgREST.calls = []

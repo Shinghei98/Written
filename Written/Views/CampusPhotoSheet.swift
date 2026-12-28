@@ -12,7 +12,7 @@ struct CampusPhotoSheet: View {
     #if WRITTEN_CAMPUS_ANCHORS
     @State private var draw: CampusPhotos.Draw?
     @State private var drawing = false
-    @State private var includeMore = false
+    @State private var uploadForProfile = false
     @State private var drawError: String?
     #endif
 
@@ -26,20 +26,15 @@ struct CampusPhotoSheet: View {
             VStack(alignment: .leading, spacing: 18) {
                 Text("Choose photos for Written").font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 #if WRITTEN_CAMPUS_ANCHORS
-                Text("Get a random sample of up to \(CampusPhotoPass.limit) photos from all dates, or choose up to \(CampusPhotos.limit) yourself. Written can only see photos you allow. Hidden photos are excluded.")
-                #else
-                Text("Photos are optional. Select up to \(CampusPhotos.limit) still images. Only the photos you choose here will be uploaded, even if you give Written full access.")
-                #endif
-                #if WRITTEN_CAMPUS_ANCHORS
-                Text("Tap Upload to save smaller JPEG copies in your Supabase account storage in the United States, up to 400 KB each. These may include dates, favorite status, image size and type.")
-                #else
-                Text("Tap Upload to save smaller JPEG copies in your Supabase account storage in the United States, up to 1 MB each. These may include dates, favorite status, image size and type.")
-                #endif
-                Text("For photos with location data, Written can use Apple’s map and location services to save a neighborhood, nearby places and distances.")
-                #if WRITTEN_CAMPUS_ANCHORS
-                Text("You’ll approve AI separately. Quick questions can use image labels during upload. Your full profile uses photos uploaded by the time you approve it. Use Disconnect all to start removing imports, including earlier selections.")
+                Text("Shuffle photos from all dates you allow, or choose up to \(CampusPhotos.limit) yourself. Hidden photos are excluded.")
+                Text("If you approve questions, your iPhone checks as many photos as it can in 30 seconds. Written then uses counts of image labels to suggest questions. This may take a little longer.")
+                Text("Connecting saves the photo count to your Supabase account in the United States. You’ll approve AI separately. Use Disconnect all to start removing imports, including earlier selections.")
+                    .font(.subheadline)
                 randomSelection
                 #else
+                Text("Photos are optional. Select up to \(CampusPhotos.limit) still images. Only the photos you choose here will be uploaded, even if you give Written full access.")
+                Text("Tap Upload to save smaller JPEG copies in your Supabase account storage in the United States, up to 1 MB each. These may include dates, favorite status, image size and type.")
+                Text("For photos with location data, Written can use Apple’s map and location services to save a neighborhood, nearby places and distances.")
                 Text("You’ll review AI analysis separately. It leaves out unfinished uploads. Choosing new photos won’t remove earlier copies. Use Disconnect all to start removing your imports.")
                 #endif
                 if manualSelectionVisible {
@@ -54,6 +49,17 @@ struct CampusPhotoSheet: View {
         .background(GardenPalette.card.ignoresSafeArea())
         .presentationDragIndicator(.visible)
     }
+
+    #if WRITTEN_CAMPUS_ANCHORS
+    private var uploadDetails: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Tap Upload to save smaller JPEG copies (up to 400 KB each) in your US Supabase storage. Copies may include dates, favorite status, size and type.")
+            Text("For photos with location data, Written can use Apple’s map and location services to save a neighborhood, nearby places and distances.")
+            Text("Only photos uploaded by the time you approve your full profile can be included.")
+        }
+        .font(.subheadline)
+    }
+    #endif
 
     private var manualSelectionVisible: Bool {
         #if WRITTEN_CAMPUS_ANCHORS
@@ -71,7 +77,11 @@ struct CampusPhotoSheet: View {
         .frame(minHeight: 44)
         if !picks.isEmpty {
             if let selection {
+                #if WRITTEN_CAMPUS_ANCHORS
+                uploadDetails
+                #endif
                 Button(picks.count == 1 ? "Upload 1 photo" : "Upload \(picks.count) photos") {
+                    guard AccountScope.current == owner else { return }
                     #if WRITTEN_CAMPUS_ANCHORS
                     guard let selection = CampusPhotos(selection.identifiers.shuffled()) else { return }
                     #endif
@@ -89,43 +99,45 @@ struct CampusPhotoSheet: View {
     #if WRITTEN_CAMPUS_ANCHORS
     @ViewBuilder private var randomSelection: some View {
         if let draw {
-            let n = draw.sample.identifiers.count
-            let approved = includeMore ? (draw.extended ?? draw.sample) : draw.sample
-            Text("\(n) chosen at random from \(draw.available) accessible photos").font(.headline)
-            DisclosureGroup("Preview sample") {
+            let count = min(draw.available, CampusPhotos.backgroundLimit)
+            let photos = count == 1 ? "1 photo" : "\(count.formatted()) photos"
+            Text(draw.available == 1 ? "1 accessible photo" : "\(draw.available.formatted()) accessible photos in random order")
+                .font(.headline)
+            DisclosureGroup("Preview the start of the shuffle") {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 64))], spacing: 6) {
-                    ForEach(draw.sample.identifiers, id: \.self) { id in
+                    ForEach(draw.selection.identifiers.prefix(6), id: \.self) { id in
                         SampleThumbnail(identifier: id, owner: owner)
                     }
                 }
             }
-            if let extended = draw.extended {
-                if extended.identifiers.count < draw.available {
-                    Text("The full review can include up to \(CampusPhotos.backgroundLimit) photos. They’re chosen at random across all dates.")
+            Toggle("Also upload \(photos) for my full profile", isOn: $uploadForProfile)
+                .accessibilityIdentifier("campus.photos.uploadForProfile")
+            if uploadForProfile {
+                if count < draw.available {
+                    Text("The full profile can use the first \(photos) in this shuffle. This limit applies only to uploads.")
                         .font(.footnote)
                 }
-                Toggle("Also upload \(extended.identifiers.count - n) more photos in the background", isOn: $includeMore)
-                    .accessibilityIdentifier("campus.photos.includeMore")
-                if includeMore {
-                    Text("The sample uploads first. Large uploads can use significant data and may pause until you reopen Written.")
-                        .font(.footnote)
-                }
+                uploadDetails
+                Text("Background uploads can use significant data and may pause until you reopen Written.")
+                    .font(.footnote)
+            } else {
+                Text("You can get questions without uploading any photos.").font(.footnote)
             }
-            let count = approved.identifiers.count
-            Button(count == 1 ? "Upload 1 photo" : "Upload \(count) photos") {
+            Button(uploadForProfile ? "Upload \(photos)" : "Connect Photos") {
                 guard AccountScope.current == owner else { return }
+                let approved = uploadForProfile ? draw.selection.withUploads() : draw.selection
                 viewModel.connectCampusPhotos(approved, owner: owner)
                 dismiss()
             }
             .buttonStyle(PressShrinkButtonStyle(fill: GardenPalette.ink, foreground: GardenPalette.card))
-            .accessibilityIdentifier("campus.photos.uploadSample")
-            Button("Choose photos myself") { self.draw = nil; includeMore = false }
+            .accessibilityIdentifier("campus.photos.confirmShuffle")
+            Button("Choose photos myself") { self.draw = nil; uploadForProfile = false }
                 .frame(minHeight: 44)
         } else if drawing {
-            ProgressView("Choosing your sample…").task { await prepareDraw() }
+            ProgressView("Shuffling photos…").task { await prepareDraw() }
         } else {
             if let drawError { Text(drawError).font(.subheadline) }
-            Button("Find a random sample") { includeMore = false; drawError = nil; drawing = true }
+            Button("Shuffle my photos") { uploadForProfile = false; drawError = nil; drawing = true }
                 .buttonStyle(PressShrinkButtonStyle(fill: GardenPalette.ink, foreground: GardenPalette.card))
                 .accessibilityIdentifier("campus.photos.random")
         }

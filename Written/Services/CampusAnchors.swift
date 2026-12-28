@@ -2,11 +2,10 @@
 import Foundation
 
 enum CampusPhotoPass {
-    static let limit = 50
     static let parallelReads = 4
-    static let window = Duration.seconds(30)
-    static let modelReserve = Duration.seconds(20)
-    static var readWindow: Duration { window - modelReserve }
+    static let readWindow = Duration.seconds(30)
+    // The model timeout starts after the phone freezes its evidence.
+    static let responseWindow = Duration.seconds(30)
 
     static func shuffled<T>(_ items: [T], using rng: inout some RandomNumberGenerator) -> [T] {
         items.shuffled(using: &rng)
@@ -14,18 +13,18 @@ enum CampusPhotoPass {
 
     #if !WRITTEN_STAGING
     static func milliseconds(until deadline: ContinuousClock.Instant) -> Int {
-        let remaining = min(window, max(.zero, ContinuousClock.now.duration(to: deadline))).components
+        let remaining = min(responseWindow, max(.zero, ContinuousClock.now.duration(to: deadline))).components
         return Int(remaining.seconds * 1000 + remaining.attoseconds / 1_000_000_000_000_000)
     }
 
-    /// Consume the approved upload prefix unchanged. Closing the stream
-    /// freezes evidence even if a cancelled iCloud request returns later.
-    static func collect(_ items: [String], until deadline: ContinuousClock.Instant,
-                        read: @escaping @Sendable (String) async -> [String]?) async throws -> [(String, [String])] {
+    /// Start another read whenever a slot opens. The clock ends the
+    /// stream even when an outstanding iCloud callback ignores cancellation.
+    static func collect<Output: Sendable>(_ items: [String], until deadline: ContinuousClock.Instant,
+                        read: @escaping @Sendable (String) async -> Output?) async throws -> [(String, Output)] {
         try Task.checkCancellation()
-        guard !items.isEmpty, items.count <= limit, Set(items).count == items.count,
+        guard !items.isEmpty, Set(items).count == items.count,
               ContinuousClock.now < deadline else { return [] }
-        let stream = AsyncStream<(Int, [String])> { sink in
+        let stream = AsyncStream<(Int, Output)> { sink in
             let timer = Task {
                 try await Task.sleep(until: deadline, clock: .continuous)
                 sink.finish()
@@ -38,9 +37,9 @@ enum CampusPhotoPass {
                         guard !Task.isCancelled, ContinuousClock.now < deadline else { break }
                         group.addTask {
                             guard !Task.isCancelled, ContinuousClock.now < deadline,
-                                  let labels = await read(id), !labels.isEmpty,
+                                  let value = await read(id),
                                   !Task.isCancelled, ContinuousClock.now < deadline else { return }
-                            sink.yield((index, labels))
+                            sink.yield((index, value))
                         }
                     }
                 }
@@ -50,7 +49,7 @@ enum CampusPhotoPass {
                 timer.cancel()
             }
         }
-        var result = [(Int, [String])]()
+        var result = [(Int, Output)]()
         for await row in stream { result.append(row) }
         try Task.checkCancellation()
         return result.sorted { $0.0 < $1.0 }.map { (items[$0.0], $0.1) }
@@ -63,13 +62,15 @@ enum CampusPhotoPass {
 struct CampusAnchorQueue {
     private var connecting = [String: String]()
     private var photoSelection: UUID?
+    private var photoIDs = [String]()
     private var uploads = [String: CampusAnchor]()
     private(set) var offers: [CampusAnchor] = []
 
-    mutating func connect(_ source: String, owner: String, selection: UUID? = nil) {
+    mutating func connect(_ source: String, owner: String, selection: UUID? = nil, photoIDs: [String] = []) {
         if source == "photos" {
             guard UUID(uuidString: owner) != nil, let selection else { return }
             photoSelection = selection
+            self.photoIDs = photoIDs
         } else {
             guard CampusConnectionReview(source: source, owner: owner) != nil else { return }
         }
@@ -81,7 +82,7 @@ struct CampusAnchorQueue {
     mutating func endConnection(_ source: String, owner: String) {
         if connecting[source] == owner {
             connecting[source] = nil
-            if source == "photos" { photoSelection = nil }
+            if source == "photos" { photoSelection = nil; photoIDs = [] }
         }
     }
 
@@ -92,10 +93,11 @@ struct CampusAnchorQueue {
         offers.removeAll { $0.source == source }
         guard connecting[connection] == owner else { return }
         let selection = source == "photos" ? photoSelection : nil
+        let ids = source == "photos" ? photoIDs : []
         endConnection(connection, owner: owner)
         guard hasRecords else { return }
         uploads[connection] = CampusAnchor(id: ticket, owner: owner, source: source, connection: connection,
-                                          selection: selection)
+                                          selection: selection, photoIDs: ids)
     }
 
     mutating func finished(_ ticket: UUID, owner: String, source: String, saved: Bool) {
@@ -116,6 +118,7 @@ struct CampusAnchor: Identifiable, Equatable {
     let source: String
     let connection: String
     let selection: UUID?
+    let photoIDs: [String]
 }
 #endif
 
@@ -123,7 +126,7 @@ struct CampusAnchor: Identifiable, Equatable {
 #if WRITTEN_CAMPUS_STUDENT && WRITTEN_CAMPUS_ANCHORS && !WRITTEN_STAGING
 extension CampusAnchor {
     static let policy = "campus-anchors-us-v1"
-    static let photoPolicy = "campus-photo-anchors-us-v1"
+    static let photoPolicy = "campus-photo-anchors-us-v2"
 
     enum Action: Equatable {
         case request, status, stop
@@ -158,14 +161,22 @@ extension CampusAnchor {
         guard !Task.isCancelled, AccountScope.current == owner, source == "photos",
               let selection else { throw CancellationError() }
         guard !sample.isEmpty else { return .complete }
-        guard sample.count <= CampusPhotoPass.limit, sample.allSatisfy({ labels in
-            (1...4).contains(labels.count) && Set(labels).count == labels.count &&
-            labels.allSatisfy { $0.wholeMatch(of: #/[a-z][a-z0-9_]{0,63}/#) != nil }
-        }) else { throw URLError(.badURL) }
+        // Each completed image votes at most once per label. Send only
+        // the tally, so repeated observations do not grow the request.
+        guard sample.count <= photoIDs.count else { throw URLError(.badURL) }
+        var counts = [String: Int]()
+        for labels in sample {
+            guard (1...4).contains(labels.count), Set(labels).count == labels.count else { throw URLError(.badURL) }
+            for label in labels {
+                guard label.wholeMatch(of: #/[a-z][a-z0-9_]{0,63}/#) != nil else { throw URLError(.badURL) }
+                counts[label, default: 0] += 1
+            }
+        }
+        let tally: [String: Any] = ["images": sample.count, "counts": counts]
         let remaining = CampusPhotoPass.milliseconds(until: deadline)
         guard remaining > 0 else { return .timedOut }
         let rows = try await PostgREST.callFunction("request_campus_photo_anchors", arguments: [
-            "p_selection": selection.uuidString.lowercased(), "p_sample": sample,
+            "p_selection": selection.uuidString.lowercased(), "p_sample": tally,
             "p_remaining_ms": remaining, "p_policy": Self.photoPolicy
         ], expectedOwner: owner)
         guard !Task.isCancelled, AccountScope.current == owner else { throw CancellationError() }

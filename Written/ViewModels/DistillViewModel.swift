@@ -1883,7 +1883,7 @@ final class DistillViewModel: ObservableObject {
                 #if WRITTEN_CAMPUS_ANCHORS
                 guard let nonce = LibraryPhotoUploader.startAfterImport(owner: owner, selection: selection)
                 else { throw CancellationError() }
-                campusAnchors.connect("photos", owner: owner, selection: nonce)
+                campusAnchors.connect("photos", owner: owner, selection: nonce, photoIDs: selection.identifiers)
                 replaceRecords(from: "photos", with: [PhotosDistiller.inventoryRecord(count: images.count, sample: nonce)])
                 #else
                 LibraryPhotoUploader.startAfterImport(owner: owner, selection: selection)

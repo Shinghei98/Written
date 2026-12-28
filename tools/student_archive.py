@@ -15,15 +15,15 @@ VERSION = "92"  # 90 was uploaded internally. 91 is reserved for internal verifi
 FLAGS = "WRITTEN_CAMPUS_PROFILE WRITTEN_CAMPUS_STUDENT"
 PHOTO_NOTICE = ("Written uses the photos you select for your private profile. Only the still images you choose "
                 "in Written are saved as smaller copies, with dates and available place names, in private US storage.")
-ANCHOR_PHOTO_NOTICE = ("Written can choose up to 50 random photos from the library you allow or use your own picks. "
-                       "You decide how many to send as smaller copies with dates and available place names "
-                       "to private US storage. Sending more photos requires a separate choice.")
+ANCHOR_PHOTO_NOTICE = ("Written can check photos you allow in random order on your iPhone for up to 30 seconds. "
+                       "You can share label counts for questions or save smaller copies with dates and places "
+                       "in private US storage.")
 PROFILE_ROUTE = (b"request_campus_profile", b"campus-profile-us-v1")
 ANCHOR_ROUTE = (
     b"request_campus_anchor_profile", b"campus-anchors-us-v1",
     b"request_campus_anchors", b"campus_anchors_status", b"answer_campus_anchor", b"revoke_campus_anchors",
-    b"request_campus_photo_anchors", b"campus-photo-anchors-us-v1",
-    b"campus.photos.random", b"campus.photos.includeMore",
+    b"request_campus_photo_anchors", b"campus-photo-anchors-us-v2",
+    b"campus.photos.random", b"campus.photos.uploadForProfile", b"campus.photos.confirmShuffle",
     b"campus.anchors.allow", b"campus.questions.skip", b"campus.corrections",
     b"campus_corrections", b"retract_campus_correction",
 )
@@ -34,6 +34,7 @@ COMMON = (
 )
 REQUIRED = COMMON + PROFILE_ROUTE
 FORBIDDEN = (
+    b"campus-photo-anchors-us-v1",
     b"Set your location", b"request_personality_analysis", b"written-toon-", b"written-photo-timing.csv", b"written-phone-timing.jsonl",
     b"stickers.purchase", b"stickers.notebookOffer", b"sticker_share_checkout",
     b"functions/v1/sticker-checkout", b"Share on Instagram for free stickers!", b"Get sticker pack",

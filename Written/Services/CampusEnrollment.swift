@@ -80,6 +80,9 @@ struct CampusPhotos {
     static let limit = 25
     static let jpegLimit = 1_000_000
     let identifiers: [String]
+    #if WRITTEN_CAMPUS_ANCHORS
+    private(set) var allowsUpload = true
+    #endif
 
     init?(_ identifiers: [String]) {
         self.init(approved: identifiers, maximum: Self.limit)
@@ -96,26 +99,28 @@ struct CampusPhotos {
     // non-image calls leave 399 batches of up to 25 images each.
     static let backgroundLimit = (402 - 3) * 25
     static let reviewJPEGLimit = 400_000
-    var quickIDs: [String] { Array(identifiers.prefix(CampusPhotoPass.limit)) }
+    // Only the explicitly approved JPEG queue is persisted. The broader
+    // randomized on-device review lives with the in-memory question offer.
+    var uploadIdentifiers: [String] {
+        allowsUpload ? Array(identifiers.prefix(Self.backgroundLimit)) : []
+    }
 
-    /// Draw once from the complete visible population. The preview, transfer
-    /// queue and first-pass review must agree even when the app is resumed.
+    func withUploads() -> CampusPhotos {
+        var copy = self
+        copy.allowsUpload = true
+        return copy
+    }
+
     struct Draw {
-        let available: Int
-        let sample: CampusPhotos
-        let extended: CampusPhotos?
+        let selection: CampusPhotos
+        var available: Int { selection.identifiers.count }
 
         init?<R: RandomNumberGenerator>(_ visible: [String], using random: inout R) {
-            guard !visible.isEmpty, Set(visible).count == visible.count,
-                  visible.allSatisfy({ !$0.isEmpty }) else { return nil }
-            let order = CampusPhotoPass.shuffled(visible, using: &random)
-            guard let first = CampusPhotos(approved: Array(order.prefix(CampusPhotoPass.limit)),
-                                           maximum: CampusPhotoPass.limit) else { return nil }
-            available = visible.count
-            sample = first
-            extended = visible.count > CampusPhotoPass.limit
-                ? CampusPhotos(approved: Array(order.prefix(CampusPhotos.backgroundLimit)),
-                               maximum: CampusPhotos.backgroundLimit) : nil
+            guard !visible.isEmpty,
+                  var shuffled = CampusPhotos(approved: CampusPhotoPass.shuffled(visible, using: &random),
+                                              maximum: visible.count) else { return nil }
+            shuffled.allowsUpload = false
+            selection = shuffled
         }
     }
     #endif
@@ -123,9 +128,12 @@ struct CampusPhotos {
     private static func key(_ owner: String) -> String { "written.selectedPhotos.v1.\(owner)" }
 
     func save(owner: String, generation: String) {
-        var record: [String: Any] = ["generation": generation, "ids": identifiers]
         #if WRITTEN_CAMPUS_ANCHORS
-        record["approvedCount"] = identifiers.count
+        let ids = uploadIdentifiers
+        guard !ids.isEmpty else { Self.forget(owner: owner); return }
+        let record: [String: Any] = ["generation": generation, "ids": ids, "approvedCount": ids.count]
+        #else
+        let record: [String: Any] = ["generation": generation, "ids": identifiers]
         #endif
         UserDefaults.standard.set(record, forKey: Self.key(owner))
     }

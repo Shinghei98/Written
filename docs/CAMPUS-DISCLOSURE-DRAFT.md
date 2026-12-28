@@ -21,11 +21,11 @@ Written shows details for the selected service before you connect. The student a
 
 ### Choosing photos
 
-Photos are optional. Pick up to 25 still images yourself or ask Written to draw a random sample of up to 50 from all dates. Only photos that iOS lets Written see are eligible. Hidden photos are excluded. You can preview the sample before you tap **Upload**. To include more photos, turn on the separate background upload option and check the total shown on the button. This can include up to 9,975 photos, starting with the same sample. Written saves smaller JPEG copies, up to 400 KB each. Photo information can include the date, favorite status, dimensions and image type. With location information, Written may use Apple’s map and location services to identify the neighborhood, nearby places and distances. A new selection leaves earlier copies in your account.
+Photos are optional. **Shuffle my photos** puts all the visible still photos iOS allows in random order on your iPhone. Connecting saves a count and a random selection reference. Hidden photos are excluded. Uploading images is off by default. If you want images in your full profile review, turn on the upload switch and check the count before tapping **Upload**. The upload starts from the same shuffled list and can include up to 9,975 photos. Alternatively, you can pick up to 25 images yourself. Written saves approved JPEG copies up to 400 KB each. Photo information can include the date, favorite status, dimensions and image type. With location information, Written may use Apple’s map and location services to identify the neighborhood, nearby places and distances. A new selection leaves earlier copies in your account.
 
 ### Optional photo questions
 
-If you choose **Allow and continue**, Written checks up to 50 photos on your phone and sends image labels through the private queue to Amazon Bedrock in the United States. This can happen during the separate photo upload. Questions appear only if ready within 30 seconds. You can skip or take longer to answer. Your answers can inform a separately approved full profile. A False answer saves a private correction you can remove in Grow.
+If you choose **Allow and continue**, your iPhone processes the shuffled selection for up to 30 seconds, finishing early if it reaches the end. Written sends the number of images with usable results and counts of their labels through the private queue to Amazon Bedrock in the United States. Questions take additional time to prepare. Slow or unavailable photos may be missed. You can skip questions or take longer to answer. Your answers can inform a separately approved full profile. A False answer saves a private correction you can remove in Grow.
 
 ### Choosing AI analysis
 

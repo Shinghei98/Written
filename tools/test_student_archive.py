@@ -49,6 +49,14 @@ class StudentArchive(unittest.TestCase):
             release.main()
         run.assert_not_called()
 
+    def test_photo_review_permission_and_contract_match_the_timed_device_pass(self):
+        for phrase in ("random order", "on your iPhone", "30 seconds", "label counts", "private US storage"):
+            self.assertIn(phrase, release.ANCHOR_PHOTO_NOTICE)
+        self.assertNotRegex(release.ANCHOR_PHOTO_NOTICE, r"\d+ (random )?photos")
+        self.assertIn(b"campus-photo-anchors-us-v2", release.ANCHOR_ROUTE)
+        self.assertIn(b"campus-photo-anchors-us-v1", release.FORBIDDEN)
+        self.assertIn(b"campus.photos.uploadForProfile", release.ANCHOR_ROUTE)
+
     def test_anchor_archive_requires_exactly_its_own_route(self):
         markers = release.COMMON + release.ANCHOR_ROUTE
         self.image.write_bytes(b" ".join(markers))

@@ -14,6 +14,7 @@ struct CampusAnchorControl: View {
     @State private var generation = UUID()
     @State private var failed = false
     @State private var departure: PersonalityAnswer?
+    @State private var readDeadline: ContinuousClock.Instant?
     @State private var photoDeadline: ContinuousClock.Instant?
 
     private var name: String {
@@ -26,7 +27,10 @@ struct CampusAnchorControl: View {
     }
 
     private var work: UUID? {
-        current && network.isOnline && scenePhase == .active && action != nil && !failed ? generation : nil
+        guard current, action != nil, !failed else { return nil }
+        // A transient loss of connectivity must not restart local reads.
+        if readDeadline != nil { return generation }
+        return network.isOnline && scenePhase == .active ? generation : nil
     }
 
     private var finished: Bool {
@@ -40,10 +44,11 @@ struct CampusAnchorControl: View {
             if result == .revoked { return "Analysis stopped." }
             return "Questions are unavailable. You can keep going."
         }
+        if readDeadline != nil { return "Checking photos in random order for up to 30 seconds. You can keep going." }
         if !network.isOnline { return "You’re offline. Reconnect to continue." }
         if failed { return action == .stop ? "Couldn’t confirm the stop." : "Couldn’t confirm the last step." }
         if action == .stop { return "Stopping analysis…" }
-        if photoDeadline != nil { return "Checking your photos. You can keep going." }
+        if photoDeadline != nil { return "Preparing questions from the photos we checked. You can keep going." }
         if action != nil { return "Preparing questions…" }
         if case .ready = result { return "Your questions are ready." }
         return "A few optional questions can help personalize your profile."
@@ -115,8 +120,8 @@ struct CampusAnchorControl: View {
                 Text("\(name) questions").font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 if action == nil && result == nil {
                     if offer.source == "photos" {
-                        Text("Written checks up to 50 photos from the start of this upload on your iPhone. We’ll only show questions ready within 30 seconds. You can take longer to answer.")
-                        Text("Allow Written to send image labels to Amazon Bedrock in the US? Luna collects details from the labels and Sol suggests up to three questions. The separate photo upload can continue while you answer.")
+                        Text("Your iPhone checks photos in random order for up to 30 seconds. Then Written prepares questions using only what it finished in time.")
+                        Text("Allow Written to send counts of image labels to Amazon Bedrock in the US? Luna collects details from these counts and Sol suggests up to three questions. Photo uploads are a separate choice.")
                     } else {
                         Text("Allow Written to send your saved \(name) records to Amazon Bedrock in the US? Luna collects details from this app. Sol uses them to suggest up to three questions that could help clarify your profile.")
                         Text(CampusConnectionReview.details[offer.source] ?? "")
@@ -186,9 +191,12 @@ struct CampusAnchorControl: View {
         guard current else { return }
         if next == .request { guard action == nil, result == nil, network.isOnline else { return } }
         if next == .request && offer.source == "photos" {
-            photoDeadline = ContinuousClock.now.advanced(by: CampusPhotoPass.window)
+            readDeadline = ContinuousClock.now.advanced(by: CampusPhotoPass.readWindow)
         }
-        if next == .stop { photoDeadline = nil }
+        if next == .stop {
+            readDeadline = nil
+            photoDeadline = nil
+        }
         if case let .answer(_, _, answer) = next, network.isOnline { departure = answer }
         action = next
         failed = false
@@ -206,15 +214,18 @@ struct CampusAnchorControl: View {
     @MainActor
     private func start(_ next: CampusAnchor.Action, token: UUID) async throws -> CampusAnchor.Result {
         guard next == .request, offer.source == "photos" else { return try await offer.call(next) }
-        guard let selection = offer.selection, let deadline = photoDeadline else { return .unavailable }
+        guard let selection = offer.selection, let cutoff = readDeadline else { return .unavailable }
         let sample = try await PhotosDistiller.anchorSample(owner: offer.owner, selection: selection,
-            until: deadline.advanced(by: .zero - CampusPhotoPass.modelReserve))
+                                                           identifiers: offer.photoIDs, until: cutoff)
         guard token == work, !Task.isCancelled,
-              LibraryPhotoUploader.anchorSelection(owner: offer.owner, selection: selection) != nil
+              LibraryPhotoUploader.anchorIsCurrent(owner: offer.owner, selection: selection)
         else { throw CancellationError() }
-        // No server write until the label sample is frozen. Once sent, a
-        // foreground transition must reconcile status without resubmitting it.
+        // Freeze evidence before the independent model timeout. On an
+        // interrupted submission, reconcile status without repeating consent.
+        let deadline = ContinuousClock.now.advanced(by: CampusPhotoPass.responseWindow)
+        photoDeadline = deadline
         action = .status
+        readDeadline = nil
         return try await offer.requestPhotos(sample, until: deadline)
     }
 
@@ -245,6 +256,7 @@ struct CampusAnchorControl: View {
             }
             guard work == token else { return }
             if let deadline = photoDeadline, ContinuousClock.now >= deadline { endPhotoPass(); return }
+            readDeadline = nil
             photoDeadline = nil
             if next == .stop && value != .revoked && value != .complete { throw URLError(.badServerResponse) }
             result = value
@@ -252,7 +264,13 @@ struct CampusAnchorControl: View {
         } catch {
             guard generation == token else { return }
             departure = nil
-            if !Task.isCancelled { failed = true }
+            if !Task.isCancelled {
+                if readDeadline != nil {
+                    readDeadline = nil
+                    action = nil
+                    result = .unavailable
+                } else { failed = true }
+            }
         }
     }
 }

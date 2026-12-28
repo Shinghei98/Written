@@ -65,7 +65,7 @@ class CampusSources(unittest.TestCase):
         connect = model.split("func distill(source:", 1)[1].split("\n    }", 1)[0]
         self.assertEqual(model.count("campusAnchors.connect("), 2)
         photos = model.split("func connectCampusPhotos(", 1)[1].split("\n    }", 1)[0]
-        prompt = photos.index('campusAnchors.connect("photos", owner: owner, selection: nonce)')
+        prompt = photos.index('campusAnchors.connect("photos", owner: owner, selection: nonce')
         self.assertIn("try await CampusEnrollment.requireActiveRoute(owner: owner)", photos[:prompt])
         self.assertIn("try await PhotosDistiller.inventory(selection: selection)", photos[:prompt])
         self.assertIn("#if WRITTEN_CAMPUS_ANCHORS", photos[:prompt])
@@ -80,10 +80,14 @@ class CampusSources(unittest.TestCase):
         self.assertIn("AccountScope.current == owner", finish[:receive])
         self.assertIn("profileImports.finishUpload(ticket, source: source)", finish[:receive])
 
-    def test_random_draw_requires_confirmation_and_preserves_its_prefix(self):
+    def test_timed_review_is_independent_of_optional_image_uploads(self):
         sheet = read("Written/Views/CampusPhotoSheet.swift")
-        self.assertIn("@State private var includeMore = false", sheet)
-        self.assertIn("includeMore ? (draw.extended ?? draw.sample) : draw.sample", sheet)
+        self.assertIn("@State private var uploadForProfile = false", sheet)
+        self.assertIn("isOn: $uploadForProfile", sheet)
+        self.assertIn("uploadForProfile ? draw.selection.withUploads() : draw.selection", sheet)
+        self.assertIn("30 seconds", sheet)
+        self.assertNotIn("CampusPhotoPass.limit", sheet)
+        self.assertNotIn("request_campus_photo_anchors", sheet)
         draw = sheet.split("static func randomDraw()", 1)[1].split("\n    }", 1)[0]
         self.assertIn("PhotosDistiller.visibleOptions()", draw)
         self.assertIn("permission == .authorized || permission == .limited", draw)
@@ -92,8 +96,10 @@ class CampusSources(unittest.TestCase):
             self.assertNotIn(text, draw)
         upload = read("Written/Services/LibraryPhotoUploader.swift")
         self.assertNotIn(".shuffled(", upload)
-        self.assertIn("min(PhotoTransferQueue.window, CampusPhotoPass.limit)", upload)
-        self.assertIn("CampusPhotoPass.collect(picks.quickIDs", read("Written/Services/PhotosDistiller.swift"))
+        self.assertNotIn("CampusPhotoPass.limit", upload)
+        distiller = read("Written/Services/PhotosDistiller.swift")
+        self.assertIn("CampusPhotoPass.collect(", distiller)
+        self.assertNotIn("CampusPhotoPass.limit", distiller)
 
     def test_student_build_excludes_legacy_data_and_publication(self):
         model = read("Written/ViewModels/DistillViewModel.swift")

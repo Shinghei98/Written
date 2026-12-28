@@ -68,6 +68,9 @@ enum LibraryPhotoUploader {
         let defaults = UserDefaults.standard
         let didImportHere = defaults.string(forKey: generationKey(owner)) != nil
             || defaults.object(forKey: uploadedKey(owner)) != nil
+        #if WRITTEN_CAMPUS_STUDENT && WRITTEN_CAMPUS_ANCHORS
+        if defaults.string(forKey: generationKey(owner))?.hasPrefix("review-only:") == true { return false }
+        #endif
         #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
         return didImportHere && !currentScope(owner: owner)
         #else
@@ -227,13 +230,11 @@ enum LibraryPhotoUploader {
     static func anchorIsCurrent(owner: String, selection: UUID) -> Bool {
         !Task.isCancelled && AccountScope.current == owner && SupabaseAuth.storedUserID == owner
             && !SyncService.hasPendingDisconnect(owner: owner) && PhotosDistiller.hasAccess
-            && UserDefaults.standard.string(forKey: generationKey(owner)) == "selected-v1:" + selection.uuidString
+            && ["selected-v1:", "review-only:"].contains { prefix in
+                UserDefaults.standard.string(forKey: generationKey(owner)) == prefix + selection.uuidString
+            }
     }
 
-    static func anchorSelection(owner: String, selection: UUID) -> CampusPhotos? {
-        guard anchorIsCurrent(owner: owner, selection: selection) else { return nil }
-        return CampusPhotos.load(owner: owner, generation: "selected-v1:" + selection.uuidString)
-    }
     #endif
 
     @discardableResult
@@ -241,11 +242,21 @@ enum LibraryPhotoUploader {
         guard !Task.isCancelled, AccountScope.current == owner, SupabaseAuth.storedUserID == owner,
               !SyncService.hasPendingDisconnect(owner: owner), PhotosDistiller.hasAccess else { return nil }
         let nonce = UUID()
+        #if WRITTEN_CAMPUS_ANCHORS
+        let generation = (selection.allowsUpload ? "selected-v1:" : "review-only:") + nonce.uuidString
+        #else
         let generation = "selected-v1:" + nonce.uuidString
-        // Preserve the already approved order, including the exact quick
-        // sample. Every resume and the subsequent profile use this scope.
-        selection.save(owner: owner, generation: generation)
+        #endif
+        // Change generation even without uploads, invalidating prior work.
+        // The activity summary and review do not authorize JPEG transfers.
         UserDefaults.standard.set(generation, forKey: generationKey(owner))
+        selection.save(owner: owner, generation: generation)
+        #if WRITTEN_CAMPUS_ANCHORS
+        if !selection.allowsUpload {
+            UserDefaults.standard.set(false, forKey: owedKey(owner))
+            return nonce
+        }
+        #endif
         UserDefaults.standard.set(true, forKey: owedKey(owner))
         resumeIfOwed()
         return nonce
@@ -700,13 +711,7 @@ enum LibraryPhotoUploader {
         if assets.count > 0 {
             // Only the current window owns PHAsset and JPEG objects. Check
             // credentials regularly, as large iCloud imports can span hours.
-            #if WRITTEN_CAMPUS_STUDENT && WRITTEN_CAMPUS_ANCHORS
-            // Keep the first window entirely within the random sample. The
-            // remaining uploads can proceed even if questions are skipped.
-            let window = min(PhotoTransferQueue.window, CampusPhotoPass.limit)
-            #else
             let window = PhotoTransferQueue.window
-            #endif
             let renderSlots = RenderSlots()
             for start in stride(from: 0, to: assets.count, by: window) {
                 guard current() else { return }
