@@ -1,10 +1,26 @@
 """Source card RPCs, pool and global admission in one disposable, isolated PGlite."""
+import json
 import os
 from pathlib import Path
 from unittest import TestCase, skipUnless
 from uuid import uuid4
 
 POLICY = "campus-anchors-us-v1"
+PHOTO_POLICY = "campus-photo-anchors-us-v2"
+ONE_PHOTO = {"images": 1, "counts": {"pottery": 1}}
+
+
+def invalid_photo_samples():
+    # SQL and worker independently validate the same wire constraints.
+    yield from (None, [], [["dog"]], {}, {"images": 1}, {"counts": {"dog": 1}}, dict(ONE_PHOTO, identifier="forbidden"))
+    for n in (None, 0, -1, 1.1, "1", True, 2):
+        yield dict(ONE_PHOTO, images=n)
+        yield dict(ONE_PHOTO, counts={"dog": n})
+    for name in ("", "dog/id", "Dog", "a"*65):
+        yield dict(ONE_PHOTO, counts={name: 1})
+    for counts in ([], {}, dict.fromkeys("abcde", 1)):
+        yield dict(ONE_PHOTO, counts=counts)
+    yield {"images": 5000, "counts": {"a"*58 + str(i): 1 for i in range(5000)}}
 
 
 def node(key, yes=None, no=None, skip=None):
@@ -70,6 +86,20 @@ class AnchorSQL(TestCase):
     def request(self, source="amazon", policy=POLICY, owner=None):
         return self.app.rpc("select api.request_campus_anchors($1,$2) as a", [source, policy], owner=owner)["a"]
 
+    def inventory(self, images="5000"):
+        selection = str(uuid4())
+        self.sql("""insert into public.source_connections(user_id,source,record_count,last_distilled_at)
+                    values($1,'photos',1,now())""", [self.app.owner])
+        self.sql("""insert into public.distilled_records(user_id,source,data_type,item_id,name,extra,collected_at)
+                    values ($1,'photos','photo_summary','library','Photo library',$2::jsonb,now()),
+                           ($1,'photos','photo_label','stale','must not be sent','{}',now())""",
+                 [self.app.owner, json.dumps({"sample": selection, "images": images})])
+        return selection
+
+    def photos(self, selection, sample=ONE_PHOTO, remaining=30000, policy=PHOTO_POLICY, owner=None):
+        return self.app.rpc("select api.request_campus_photo_anchors($1,$2::jsonb,$3,$4) as a",
+                            [selection, json.dumps(sample), remaining, policy], owner=owner)["a"]
+
     def profile(self, policy=POLICY):
         return self.app.rpc("select state from api.request_campus_anchor_profile($1,$2,$3,$4)",
                             [self.app.batch, None, ["amazon", "chatgpt", "chewy"], policy])["state"]
@@ -132,13 +162,150 @@ class AnchorSQL(TestCase):
                 self.app.role(role, "select * from private.campus_anchors")
             with self.assertRaisesRegex(RuntimeError, "permission denied"):
                 self.app.role(role, "select private.campus_profile_pool_take_global(gen_random_uuid())")
+            with self.assertRaisesRegex(RuntimeError, "permission denied"):
+                self.app.role(role, "select private.anchor_request('photos',null,null,null,null)")
             if role != "authenticated":
                 with self.assertRaisesRegex(RuntimeError, "permission denied"):
                     self.app.role(role, "select api.request_campus_anchors('amazon','campus-anchors-us-v1')")
+                with self.assertRaisesRegex(RuntimeError, "permission denied"):
+                    self.app.role(role, "select api.request_campus_photo_anchors(null,null,null,null)")
         self.assertEqual(self.profile(), "denied")
         self.assertEqual(self.app.request(), "queued")
         self.assertEqual(self.app.counters()["reserved_calls"], 2)
         self.assertNotIn("anchors", self.take()["data"])
+
+    def test_photo_permission_sample_shape_and_selection(self):
+        selection = self.inventory()
+        self.assertEqual(self.photos(selection)["state"], "unavailable")
+        self.enable()
+        self.assertEqual(self.request("photos", PHOTO_POLICY)["state"], "denied")
+        self.assertEqual(self.request("photos")["state"], "denied")
+        self.assertEqual(self.photos(selection, policy=POLICY)["state"], "denied")
+        self.assertEqual(self.photos(selection, owner=str(uuid4()))["state"], "denied")
+        self.assertEqual(self.photos(str(uuid4()))["state"], "denied")
+        self.assertEqual(self.photos(selection, policy="campus-photo-anchors-us-v1")["state"], "denied")
+        for bad in invalid_photo_samples():
+            with self.subTest(sample=bad):
+                self.assertEqual(self.photos(selection, bad)["state"], "denied")
+        excess = {"images": 5001, "counts": {"dog": 5001}}
+        self.assertEqual(self.photos(selection, excess)["state"], "denied")
+        for bad in (None, -1, 0, 30001):
+            self.assertEqual(self.photos(selection, remaining=bad)["state"], "denied")
+        self.sql("update private.campus_profile_budget set max_photos=108")
+        self.assertEqual(self.photos(selection, {"images": 109, "counts": {"cat": 109}})["state"], "unavailable")
+        for bad in (0, 42, "0", "1", "0050", "1.0", "9"*20):
+            self.sql("""update public.distilled_records set extra=jsonb_set(extra,'{images}',$1::jsonb)
+                         where data_type='photo_summary'""", [json.dumps(bad)])
+            self.assertEqual(self.photos(selection, {"images": 2, "counts": {"dog": 1, "cat": 1}})["state"], "denied")
+        self.sql("update public.distilled_records set removed_at=now() where data_type='photo_summary'")
+        self.assertEqual(self.photos(selection)["state"], "denied")
+        self.assertEqual(self.sql("select * from private.campus_spend_ledger"), [])
+
+    def test_timed_photo_counts_frozen_at_handoff_and_answerable_after_deadline(self):
+        self.enable()
+        selection = self.inventory("25673")
+        self.sql("update private.campus_profile_budget set max_photos=1300")
+        sample = {"images": 1300, "counts": {"label_" + str(i): 4 for i in range(1300)}}
+        grant = self.photos(selection, sample, 14500)
+        self.assertEqual(grant["state"], "queued")
+        # Retrying with different labels or more time cannot amend this grant.
+        self.assertEqual(self.photos(selection), grant)
+        self.assertEqual(self.app.budget(), {"jobs_left": 5, "calls_left": 13})
+        self.sql("update public.distilled_records set name='irrelevant' where data_type='photo_label'")
+        job = self.take()
+        self.assertEqual(job["data"]["records"], [])
+        self.assertEqual(job["data"]["photo_sample"], sample)
+        self.assertNotIn(selection, str(job))
+        ticket = job["ticket"]
+        self.assertTrue(self.store.guard(ticket, "refresh"))
+        self.assertEqual(self.sql("""select photo_sample,expires=prepare_until as bounded,
+                                prepare_until<=granted_at+interval '14.5 seconds' as original
+                                from private.campus_anchors"""),
+                         [{"photo_sample": None, "bounded": True, "original": True}])
+        self.assertTrue(self.store.guard(ticket, "send"))
+        self.assertTrue(self.store.guard(ticket, "send"))
+        self.assertTrue(self.store.complete(ticket, REPORT))
+        self.sql("update private.campus_anchors set prepare_until=now()")
+        self.assertEqual(self.status("photos")["state"], "ready")
+        self.assertEqual(self.answer(grant["run_id"], "chess", "no")["state"], "ready")
+        self.assertEqual(self.corrections()[0]["source"], "photos")
+        self.sql("update public.distilled_records set extra='{}' where data_type='photo_summary'")
+        self.assertEqual(self.status("photos")["state"], "expired")
+
+    def test_photo_deadline_denies_pickup_retry_and_stale_publication(self):
+        self.enable()
+        selection = self.inventory()
+        self.assertEqual(self.photos(selection)["state"], "queued")
+        self.sql("update private.campus_anchors set prepare_until=now()")
+        self.assertEqual(self.take(), {})
+        self.assertEqual(self.photos(selection)["state"], "held")
+        self.assertEqual(self.sql("select photo_sample from private.campus_anchors"), [{"photo_sample": None}])
+        self.assertEqual(self.app.budget(), {"jobs_left": 5, "calls_left": 13})
+        replacement = str(uuid4())
+        self.sql("""update public.distilled_records set extra=jsonb_set(extra,'{sample}',to_jsonb($1::text))
+                    where data_type='photo_summary'""", [replacement])
+        self.assertEqual(self.photos(replacement)["state"], "queued")
+        ticket = self.take()["ticket"]
+        self.assertTrue(self.store.guard(ticket, "send"))
+        self.assertTrue(self.store.guard(ticket, "send"))
+        self.sql("update private.campus_anchors set prepare_until=now(),expires=now()")
+        for action in ("current", "send", "refresh"):
+            self.assertFalse(self.store.guard(ticket, action))
+        self.assertFalse(self.store.complete(ticket, REPORT))
+        self.assertEqual(self.status("photos")["state"], "held")
+
+    def test_photo_status_expires_and_revocation_discards_labels(self):
+        self.enable()
+        selection = self.inventory("10000")
+        self.assertEqual(self.photos(selection)["state"], "queued")
+        self.sql("update private.campus_anchors set prepare_until=now()")
+        self.assertEqual(self.status("photos")["state"], "held")
+        self.assertEqual(self.sql("select photo_sample from private.campus_anchors"), [{"photo_sample": None}])
+        self.sql("update public.distilled_records set collected_at=now() where data_type='photo_summary'")
+        self.assertEqual(self.photos(selection)["state"], "expired")
+        self.assertEqual(self.app.budget(), {"jobs_left": 5, "calls_left": 13})
+        replacement = str(uuid4())
+        self.sql("""update public.distilled_records set extra=jsonb_set(extra,'{sample}',to_jsonb($1::text))
+                    where data_type='photo_summary'""", [replacement])
+        self.assertEqual(self.photos(replacement)["state"], "queued")
+        self.assertEqual(self.revoke("photos")["state"], "revoked")
+        self.assertEqual(self.sql("select photo_sample from private.campus_anchors"), [{"photo_sample": None}])
+        self.assertEqual(self.take(), {})
+
+    def full_photo_job(self):
+        from test_profile_job import snapshot
+
+        data, photos = snapshot(2)
+        photos.files.pop("internal-import.json")
+        for name, (version, size) in photos.files.items():
+            self.sql("""insert into storage.objects(bucket_id,name,owner_id,version,metadata)
+                       values('library-photos',private.import_storage_root($1::uuid)||'/'||$2,$1::uuid::text,
+                              $3,jsonb_build_object('size',$4::integer))""", [self.app.owner, name, version, size])
+        response = self.app.rpc("select state from api.request_campus_anchor_profile($1,$2::jsonb,$3,$4)",
+                                [self.app.batch, json.dumps(data["manifest"]),
+                                 ["amazon", "chatgpt", "chewy", "photos"], POLICY])
+        self.assertEqual(response["state"], "queued")
+        full = self.take()["data"]
+        self.assertEqual(len(full["manifest"]["photos"]), 2)
+        self.assertNotIn("photo_sample", full)
+        return full
+
+    def test_photo_answers_transfer_but_never_restrict_global_manifest(self):
+        self.enable()
+        grant = self.photos(self.inventory("2"), {"images": 1, "counts": {"piano": 1}})  # one of two images finished early
+        self.finish()
+        self.sql("update private.campus_anchors set prepare_until=now()")
+        self.assertEqual(self.answer(grant["run_id"], "chess", "no")["state"], "ready")
+        full = self.full_photo_job()
+        self.assertEqual([(a["source"], a["answer"]) for a in full["anchors"]], [("photos", "no")])
+        self.assertEqual([(c["source"], c["answer"]) for c in full["corrections"]], [("photos", "no")])
+
+    def test_global_approval_clears_unclaimed_photo_sample(self):
+        self.enable()
+        self.assertEqual(self.photos(self.inventory("2"))["state"], "queued")
+        self.assertEqual(self.full_photo_job()["anchors"], [])
+        self.assertEqual(self.sql("select state,photo_sample from private.campus_anchors"),
+                         [{"state": "complete", "photo_sample": None}])
 
     def test_source_bound_without_personality_and_rejects_unapproved_rows(self):
         self.enable()

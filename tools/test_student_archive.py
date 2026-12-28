@@ -28,30 +28,57 @@ class StudentArchive(unittest.TestCase):
         for signed in (True, False):
             cmd = release.build_command(self.archive, signed=signed)
             self.assertEqual(cmd[-1], "archive")
-            self.assertIn("CURRENT_PROJECT_VERSION=92", cmd)
+            self.assertIn("CURRENT_PROJECT_VERSION=93", cmd)
             self.assertIn("INFOPLIST_KEY_NSPhotoLibraryUsageDescription=" + release.PHOTO_NOTICE, cmd)
             self.assertIn("SWIFT_ACTIVE_COMPILATION_CONDITIONS=WRITTEN_CAMPUS_PROFILE WRITTEN_CAMPUS_STUDENT", cmd)
             self.assertNotRegex(" ".join(cmd), "WRITTEN_INTERNAL_RECALL|inherited|Provisioning|exportArchive|upload")
             self.assertEqual("CODE_SIGNING_ALLOWED=NO" in cmd, not signed)
 
-    def test_anchor_archive_cannot_sign_or_dispatch(self):
-        cmd = release.build_command(self.archive, signed=False, anchors=True)
-        self.assertIn("CURRENT_PROJECT_VERSION=92", cmd)
-        self.assertIn("CODE_SIGNING_ALLOWED=NO", cmd)
-        self.assertIn(f"SWIFT_ACTIVE_COMPILATION_CONDITIONS={release.FLAGS} WRITTEN_CAMPUS_ANCHORS", cmd)
-        self.assertNotRegex(" ".join(cmd), "inherited|Provisioning|exportArchive|upload")
-        for operation in (release.build_command, release.verify_archive):
-            with self.assertRaisesRegex(ValueError, "unsigned only"):
-                operation(self.archive, signed=True, anchors=True)
-        with patch("sys.argv", ["student_archive", "--archive", "--anchors"]), patch("sys.stderr"), \
-             patch.object(release.subprocess, "run") as run, self.assertRaises(SystemExit):
+    def test_anchor_archive_can_sign_but_never_provisions_or_uploads(self):
+        for signed in (True, False):
+            cmd = release.build_command(self.archive, signed=signed, anchors=True)
+            self.assertIn("INFOPLIST_KEY_NSPhotoLibraryUsageDescription=" + release.ANCHOR_PHOTO_NOTICE, cmd)
+            self.assertIn("CURRENT_PROJECT_VERSION=93", cmd)
+            self.assertEqual("CODE_SIGNING_ALLOWED=NO" in cmd, not signed)
+            self.assertIn(f"SWIFT_ACTIVE_COMPILATION_CONDITIONS={release.FLAGS} WRITTEN_CAMPUS_ANCHORS", cmd)
+            self.assertNotRegex(" ".join(cmd), "WRITTEN_INTERNAL_RECALL|inherited|Provisioning|exportArchive|upload")
+        with patch("sys.argv", ["student_archive", "--archive", "--anchors"]), \
+             patch.object(release.subprocess, "check_output", return_value=b" M Written/Example.swift"), \
+             patch.object(release.subprocess, "run") as run, self.assertRaisesRegex(ValueError, "pending"):
             release.main()
         run.assert_not_called()
+
+    def test_excludes_staging_replay_resources(self):
+        for name in ("GrowSamples.json", "local-grow-v1.json"):
+            path = self.app / name
+            path.write_bytes(b"{}")
+            with self.assertRaisesRegex(ValueError, "staging replay"):
+                release.verify_archive(self.archive, signed=False)
+            path.unlink()
+
+    def test_photo_review_permission_and_contract_match_the_timed_device_pass(self):
+        for phrase in ("random order", "on your iPhone", "30 seconds", "label counts", "private US storage"):
+            self.assertIn(phrase, release.ANCHOR_PHOTO_NOTICE)
+        self.assertNotRegex(release.ANCHOR_PHOTO_NOTICE, r"\d+ (random )?photos")
+        self.assertIn(b"campus-photo-anchors-us-v2", release.ANCHOR_ROUTE)
+        self.assertIn(b"campus-photo-anchors-us-v1", release.FORBIDDEN)
+        self.assertIn(b"campus.photos.uploadForProfile", release.ANCHOR_ROUTE)
 
     def test_anchor_archive_requires_exactly_its_own_route(self):
         markers = release.COMMON + release.ANCHOR_ROUTE
         self.image.write_bytes(b" ".join(markers))
+        path = self.app / "Info.plist"
+        original = path.read_bytes()
+        with self.assertRaisesRegex(ValueError, "photo permission notice"):
+            release.verify_archive(self.archive, signed=False, anchors=True)
+        info = plistlib.loads(original)
+        info["NSPhotoLibraryUsageDescription"] = release.ANCHOR_PHOTO_NOTICE
+        path.write_bytes(plistlib.dumps(info))
         release.verify_archive(self.archive, signed=False, anchors=True)
+        with patch.object(release, "verify_signature") as verify:
+            release.verify_archive(self.archive, signed=True, anchors=True)
+            self.assertEqual(verify.call_args_list, [call(self.app, release.BUNDLE),
+                                                    call(self.extension, release.BUNDLE + ".NotificationService")])
         for removed in markers:
             self.image.write_bytes(b" ".join(x for x in markers if x != removed))
             with self.assertRaisesRegex(ValueError, "Missing"):
@@ -60,6 +87,7 @@ class StudentArchive(unittest.TestCase):
             self.image.write_bytes(b" ".join((*markers, forbidden)))
             with self.assertRaisesRegex(ValueError, "Forbidden"):
                 release.verify_archive(self.archive, signed=False, anchors=True)
+        path.write_bytes(original)
         for forbidden in release.ANCHOR_ROUTE:
             self.image.write_bytes(b" ".join((*release.REQUIRED, forbidden)))
             with self.assertRaisesRegex(ValueError, "Forbidden"):

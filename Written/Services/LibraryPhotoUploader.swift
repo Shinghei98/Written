@@ -68,6 +68,9 @@ enum LibraryPhotoUploader {
         let defaults = UserDefaults.standard
         let didImportHere = defaults.string(forKey: generationKey(owner)) != nil
             || defaults.object(forKey: uploadedKey(owner)) != nil
+        #if WRITTEN_CAMPUS_STUDENT && WRITTEN_CAMPUS_ANCHORS
+        if defaults.string(forKey: generationKey(owner))?.hasPrefix("review-only:") == true { return false }
+        #endif
         #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
         return didImportHere && !currentScope(owner: owner)
         #else
@@ -102,10 +105,17 @@ enum LibraryPhotoUploader {
         let metadata = Metadata(owner: owner)
         let manifest = try await PhotoManifest.snapshot(assetCount: assets.count, rows: { indices in
             try checkScope()
-            // A small cutoff on a large library usually covers the most
-            // recent assets. Stop touching PhotoKit once all receipts match.
+            // Stop touching PhotoKit once all receipts match.
             guard remaining > 0 else { return [] }
             return autoreleasepool {
+                #if WRITTEN_CAMPUS_STUDENT && WRITTEN_CAMPUS_ANCHORS
+                return assets.visible(indices).compactMap { asset -> PhotoManifest.Row? in
+                    let item = object(asset, receipts: confirmed)
+                    guard item.confirmed else { return nil }
+                    remaining -= 1
+                    return metadata.row(asset, item: item)
+                }
+                #else
                 let candidates = indices.compactMap { index -> PHAsset? in
                     let asset = assets.object(at: index)
                     let item = object(asset, receipts: confirmed)
@@ -118,6 +128,7 @@ enum LibraryPhotoUploader {
                     guard item.confirmed else { return nil }
                     return metadata.row(asset, item: item)
                 }
+                #endif
             }
         }, stage: { id, page, rows in
             try checkScope()
@@ -213,13 +224,42 @@ enum LibraryPhotoUploader {
     }
 
     #if WRITTEN_CAMPUS_STUDENT
-    static func startAfterImport(owner: String, selection: CampusPhotos) {
-        guard SupabaseAuth.storedUserID == owner, !SyncService.hasPendingDisconnect(owner: owner) else { return }
-        let generation = "selected-v1:" + UUID().uuidString
-        selection.save(owner: owner, generation: generation)
+    #if WRITTEN_CAMPUS_ANCHORS
+    /// Recheck the active generation without repeatedly decoding the full
+    /// consented inventory for each thumbnail callback.
+    static func anchorIsCurrent(owner: String, selection: UUID) -> Bool {
+        !Task.isCancelled && AccountScope.current == owner && SupabaseAuth.storedUserID == owner
+            && !SyncService.hasPendingDisconnect(owner: owner) && PhotosDistiller.hasAccess
+            && ["selected-v1:", "review-only:"].contains { prefix in
+                UserDefaults.standard.string(forKey: generationKey(owner)) == prefix + selection.uuidString
+            }
+    }
+
+    #endif
+
+    @discardableResult
+    static func startAfterImport(owner: String, selection: CampusPhotos) -> UUID? {
+        guard !Task.isCancelled, AccountScope.current == owner, SupabaseAuth.storedUserID == owner,
+              !SyncService.hasPendingDisconnect(owner: owner), PhotosDistiller.hasAccess else { return nil }
+        let nonce = UUID()
+        #if WRITTEN_CAMPUS_ANCHORS
+        let generation = (selection.allowsUpload ? "selected-v1:" : "review-only:") + nonce.uuidString
+        #else
+        let generation = "selected-v1:" + nonce.uuidString
+        #endif
+        // Change generation even without uploads, invalidating prior work.
+        // The activity summary and review do not authorize JPEG transfers.
         UserDefaults.standard.set(generation, forKey: generationKey(owner))
+        selection.save(owner: owner, generation: generation)
+        #if WRITTEN_CAMPUS_ANCHORS
+        if !selection.allowsUpload {
+            UserDefaults.standard.set(false, forKey: owedKey(owner))
+            return nonce
+        }
+        #endif
         UserDefaults.standard.set(true, forKey: owedKey(owner))
         resumeIfOwed()
+        return nonce
     }
     #else
     static func startAfterImport(owner: String, resuming: Bool) {
@@ -491,6 +531,13 @@ enum LibraryPhotoUploader {
         let owner: String
         let root: String
         let key: String
+        let generation: String?
+
+        var current: Bool {
+            !Task.isCancelled && AccountScope.current == owner && PhotosDistiller.hasAccess
+                && !SyncService.hasPendingDisconnect(owner: owner)
+                && UserDefaults.standard.string(forKey: generationKey(owner)) == generation
+        }
     }
 
     private static func sendPages(_ pages: [(String, Data)], scope: UploadScope) async -> Bool {
@@ -514,11 +561,10 @@ enum LibraryPhotoUploader {
         let metadata = Metadata(owner: owner)
         let pageSize = PhotoManifest.pageSize
         var pendingPages = [(String, Data)]()
-        // Anchor page boundaries at the oldest end. Appending new pictures
-        // changes the first page instead of every page in the user's history.
+        // Page boundaries do not alter the order of the consented inventory.
         var start = 0
         while start < assets.count {
-            guard !Task.isCancelled, AccountScope.current == owner, PhotosDistiller.hasAccess else { return nil }
+            guard scope.current else { return nil }
             let remainder = assets.count % pageSize
             let end = start + (start == 0 && remainder != 0 ? remainder : pageSize)
             #if DEBUG && WRITTEN_PHOTO_TIMING
@@ -526,7 +572,7 @@ enum LibraryPhotoUploader {
             #endif
             let rows: [[String: Any]] = autoreleasepool {
                 var rows = [[String: Any]]()
-                for asset in PhotosDistiller.visibleBatch((start..<end).map { assets.object(at: $0) }) {
+                for asset in assets.visible(start..<end) {
                     let item = object(asset, receipts: receipts, pending: pending)
                     if collectPlaces, let location = asset.location { result.locations.add(location) }
                     rows.append(metadata.row(asset, item: item))
@@ -575,7 +621,7 @@ enum LibraryPhotoUploader {
         }
         guard let uploadRoot = try? await ImportStorage.root(owner: userID), current() else { return }
         let key = uploadedKey(userID)
-        let scope = UploadScope(owner: userID, root: uploadRoot, key: key)
+        let scope = UploadScope(owner: userID, root: uploadRoot, key: key, generation: generation)
         let prefix = "library-photos|\(key)|"
         // Reconcile only on a new pass. Keep iOS uploads for the same
         // visible asset and revision when recovering a suspended import.
@@ -589,11 +635,14 @@ enum LibraryPhotoUploader {
         var keep = Set<String>()
         if !pending.isEmpty {
             let previous = receipts(key: key)
-            for index in 0..<assets.count {
-                let asset = assets.object(at: index)
-                let item = object(asset, receipts: previous, pending: pending)
-                if !item.confirmed, pending.contains(item.transfer), PhotosDistiller.stillVisible(asset) {
-                    keep.insert(prefix + item.transfer)
+            for start in stride(from: 0, to: assets.count, by: PhotoManifest.pageSize) {
+                guard current() else { return }
+                let end = min(start + PhotoManifest.pageSize, assets.count)
+                for asset in assets.visible(start..<end) {
+                    let item = object(asset, receipts: previous, pending: pending)
+                    if !item.confirmed, pending.contains(item.transfer), PhotosDistiller.stillVisible(asset) {
+                        keep.insert(prefix + item.transfer)
+                    }
                 }
                 if keep.count == pending.count { break }
             }
@@ -673,8 +722,8 @@ enum LibraryPhotoUploader {
                 let batchID = PhotoTiming.nextID()
                 let scan = PhotoTiming.start("select", batchID)
                 #endif
-                let page = (start..<min(start + window, assets.count)).map { assets.object(at: $0) }
-                let eligible = PhotosDistiller.visibleBatch(page).compactMap { asset -> (PHAsset, PhotoObject)? in
+                let page = assets.visible(start..<min(start + window, assets.count))
+                let eligible = page.compactMap { asset -> (PHAsset, PhotoObject)? in
                     let item = object(asset, receipts: known, pending: inFlight)
                     guard !item.confirmed, !inFlight.contains(item.transfer) else { return nil }
                     return (asset, item)
@@ -845,9 +894,9 @@ enum LibraryPhotoUploader {
     }
 
     private static func sendJSON(_ data: Data, name: String, scope: UploadScope) async -> Bool {
-        guard !Task.isCancelled, data.count <= 5 * 1024 * 1024,
-              let token = await SupabaseAuth.shared.validAccessToken(), AccountScope.current == scope.owner,
-              !Task.isCancelled, let request = request(path: "\(scope.root)/\(name)", mime: "application/json", token: token) else { return false }
+        guard scope.current, data.count <= 5 * 1024 * 1024,
+              let token = await SupabaseAuth.shared.validAccessToken(), scope.current,
+              let request = request(path: "\(scope.root)/\(name)", mime: "application/json", token: token) else { return false }
         #if DEBUG && WRITTEN_PHOTO_TIMING
         let id = PhotoTiming.nextID()
         let start = PhotoTiming.start("manifestHTTP", id)
@@ -884,7 +933,7 @@ enum LibraryPhotoUploader {
         if defaults.string(forKey: rootKey(owner)) == fingerprint { return true }
         body["written_at"] = ISO8601DateFormatter().string(from: Date())
         guard let data = try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys]),
-              await sendJSON(data, name: "manifest.json", scope: scope), !Task.isCancelled else { return false }
+              await sendJSON(data, name: "manifest.json", scope: scope), scope.current else { return false }
         defaults.set(fingerprint, forKey: rootKey(owner))
         return true
     }
@@ -916,8 +965,13 @@ enum LibraryPhotoUploader {
         #else
         guard let image = await PhotoImageRequest.image(asset, edge: edge, mode: .aspectFit) else { return nil }
         #if WRITTEN_CAMPUS_STUDENT
+        #if WRITTEN_CAMPUS_ANCHORS
+        let byteLimit = CampusPhotos.reviewJPEGLimit
+        #else
+        let byteLimit = CampusPhotos.jpegLimit
+        #endif
         for quality in [CGFloat(0.72), 0.55, 0.35] {
-            if let jpeg = image.jpegData(compressionQuality: quality), jpeg.count <= CampusPhotos.jpegLimit {
+            if let jpeg = image.jpegData(compressionQuality: quality), jpeg.count <= byteLimit {
                 return jpeg
             }
         }

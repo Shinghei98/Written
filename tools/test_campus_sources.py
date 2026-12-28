@@ -63,7 +63,14 @@ class CampusSources(unittest.TestCase):
     def test_optional_questions_follow_an_enrolled_connection_and_its_upload(self):
         model = read("Written/ViewModels/DistillViewModel.swift")
         connect = model.split("func distill(source:", 1)[1].split("\n    }", 1)[0]
-        self.assertEqual(model.count("campusAnchors.connect("), 1)
+        self.assertEqual(model.count("campusAnchors.connect("), 2)
+        photos = model.split("func connectCampusPhotos(", 1)[1].split("\n    }", 1)[0]
+        prompt = photos.index('campusAnchors.connect("photos", owner: owner, selection: nonce')
+        self.assertIn("try await CampusEnrollment.requireActiveRoute(owner: owner)", photos[:prompt])
+        self.assertIn("try await PhotosDistiller.inventory(selection: selection)", photos[:prompt])
+        self.assertIn("#if WRITTEN_CAMPUS_ANCHORS", photos[:prompt])
+        self.assertIn("guard let nonce = LibraryPhotoUploader.startAfterImport(", photos[:prompt])
+        self.assertIn("inventoryRecord(count: images.count, sample: nonce)", photos[prompt:])
         start = connect.index("dispatchDistill(source:")
         self.assertLess(connect.index("try await CampusEnrollment.requireActiveRoute("), start)
         self.assertIn("#if WRITTEN_CAMPUS_ANCHORS", connect[start:connect.index("campusAnchors.connect(")])
@@ -72,6 +79,27 @@ class CampusSources(unittest.TestCase):
         receive = finish.index("campusAnchors.finished(ticket, owner: owner, source: source, saved: saved)")
         self.assertIn("AccountScope.current == owner", finish[:receive])
         self.assertIn("profileImports.finishUpload(ticket, source: source)", finish[:receive])
+
+    def test_timed_review_is_independent_of_optional_image_uploads(self):
+        sheet = read("Written/Views/CampusPhotoSheet.swift")
+        self.assertIn("@State private var uploadForProfile = false", sheet)
+        self.assertIn("isOn: $uploadForProfile", sheet)
+        self.assertIn("uploadForProfile ? draw.selection.withUploads() : draw.selection", sheet)
+        self.assertIn("30 seconds", sheet)
+        self.assertNotIn("CampusPhotoPass.limit", sheet)
+        self.assertNotIn("request_campus_photo_anchors", sheet)
+        draw = sheet.split("static func randomDraw()", 1)[1].split("\n    }", 1)[0]
+        self.assertIn("PhotosDistiller.visibleOptions()", draw)
+        self.assertIn("permission == .authorized || permission == .limited", draw)
+        self.assertIn("if !asset.isHidden", draw)
+        for text in ("creationDate", "sortDescriptors", "fetchLimit", "prefix(", "startAfterImport", "connectCampusPhotos"):
+            self.assertNotIn(text, draw)
+        upload = read("Written/Services/LibraryPhotoUploader.swift")
+        self.assertNotIn(".shuffled(", upload)
+        self.assertNotIn("CampusPhotoPass.limit", upload)
+        distiller = read("Written/Services/PhotosDistiller.swift")
+        self.assertIn("CampusPhotoPass.collect(", distiller)
+        self.assertNotIn("CampusPhotoPass.limit", distiller)
 
     def test_student_build_excludes_legacy_data_and_publication(self):
         model = read("Written/ViewModels/DistillViewModel.swift")

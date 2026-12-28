@@ -56,6 +56,10 @@ struct WrittenStagingApp: App {
 
 private struct StagingHome: View {
     private let client = StagingClient()
+    @State private var personal = StagingGrowSamples.privateSample()
+    @State private var fictional = StagingGrowSamples.fictional()
+    @State private var review: StagingGrowSamples?
+    @State private var removeSample = false
     @StateObject private var model = StagingModel()
     @Environment(\.scenePhase) private var phase
     private let ink = Color(red: 0.14, green: 0.31, blue: 0.25)
@@ -113,7 +117,18 @@ private struct StagingHome: View {
             .disabled(model.busy)
             .background(paper.ignoresSafeArea()).tint(ink)
             .overlay(alignment: .topTrailing) { if model.busy { ProgressView().padding() } }
-            .task { if !model.authOnline { await checkAuth() } }
+            // Offline reviews must work without even probing staging Auth.
+            .fullScreenCover(isPresented: Binding(get: { review != nil }, set: { if !$0 { review = nil } })) {
+                if let review { StagingGrowWalkthrough(run: StagingGrowRun(review)) }
+            }
+            .confirmationDialog("Remove Data 1 and its saved corrections from this app?", isPresented: $removeSample, titleVisibility: .visible) {
+                Button("Remove Data 1", role: .destructive) {
+                    do {
+                        try StagingGrowSamples.removePrivateSample()
+                        personal = nil
+                    } catch { model.message = "Couldn’t remove the sample. Please try again." }
+                }
+            }
             .task(id: model.pollID) { await follow() }
             .onChange(of: phase) { newPhase in
                 model.pollID += 1
@@ -163,7 +178,7 @@ private struct StagingHome: View {
             if model.screen == .memories {
                 Text("Memories").font(BrandFont.title(32)).bold()
             }
-            Text("Synthetic data · Simulated profile analysis").font(.subheadline).foregroundStyle(.secondary)
+            Text("Staging · Simulated profile analysis").font(.subheadline).foregroundStyle(.secondary)
             if let run = model.run {
                 Text(run.artLive
                      ? (model.canEditCity ? "OpenAI generates and reviews the stamp and pet sticker."
@@ -176,6 +191,20 @@ private struct StagingHome: View {
 
     private var login: some View {
         VStack(alignment: .leading, spacing: 18) {
+            panel("Grow offline") {
+                Text("Try a real 30-second photo scan with simulated Luna and Sol replies. No sign-in or uploads.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                if let personal {
+                    primary("Grow with Data 1") { review = personal }
+                        .accessibilityIdentifier("stage.grow.personal")
+                    Button("Remove Data 1 from this iPhone", role: .destructive) { removeSample = true }
+                        .font(.footnote)
+                }
+                if let fictional {
+                    Button("Try fictional apps") { review = fictional }
+                        .frame(minHeight: 44).accessibilityIdentifier("stage.grow.demo")
+                }
+            }
             NavigationLink {
                 StagingDeviceChecks()
             } label: {
@@ -184,7 +213,7 @@ private struct StagingHome: View {
             .accessibilityIdentifier("stage.device")
             panel("Staging sign-in") {
                 Label(model.authOnline ? "Connected to written-replay Auth" :
-                        (model.busy ? "Checking written-replay Auth" : "Staging Auth unavailable"),
+                        (model.busy ? "Checking written-replay Auth" : "Hosted test · Check connection to begin"),
                       systemImage: model.authOnline ? "checkmark.circle.fill" : "network")
                     .font(.footnote.weight(.medium)).foregroundStyle(ink)
                     .accessibilityIdentifier("stage.connection")

@@ -10,9 +10,6 @@ from math import log2
 import re
 
 
-MAX_QUESTIONS = 128
-MAX_TARGETS = 256
-MAX_LINKS = 16
 MIN_GAIN = 150  # weighted millibits. A pilot tuning parameter, not a confidence cutoff.
 _ID = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
 _ANSWERS = ("yes", "favourite", "no", "skip")
@@ -60,10 +57,12 @@ def build_plan(question_ids: list[str], weights: dict[str, int], estimates: list
 
     Each estimate is {id, p, links: [{claim, yes, no}]}. The caller assigns
     each distinct grounded target a significance weight of 1, 2 or 3.
+    The reviewed IDs bound the graph. The display budget applies only
+    after all proposed relationships have been evaluated.
     """
-    _check(isinstance(question_ids, (tuple, list)) and len(question_ids) <= MAX_QUESTIONS
+    _check(isinstance(question_ids, (tuple, list))
            and all(_identifier(q) for q in question_ids) and len(set(question_ids)) == len(question_ids))
-    _check(isinstance(weights, dict) and len(weights) <= MAX_TARGETS
+    _check(isinstance(weights, dict)
            and all(_identifier(c) and type(w) is int and 1 <= w <= 3 for c, w in weights.items()))
     _check(type(estimates) is list and len(estimates) <= len(question_ids))
     plan = {qid: [] for qid in question_ids}
@@ -75,7 +74,7 @@ def build_plan(question_ids: list[str], weights: dict[str, int], estimates: list
         seen.add(qid)
         p = _percent(row["p"])
         links = row["links"]
-        _check(type(links) is list and len(links) <= MAX_LINKS)
+        _check(type(links) is list and len(links) <= len(weights))
         targets = set()
         for link in links:
             _check(type(link) is dict and link.keys() == {"claim", "yes", "no"})
@@ -120,16 +119,16 @@ def _best(plan, answers):
 
 def choose(plan: dict, answers: dict[str, str], *, limit=3) -> str | None:
     """Re-evaluate an in-memory build_plan result after the latest tap."""
-    _check(type(limit) is int and 0 <= limit <= MAX_QUESTIONS)
+    _check(type(limit) is int and limit >= 0)
     _check(isinstance(answers, dict) and all(q in plan and a in _ANSWERS for q, a in answers.items()))
     return _best(plan, answers) if len(answers) < limit else None
 
 
 def shortlist(plan: dict, limit=8) -> list[str]:
     """Order a fixed global menu conservatively, discounting both possible overlaps."""
-    _check(type(limit) is int and 0 <= limit <= MAX_QUESTIONS)
+    _check(type(limit) is int and limit >= 0)
     selected = {}
-    for _ in range(limit):
+    for _ in range(min(limit, len(plan))):
         qid = _best(plan, selected)
         if qid is None:
             break

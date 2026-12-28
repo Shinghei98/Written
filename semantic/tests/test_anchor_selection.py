@@ -88,6 +88,41 @@ class AnchorSelection(unittest.TestCase):
         with self.assertRaises(ValueError):
             rules.build_plan(self.questions, self.weights, [estimate("A", ("X", 0, 100), ("X", 0, 100))])
 
+    def test_last_candidate_wins_only_when_all_its_links_count(self):
+        questions = [f"Q{i}" for i in range(1024)]
+        weights = {f"C{i}": 1 for i in range(3072)}
+        estimates = [estimate(q, (f"C{i}", 100, 0)) for i, q in enumerate(questions)]
+        # Each early question scores one bit. The last question earns only
+        # one millibit per link but reaches 2,048 distinct other claims.
+        estimates.append(estimate("last", *((f"C{i}", 52, 48) for i in range(1024, 3072))))
+        plan = rules.build_plan(questions + ["last"], weights, estimates)
+        self.assertEqual(len(plan), 1025)
+        self.assertEqual(len(plan["last"]), 2048)
+        self.assertEqual(plan["last"][-1]["claim"], "C3071")
+        self.assertEqual(rules.choose(plan, {}), "last")
+        self.assertEqual(rules.shortlist(plan), ["last", *questions[:7]])
+        tree = rules.tree(plan)
+        self.assertEqual(tree["id"], "last")
+        self.assertEqual(tree["yes"]["id"], "Q0")
+        self.assertEqual(tree["yes"]["skip"]["id"], "Q1")
+        self.assertIsNone(tree["yes"]["skip"]["no"])
+
+    def test_reject_invalid_links_even_at_the_end_of_a_large_graph(self):
+        keys = {f"C{i}": 1 for i in range(512)}
+        links = [(k, 90, 10) for k in keys]
+        for invalid in [("C0", 90, 10), ("unknown", 90, 10), ("C511", 90, 101)]:
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                rules.build_plan(["A"], keys, [estimate("A", *links[:-1], invalid)])
+
+    def test_explicit_offline_order_can_include_the_entire_reviewed_menu(self):
+        questions = [f"Q{i}" for i in range(200)]
+        weights = {f"C{i}": 1 for i in range(len(questions))}
+        rows = [estimate(q, (f"C{i}", 90, 10)) for i, q in enumerate(questions)]
+        plan = rules.build_plan(questions, weights, rows)
+        self.assertEqual(rules.shortlist(plan, limit=len(questions)), questions)
+        self.assertEqual(rules.choose(plan, {q: "skip" for q in questions[:-1]},
+                                      limit=len(questions)), questions[-1])
+
     def test_reject_untrusted_or_unbound_estimates(self):
         a, b, _ = self.estimates
         for rows in (
@@ -104,9 +139,6 @@ class AnchorSelection(unittest.TestCase):
                 rules.build_plan(["A"], weights, [])
         with self.assertRaises(ValueError):
             rules.build_plan(["A", "A"], self.weights, [])
-        keys = {f"C{i}": 1 for i in range(rules.MAX_LINKS + 1)}
-        with self.assertRaises(ValueError):
-            rules.build_plan(["A"], keys, [estimate("A", *((k, 100, 0) for k in keys))])
 
     def test_reject_invalid_responses_and_unbounded_tree(self):
         for answers in ({"X": "yes"}, {"A": False}, {"A": "shortlist"}, {"B": "unknown"}):
@@ -115,3 +147,8 @@ class AnchorSelection(unittest.TestCase):
         for limit in (-1, True, 1.5, 4, 100):
             with self.assertRaises(ValueError):
                 rules.tree(self.plan, limit)
+        for limit in (-1, True, 1.5):
+            with self.assertRaises(ValueError):
+                rules.choose(self.plan, {}, limit=limit)
+            with self.assertRaises(ValueError):
+                rules.shortlist(self.plan, limit=limit)

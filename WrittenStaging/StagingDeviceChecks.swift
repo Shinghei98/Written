@@ -402,7 +402,7 @@ private struct StagingStickerLabels: View {
 }
 
 /// Bound the diagnostic to the sample work and brief delivery observation.
-@MainActor private final class StagingAlertDelivery {
+@MainActor final class StagingAlertDelivery {
     private var id: UIBackgroundTaskIdentifier = .invalid
     var active: Bool { id != .invalid }
 

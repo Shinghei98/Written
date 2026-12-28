@@ -181,6 +181,63 @@ class Review(TestCase):
             result = review.generate_source(source(), self.provider, lambda: True)
             self.assertEqual(result, dict(questions=[], tree=None))
 
+    def test_late_extract_question_and_link_survive_both_model_handoffs(self):
+        def reply(body):
+            request = json.loads(body)
+            prompt = request["input"][0]["content"][0]["text"]
+            if request["model"] == fixture.LUNA:
+                self.assertNotIn("up to 96", prompt)
+                return fixture.answer(dict(claims=[dict(id=1, subject="not in the record")] * 96
+                                                 + [dict(id=1, subject="chess set")]))
+            self.assertNotIn("at most 16", prompt)
+            self.assertNotIn("at most 6 links", prompt)
+            self.assertEqual(ledger(body)["literal_claims"], [dict(id=1, action="Ordered", subject="chess set")])
+            wire = profile_replay._chess_review(request, prompt)
+            # Unbound proposals and self-links earn no credit, but neither
+            # should they hide a later grounded question or relationship.
+            wire["ambiguity"] = [dict(id=i, p=50, links=[]) for i in range(3, 131)] + [
+                dict(id=1, p=50, links=[dict(claim=i, yes=100, no=0) for i in range(3, 19)]
+                     + [dict(claim=1, yes=100, no=0), dict(claim=2, yes=90, no=10)])]
+            return fixture.answer(wire)
+
+        self.send.side_effect = reply
+        card, = review.generate_source(source(), self.provider, lambda: True)["questions"]
+        self.assertEqual(card["question"], PLAY)
+        self.assertEqual(self.send.call_count, 2)
+
+    def test_highest_gain_can_come_after_all_former_graph_limits(self):
+        # The first 128 questions use 256 distinct tentative targets.
+        # Only the final question reaches the final four, and only through
+        # links past the first 256. It must win both review stages.
+        handles = {f"C{i:03}": i for i in range(1, 393)}
+        claims = [dict(id=cid, kind="interest", label=f"Topic {i}", confidence="tentative")
+                  for cid, i in handles.items()]
+        cards = [dict(id=f"Q{i}", question=f"Do you like topic {i}?", claim_ids=[cid],
+                      ontology_trace=dict(proposition=f"{i:064x}"))
+                 for cid, i in handles.items() if i <= 129]
+        outcomes = {cid: "ask" if i <= 129 else "internal" for cid, i in handles.items()}
+        estimates = [dict(id=i, p=50, links=[dict(claim=j, yes=90, no=10) for j in (128+2*i, 129+2*i)])
+                     for i in range(1, 129)]
+        links = [dict(claim=j, yes=50, no=50) for j in range(130, 386)]
+        links.extend(dict(claim=j, yes=90, no=10) for j in range(386, 393))
+        estimates.append(dict(id=129, p=50, links=links))
+        # A paraphrase, a supported claim and a withheld claim cannot
+        # inflate the winner's score even when they occur at the end.
+        claims[-3]["label"] = claims[-4]["label"]
+        claims[-2]["confidence"] = "supported"
+        outcomes["C392"] = "hold"
+        context = review.ReviewContext(handles, estimates, set(), set(), set())
+        args = cards, claims, dict(outcomes=outcomes), context
+        plan = review.plan(*args)
+        self.assertEqual(len(plan), 129)
+        self.assertEqual([edge["claim"] for edge in plan["Q129"]], ["C386", "C387", "C388", "C389"])
+        self.assertEqual(review.gain.tree(plan)["id"], "Q129")
+        menu = review.shortlist(*args)
+        self.assertEqual((len(menu), menu[0]["id"]), (8, "Q129"))
+        for edge in links:
+            edge.update(yes=90, no=10)
+        self.assertEqual(len(review.plan(*args)["Q129"]), 260)
+
     def test_source_owner_type_and_removal_filters(self):
         for fields in (dict(user_id=str(uuid4())), dict(source="chatgpt"), dict(data_type="pet")):
             data = source()
@@ -191,6 +248,41 @@ class Review(TestCase):
         data["records"][0]["extra"]["revoked"] = True
         self.assertEqual(review.generate_source(data, self.provider, lambda: True), dict(questions=[], tree=None))
         self.send.assert_not_called()
+
+    def test_photos_need_only_a_well_formed_frozen_sample(self):
+        for sample in database.invalid_photo_samples():
+            with self.subTest(sample=sample), self.assertRaises(ValueError):
+                review.generate_source(dict(source(), source="photos", records=[], photo_sample=sample),
+                                       self.provider, lambda: True)
+        for data in (dict(source(), source="photos", photo_sample=database.ONE_PHOTO),
+                     dict(source(), photo_sample=database.ONE_PHOTO)):
+            with self.assertRaises(ValueError):
+                review.generate_source(data, self.provider, lambda: True)
+        self.send.assert_not_called()
+
+    def test_all_photo_counts_reach_both_models(self):
+        for images, distinct in ((1, 1), (29, 9), (51, 204), (2897, 1300), (10000, 1)):
+            hits, remainder = divmod(images, distinct)
+            counts = {f"tag_{i}": max(1, hits + (i < remainder)) for i in range(distinct)}
+            sample = dict(images=images, counts=counts)
+            data = dict(source(), source="photos", records=[], photo_sample=sample)
+
+            def inspect(body):
+                rows = ledger(body)["evidence"]
+                self.assertEqual(len(rows), distinct)
+                self.assertEqual({r[4] for r in rows},
+                                 {name.replace("_", " ") + " · photos=" + str(count)
+                                  for name, count in counts.items()})
+                if json.loads(body)["model"] == fixture.LUNA:
+                    return fixture.answer(dict(claims=[]))
+                return fixture.answer(dict(terms=[], ambiguity=[]))
+
+            with self.subTest(images=images, distinct=distinct):
+                self.send.reset_mock()
+                self.send.side_effect = inspect
+                result = review.generate_source(data, self.provider, lambda: True)
+                self.assertEqual(result, dict(questions=[], tree=None))
+                self.assertEqual(self.send.call_count, 2)
 
     def test_bad_answer_and_wrong_lane_rejected_before_send(self):
         for anchor in (dict(tap(PLAY, "yes"), question="Other"), tap(PLAY, "true"), dict(tap(PLAY, "no"),source="other")):
@@ -215,6 +307,46 @@ class Review(TestCase):
 @skipUnless(os.getenv("WRITTEN_PGLITE") and os.getenv("WRITTEN_PROFILE_MODE") == "campus-us-sol61",
             "offline US-mode PGlite only")
 class Handoff(TestCase):
+    def test_selected_photo_labels_to_question_without_storage_access(self):
+        db = database.AnchorSQL()
+        self.addCleanup(db.doCleanups)
+        db.setUp()
+        db.enable()
+        selection = db.inventory()
+        db.sql("update private.campus_profile_budget set max_photos=108")
+        sample = {"images": 108, "counts": {"board": 1, "chess_set": 2, "landscape": 106}}
+        self.assertEqual(db.photos(selection, sample)["state"], "queued")
+
+        def photo_reply(body):
+            rows = ledger(body)["evidence"]
+            self.assertEqual({r[1] for r in rows}, {"photos"})
+            self.assertEqual({r[4] for r in rows},
+                             {"board · photos=1", "chess set · photos=2", "landscape · photos=106"})
+            self.assertNotIn(selection.encode(), body)
+            self.assertNotIn(b"must not be sent", body)
+            chess, = [r[0] for r in rows if r[4].startswith("chess set")]
+            if json.loads(body)["model"] == fixture.LUNA:
+                return fixture.answer(dict(claims=[dict(id=chess, subject="chess set")]))
+            self.assertEqual(ledger(body)["literal_claims"], [
+                dict(id=chess, action="On-device aggregate image label", subject="chess set")])
+            citations = [["indirect", chess]]
+            return fixture.answer(dict(terms=[
+                dict(n=["playing chess"], c=[dict(k=1, t="activity", s=["Chess records."], r=citations)]),
+                dict(n=["studying chess"], c=[dict(k=2, t="activity", s=["Chess equipment."], r=citations)])],
+                ambiguity=[dict(id=1, p=50, links=[dict(claim=2, yes=90, no=20)])]))
+
+        send = Mock(side_effect=photo_reply)
+        storage = Mock(side_effect=AssertionError("unexpected photo download"))
+        result = profile_worker.run_once(db.store, storage, check=lambda **kw: None, take=db.take,
+            provider_factory=lambda verify: bedrock.BedrockProvider(verify=verify, send=send))
+        self.assertEqual((result["claims"], result["questions"]), (0, 1))
+        storage.assert_not_called()
+        self.assertEqual([json.loads(c.args[0])["model"] for c in send.call_args_list], [fixture.LUNA, fixture.SOL])
+        card = db.status("photos")
+        self.assertEqual(card["question"], PLAY)
+        self.assertEqual(db.answer(card["run_id"], card["id"], "no")["state"], "complete")
+        self.assertEqual(db.corrections()[0]["source"], "photos")
+
     def test_global_no_and_retraction_across_three_distinct_imports(self):
         db = database.AnchorSQL()
         self.addCleanup(db.doCleanups)
