@@ -1,8 +1,8 @@
 # Written — current state
 
-Updated 2026-12-28 · Branch `main` · Student 1.0.2 (93) candidate integrating the photo review at `a8a72036` with the uncapped selector and separate staging replay.
+Updated 2026-12-28 · Branch `main` · Student 1.0.2 (93) from [`af955489`](https://github.com/Shinghei98/Written/commit/af9554891478819d83f69792aefd2de6d9dc9031) uploaded to Apple. Pilot disabled.
 
-**Student 93 · internal only.** [Archive checks](tools/student_archive.py) support signing the opt-in student route with existing credentials and reject replay resources, legacy analysis and checkout. The [worker](aws/campus/profile/anchor_review.py) and [selector](semantic/src/written_ontology/anchor_selection.py) score eligible proposals without fixed counts for Luna extracts, Sol questions, related claims or target inventory. The user still sees at most three questions per connection and eight after Personality. Provider capacity, eligibility and spending safeguards still apply. No worker deployment or pilot activation.
+**Student 93 · invitation required.** The signed archive passed [checks](tools/student_archive.py) for the opt-in student route, random photo review, app and notification extension. Both symbol sets matched. The archive excludes staging replay resources, legacy analysis and checkout. The [worker](aws/campus/profile/anchor_review.py) and [selector](semantic/src/written_ontology/anchor_selection.py) score eligible proposals without fixed counts for Luna extracts, Sol questions, related claims or target inventory. The user still sees at most three questions per connection and eight after Personality. Provider capacity, eligibility and spending safeguards still apply. No worker deployment or pilot activation.
 
 [Selector](semantic/tests/test_anchor_selection.py), [worker](aws/campus/profile/test_anchor_review.py), [database](aws/campus/profile/test_anchor_sql.py) and archive checks passed locally, including a winning 1,025th candidate with 2,048 links. The [release boundary](aws/campus/profile/ANCHORS.md) still requires isolated testing before the worker and database are deployed. Live Sol quality and response size are unverified.
 
@@ -18,7 +18,7 @@ Updated 2026-12-28 · Branch `main` · Student 1.0.2 (93) candidate integrating 
 
 **Optional ambiguity cards · disabled by default.** The [student flow](Written/Views/CampusAnchorControl.swift) offers up to three questions per eligible saved connection with separate consent. After Personality the [worker](aws/campus/profile/anchor_review.py) uses all authorized evidence and answers for up to eight global questions. Luna extracts literal claims. Sol handles both inference passes. [Selection](semantic/src/written_ontology/anchor_selection.py) ranks how much either answer could clarify other tentative claims. A False is a private correction to the exact statement. Users can retract it in [Grow](Written/Views/CampusCorrections.swift). Skips carry no truth value.
 
-[Offline database](aws/campus/profile/test_anchor_sql.py) and [worker tests](aws/campus/profile/test_anchor_review.py) passed with synthetic replies, including three successive imports with a False and a retraction. See [activation boundaries and remaining checks](aws/campus/profile/ANCHORS.md). [Backend](https://github.com/Shinghei98/Written/actions/runs/52160187879) and [iOS](https://github.com/Shinghei98/Written/actions/runs/52160187792) passed for `09fd24c` before the offline walkthrough and Photos changes.
+[Offline database](aws/campus/profile/test_anchor_sql.py) and [worker tests](aws/campus/profile/test_anchor_review.py) passed with synthetic replies, including three successive imports with a False and a retraction. See [activation boundaries and remaining checks](aws/campus/profile/ANCHORS.md). [Backend](https://github.com/Shinghei98/Written/actions/runs/52210824562) and [iOS](https://github.com/Shinghei98/Written/actions/runs/52210824488) passed for `af955489`, including the opt-in student archive.
 
 **The campus pilot is disabled.** The [new profile image and unchanged sticker image](aws/campus/pool-release-verified.json) have zero Critical and High findings in their ECR Basic OS scans. The profile stack reached UPDATE_COMPLETE. All three tasks pin those digests, both schedules are disabled, both clusters are idle and the six roles have logging permissions or none. Ten alarms reported OK. The temporary build stack, source bucket, project and logs were removed. No model calls, enrollment or new keys. Retain the [earlier image pair](aws/campus/release-verified.json) for rollback review.
 
@@ -53,7 +53,7 @@ They review what Written learned, reveal a character and get a sticker notebook.
 
 ## Build and release
 
-The [Xcode project](Written.xcodeproj/project.pbxproj) defaults to **1.0.2 (89)**. The internal archive script uses 91. The student archive uses 92. Reserve a higher build number for the next upload.
+The [Xcode project](Written.xcodeproj/project.pbxproj) defaults to **1.0.2 (89)**. The internal archive script uses 91. The student archive uses 93. Reserve a higher build number for the next upload.
 The photo and disconnect release follows build 86 (`0ee76d6`). The
 [internal pilot](semantic/docs/INTERNAL_RECALL_TESTFLIGHT.md) uses
 `WRITTEN_INTERNAL_RECALL`. Keep that flag off for public builds.
@@ -71,7 +71,7 @@ Build 86 introduced the Favourite label in Memories.
 [Photo snapshots](supabase/DEPLOY.md#personality-photo-snapshots-0544) remain live.
 Apple accepted internal TestFlight build 87 from `f1c5ce8` for processing.
 
-Organizer uploaded **1.0.2 (92)** to [internal TestFlight](https://appstoreconnect.apple.com/apps/6795311162/testflight/ios) on December 27. The five-member internal group automatically distributes Xcode uploads. One device confirmed 92. There was no external testing submission or App Store release.
+Organizer confirmed **1.0.2 (93)** uploaded successfully on December 28 with no warnings or errors. The distribution log shows standard App Store Connect upload with the internal-only option off. No external testing or store submission was made in this session. The existing internal group automatically receives eligible builds. Check [TestFlight](https://appstoreconnect.apple.com/apps/6795311162/testflight/ios) for processing and availability. The last device-confirmed build is 92.
 
 Xcode 27.1 archived **1.0.2 (90)** on the Mac as `Written-90-Internal-Campus-234334.xcarchive`. The app and its sole embedded extension, NotificationService, passed strict Apple Development signature, profile, entitlement, version and debug symbol checks. The binary contains campus admission, status, withdrawal and Grow support. The legacy personality route and photo timing harness are absent. The build used existing credentials and Stripe 27.2.0. Organizer reported **Validation succeeded** on December 27. The validation pipeline used Apple Distribution for both binaries, production APNs and the Apple Pay merchant entitlement.
 
@@ -157,7 +157,8 @@ remained disabled and both clusters had zero running or pending tasks.
    [Progress](Written/Views/GrowProfileView.swift) follows Gathering, Reading,
    Understanding and Consolidating. The app checks the completion receipt before
    opening the result.
-2. **Review.** Build 92 needs 30 distinct playable cards. Shorter decks go
+2. **Review.** Build 93 uses the optional ambiguity questions described above.
+   The earlier build 92 needs 30 distinct playable cards. Shorter decks go
    straight to bloom and claim review. True can unlock a follow-up, Favourite
    records strong agreement and “I don’t care” leaves the claim unresolved.
    [Memories](Written/Views/ClaimReviewView.swift) groups related entries and
