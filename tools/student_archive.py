@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PROJECT = ROOT / "Written.xcodeproj"
 TEAM = "947DHTL37S"
 BUNDLE = "com.written.datingapp"
-VERSION = "92"  # 90 was uploaded internally. 91 is reserved for internal verification.
+VERSION = "93"  # Dedicated student build number. Leave the public target unchanged.
 FLAGS = "WRITTEN_CAMPUS_PROFILE WRITTEN_CAMPUS_STUDENT"
 PHOTO_NOTICE = ("Written uses the photos you select for your private profile. Only the still images you choose "
                 "in Written are saved as smaller copies, with dates and available place names, in private US storage.")
@@ -34,7 +34,7 @@ COMMON = (
 )
 REQUIRED = COMMON + PROFILE_ROUTE
 FORBIDDEN = (
-    b"campus-photo-anchors-us-v1",
+    b"campus-photo-anchors-us-v1", b"StagingGrowRun", b"StagingPhotoAnchors", b"WRITTEN_LOCAL_GROW_SAMPLE",
     b"Set your location", b"request_personality_analysis", b"written-toon-", b"written-photo-timing.csv", b"written-phone-timing.jsonl",
     b"stickers.purchase", b"stickers.notebookOffer", b"sticker_share_checkout",
     b"functions/v1/sticker-checkout", b"Share on Instagram for free stickers!", b"Get sticker pack",
@@ -52,13 +52,12 @@ def project_check():
         require(set(re.findall(rf"\b{name} = ([^;]+);", settings)) == {value}, f"Review {name} across targets")
 
 
-def build_flags(*, signed, anchors):
-    require(not (signed and anchors), "Anchor verification is unsigned only")
+def build_flags(*, anchors):
     return FLAGS + (" WRITTEN_CAMPUS_ANCHORS" if anchors else "")
 
 
 def build_command(archive, *, signed, anchors=False):
-    flags = build_flags(signed=signed, anchors=anchors)
+    flags = build_flags(anchors=anchors)
     command = [
         "xcodebuild", "-quiet", "-project", PROJECT.name, "-scheme", "Written",
         "-configuration", "Release", "-destination", "generic/platform=iOS",
@@ -84,7 +83,6 @@ def verify_signature(target, bundle):
 
 
 def verify_archive(archive, *, signed, anchors=False):
-    require(not (signed and anchors), "Anchor verification is unsigned only")
     app = archive / "Products/Applications/Written.app"
     require({x.name for x in (app / "PlugIns").glob("*.appex")} == {"NotificationService.appex"},
             "Expected only the notification extension")
@@ -99,6 +97,8 @@ def verify_archive(archive, *, signed, anchors=False):
                 f"Reviewer or replay configuration in {path.name}")
         if signed:
             verify_signature(path, bundle)
+    require(not any((app / name).exists() for name in ("GrowSamples.json", "local-grow-v1.json")),
+            "Unexpected staging replay in student archive")
     image = (app / "Written").read_bytes()
     for marker in (COMMON + ANCHOR_ROUTE if anchors else REQUIRED):
         require(marker in image, f"Missing student capability: {marker.decode()}")
@@ -112,12 +112,12 @@ def main():
     modes.add_argument("--check", action="store_true", help="Check version and team pins only (default)")
     modes.add_argument("--unsigned", action="store_true", help="CI archive and inspection without signing")
     modes.add_argument("--archive", action="store_true", help="Archive locally with existing signing assets")
-    parser.add_argument("--anchors", action="store_true", help="Check the opt-in question route with --unsigned only")
+    parser.add_argument("--anchors", action="store_true", help="Include the opt-in question route in a student archive")
     args = parser.parse_args()
-    if args.anchors and not args.unsigned:
-        parser.error("--anchors requires --unsigned")
+    if args.anchors and not (args.unsigned or args.archive):
+        parser.error("--anchors requires --unsigned or --archive")
     project_check()
-    flags = build_flags(signed=args.archive, anchors=args.anchors)
+    flags = build_flags(anchors=args.anchors)
     print(f"Student campus {VERSION}, Release, {flags}. No distribution.", flush=True)
     if not (args.archive or args.unsigned):
         return

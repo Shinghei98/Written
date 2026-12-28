@@ -181,6 +181,63 @@ class Review(TestCase):
             result = review.generate_source(source(), self.provider, lambda: True)
             self.assertEqual(result, dict(questions=[], tree=None))
 
+    def test_late_extract_question_and_link_survive_both_model_handoffs(self):
+        def reply(body):
+            request = json.loads(body)
+            prompt = request["input"][0]["content"][0]["text"]
+            if request["model"] == fixture.LUNA:
+                self.assertNotIn("up to 96", prompt)
+                return fixture.answer(dict(claims=[dict(id=1, subject="not in the record")] * 96
+                                                 + [dict(id=1, subject="chess set")]))
+            self.assertNotIn("at most 16", prompt)
+            self.assertNotIn("at most 6 links", prompt)
+            self.assertEqual(ledger(body)["literal_claims"], [dict(id=1, action="Ordered", subject="chess set")])
+            wire = profile_replay._chess_review(request, prompt)
+            # Unbound proposals and self-links earn no credit, but neither
+            # should they hide a later grounded question or relationship.
+            wire["ambiguity"] = [dict(id=i, p=50, links=[]) for i in range(3, 131)] + [
+                dict(id=1, p=50, links=[dict(claim=i, yes=100, no=0) for i in range(3, 19)]
+                     + [dict(claim=1, yes=100, no=0), dict(claim=2, yes=90, no=10)])]
+            return fixture.answer(wire)
+
+        self.send.side_effect = reply
+        card, = review.generate_source(source(), self.provider, lambda: True)["questions"]
+        self.assertEqual(card["question"], PLAY)
+        self.assertEqual(self.send.call_count, 2)
+
+    def test_highest_gain_can_come_after_all_former_graph_limits(self):
+        # The first 128 questions use 256 distinct tentative targets.
+        # Only the final question reaches the final four, and only through
+        # links past the first 256. It must win both review stages.
+        handles = {f"C{i:03}": i for i in range(1, 393)}
+        claims = [dict(id=cid, kind="interest", label=f"Topic {i}", confidence="tentative")
+                  for cid, i in handles.items()]
+        cards = [dict(id=f"Q{i}", question=f"Do you like topic {i}?", claim_ids=[cid],
+                      ontology_trace=dict(proposition=f"{i:064x}"))
+                 for cid, i in handles.items() if i <= 129]
+        outcomes = {cid: "ask" if i <= 129 else "internal" for cid, i in handles.items()}
+        estimates = [dict(id=i, p=50, links=[dict(claim=j, yes=90, no=10) for j in (128+2*i, 129+2*i)])
+                     for i in range(1, 129)]
+        links = [dict(claim=j, yes=50, no=50) for j in range(130, 386)]
+        links.extend(dict(claim=j, yes=90, no=10) for j in range(386, 393))
+        estimates.append(dict(id=129, p=50, links=links))
+        # A paraphrase, a supported claim and a withheld claim cannot
+        # inflate the winner's score even when they occur at the end.
+        claims[-3]["label"] = claims[-4]["label"]
+        claims[-2]["confidence"] = "supported"
+        outcomes["C392"] = "hold"
+        context = review.ReviewContext(handles, estimates, set(), set(), set())
+        args = cards, claims, dict(outcomes=outcomes), context
+        plan = review.plan(*args)
+        self.assertEqual(len(plan), 129)
+        self.assertEqual([edge["claim"] for edge in plan["Q129"]], ["C386", "C387", "C388", "C389"])
+        self.assertEqual(review.gain.tree(plan)["id"], "Q129")
+        menu = review.shortlist(*args)
+        self.assertEqual((len(menu), menu[0]["id"]), (8, "Q129"))
+        for edge in links:
+            edge.update(yes=90, no=10)
+        self.assertEqual(len(review.plan(*args)["Q129"]), 260)
+
     def test_source_owner_type_and_removal_filters(self):
         for fields in (dict(user_id=str(uuid4())), dict(source="chatgpt"), dict(data_type="pet")):
             data = source()

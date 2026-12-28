@@ -1,0 +1,1744 @@
+{
+  "sources": [
+    {
+      "id": "apple_calendar",
+      "name": "Apple Calendar",
+      "group": "Events",
+      "evidence": "Saturday mornings · Trail run · 4 events",
+      "claim": "Trail run",
+      "cards": [
+        {
+          "id": "apple_calendar_running",
+          "text": "I run on trails."
+        },
+        {
+          "id": "apple_calendar_running_detail",
+          "text": "I run with a group."
+        }
+      ],
+      "tree": {
+        "id": "apple_calendar_running",
+        "yes": {
+          "id": "apple_calendar_running_detail",
+          "yes": null,
+          "no": null,
+          "skip": null
+        },
+        "no": null,
+        "skip": {
+          "id": "apple_calendar_running_detail",
+          "yes": null,
+          "no": null,
+          "skip": null
+        }
+      }
+    },
+    {
+      "id": "google_calendar",
+      "name": "Google Calendar",
+      "group": "Events",
+      "evidence": "Thursday evenings · Pottery studio · 3 events",
+      "claim": "Pottery studio",
+      "cards": [
+        {
+          "id": "google_calendar_pottery",
+          "text": "I make pottery."
+        },
+        {
+          "id": "google_calendar_pottery_detail",
+          "text": "I throw pots on a wheel."
+        }
+      ],
+      "tree": {
+        "id": "google_calendar_pottery",
+        "yes": {
+          "id": "google_calendar_pottery_detail",
+          "yes": null,
+          "no": null,
+          "skip": null
+        },
+        "no": null,
+        "skip": {
+          "id": "google_calendar_pottery_detail",
+          "yes": null,
+          "no": null,
+          "skip": null
+        }
+      }
+    },
+    {
+      "id": "outlook_calendar",
+      "name": "Outlook Calendar",
+      "group": "Events",
+      "evidence": "Friday lunch · Campus choir rehearsal · 6 events",
+      "claim": "Campus choir rehearsal",
+      "cards": [
+        {
+          "id": "outlook_calendar_choir",
+          "text": "I sing in a choir."
+        },
+        {
+          "id": "outlook_calendar_choir_detail",
+          "text": "I’ve performed with a choir."
+        }
+      ],
+      "tree": {
+        "id": "outlook_calendar_choir",
+        "yes": {
+          "id": "outlook_calendar_choir_detail",
+          "yes": null,
+          "no": null,
+          "skip": null
+        },
+        "no": null,
+        "skip": {
+          "id": "outlook_calendar_choir_detail",
+          "yes": null,
+          "no": null,
+          "skip": null
+        }
+      }
+    },
+    {
+      "id": "apple_music",
+      "name": "Apple Music",
+      "group": "Media",
+      "evidence": "Device library · Broadway cast recordings · 42 plays",
+      "claim": "Broadway cast recordings",
+      "cards": [
+        {
+          "id": "apple_music_musicals",
+          "text": "I enjoy musicals."
+        },
+        {
+          "id": "apple_music_musicals_detail",
+          "text": "I sing along to show tunes."
+        }
+      ],
+      "tree": {
+        "id": "apple_music_musicals",
+        "yes": {
+          "id": "apple_music_musicals_detail",
+          "yes": null,
+          "no": null,
+          "skip": null
+        },
+        "no": null,
+        "skip": {
+          "id": "apple_music_musicals_detail",
+          "yes": null,
+          "no": null,
+          "skip": null
+        }
+      }
+    },
+    {
+      "id": "apple_podcasts",
+      "name": "Apple Podcasts",
+      "group": "Media",
+      "evidence": "Saved episodes · The hidden history of city streets · 5 episodes",
+      "claim": "The hidden history of city streets",
+      "cards": [
+        {
+          "id": "apple_podcasts_history",
+          "text": "I like learning about the history of cities."
+        },
+        {
+          "id": "apple_podcasts_history_detail",
+          "text": "I look up the history of places I visit."
+        }
+      ],
+      "tree": {
+        "id": "apple_podcasts_history",
+        "yes": {
+          "id": "apple_podcasts_history_detail",
+          "yes": null,
+          "no": null,
+          "skip": null
+        },
+        "no": null,
+        "skip": {
+          "id": "apple_podcasts_history_detail",
+          "yes": null,
+          "no": null,
+          "skip": null
+        }
+      }
+    },
+    {
+      "id": "youtube",
+      "name": "YouTube",
+      "group": "Media",
+      "evidence": "Liked videos · Sourdough starter rescue and shaping a loaf",
+      "claim": "Sourdough starter rescue",
+      "cards": [
+        {
+          "id": "youtube_bread",
+          "text": "I bake bread."
+        },
+        {
+          "id": "youtube_bread_detail",
+          "text": "I keep a sourdough starter."
+        }
+      ],
+      "tree": {
+        "id": "youtube_bread",
+        "yes": {
+          "id": "youtube_bread_detail",
+          "yes": null,
+          "no": null,
+          "skip": null
+        },
+        "no": null,
+        "skip": {
+          "id": "youtube_bread_detail",
+          "yes": null,
+          "no": null,
+          "skip": null
+        }
+      }
+    },
+    {
+      "id": "crunchyroll",
+      "name": "Crunchyroll",
+      "group": "Media",
+      "evidence": "Watch history · Seven episodes of a volleyball anime",
+      "claim": "volleyball anime",
+      "cards": [
+        {
+          "id": "crunchyroll_anime",
+          "text": "I like sports anime."
+        },
+        {
+          "id": "crunchyroll_anime_detail",
+          "text": "I watch sports anime with friends."
+        }
+      ],
+      "tree": {
+        "id": "crunchyroll_anime",
+        "yes": {
+          "id": "crunchyroll_anime_detail",
+          "yes": null,
+          "no": null,
+          "skip": null
+        },
+        "no": null,
+        "skip": {
+          "id": "crunchyroll_anime_detail",
+          "yes": null,
+          "no": null,
+          "skip": null
+        }
+      }
+    },
+    {
+      "id": "prime_video",
+      "name": "Prime Video",
+      "group": "Media",
+      "evidence": "Watch history · Three detective films on consecutive Fridays",
+      "claim": "detective films",
+      "cards": [
+        {
+          "id": "prime_video_mysteries",
+          "text": "I enjoy detective movies."
+        },
+        {
+          "id": "prime_video_mysteries_detail",
+          "text": "I try to solve the mystery before the ending."
+        }
+      ],
+      "tree": {
+        "id": "prime_video_mysteries",
+        "yes": {
+          "id": "prime_video_mysteries_detail",
+          "yes": null,
+          "no": null,
+          "skip": null
+        },
+        "no": null,
+        "skip": {
+          "id": "prime_video_mysteries_detail",
+          "yes": null,
+          "no": null,
+          "skip": null
+        }
+      }
+    },
+    {
+      "id": "amazon",
+      "name": "Amazon",
+      "group": "Lifestyle",
+      "evidence": "Order history · Folding chess set with magnetic pieces",
+      "claim": "Folding chess set",
+      "cards": [
+        {
+          "id": "amazon_chess",
+          "text": "I play chess."
+        },
+        {
+          "id": "amazon_chess_detail",
+          "text": "I’ve played chess in a club."
+        }
+      ],
+      "tree": {
+        "id": "amazon_chess",
+        "yes": {
+          "id": "amazon_chess_detail",
+          "yes": null,
+          "no": null,
+          "skip": null
+        },
+        "no": null,
+        "skip": {
+          "id": "amazon_chess_detail",
+          "yes": null,
+          "no": null,
+          "skip": null
+        }
+      }
+    },
+    {
+      "id": "duolingo",
+      "name": "Duolingo",
+      "group": "Interests",
+      "evidence": "Course progress · Korean · 21-day streak",
+      "claim": "Korean",
+      "cards": [
+        {
+          "id": "duolingo_korean",
+          "text": "I’m learning Korean."
+        },
+        {
+          "id": "duolingo_korean_detail",
+          "text": "I practice Korean with other people."
+        }
+      ],
+      "tree": {
+        "id": "duolingo_korean",
+        "yes": {
+          "id": "duolingo_korean_detail",
+          "yes": null,
+          "no": null,
+          "skip": null
+        },
+        "no": null,
+        "skip": {
+          "id": "duolingo_korean_detail",
+          "yes": null,
+          "no": null,
+          "skip": null
+        }
+      }
+    },
+    {
+      "id": "steam",
+      "name": "Steam",
+      "group": "Games",
+      "evidence": "Recently played · Cooperative puzzle games · 12 hours",
+      "claim": "Cooperative puzzle games",
+      "cards": [
+        {
+          "id": "steam_puzzles",
+          "text": "I like co-op puzzle games."
+        },
+        {
+          "id": "steam_puzzles_detail",
+          "text": "I play co-op games with a regular teammate."
+        }
+      ],
+      "tree": {
+        "id": "steam_puzzles",
+        "yes": {
+          "id": "steam_puzzles_detail",
+          "yes": null,
+          "no": null,
+          "skip": null
+        },
+        "no": null,
+        "skip": {
+          "id": "steam_puzzles_detail",
+          "yes": null,
+          "no": null,
+          "skip": null
+        }
+      }
+    },
+    {
+      "id": "twitch",
+      "name": "Twitch",
+      "group": "Games",
+      "evidence": "Following · Three speedrunning channels",
+      "claim": "speedrunning",
+      "cards": [
+        {
+          "id": "twitch_speedruns",
+          "text": "I watch speedruns."
+        },
+        {
+          "id": "twitch_speedruns_detail",
+          "text": "I follow speedrunning records."
+        }
+      ],
+      "tree": {
+        "id": "twitch_speedruns",
+        "yes": {
+          "id": "twitch_speedruns_detail",
+          "yes": null,
+          "no": null,
+          "skip": null
+        },
+        "no": null,
+        "skip": {
+          "id": "twitch_speedruns_detail",
+          "yes": null,
+          "no": null,
+          "skip": null
+        }
+      }
+    },
+    {
+      "id": "chewy",
+      "name": "Chewy",
+      "group": "Pets",
+      "evidence": "Saved pet profile · Pembroke Welsh corgi · Red and white",
+      "claim": "Pembroke Welsh corgi",
+      "cards": [
+        {
+          "id": "chewy_corgi",
+          "text": "I have a corgi.",
+          "pet": true
+        },
+        {
+          "id": "chewy_corgi_detail",
+          "text": "I’ve taught a dog tricks."
+        }
+      ],
+      "tree": {
+        "id": "chewy_corgi",
+        "yes": {
+          "id": "chewy_corgi_detail",
+          "yes": null,
+          "no": null,
+          "skip": null
+        },
+        "no": null,
+        "skip": {
+          "id": "chewy_corgi_detail",
+          "yes": null,
+          "no": null,
+          "skip": null
+        }
+      }
+    },
+    {
+      "id": "petco",
+      "name": "Petco",
+      "group": "Pets",
+      "evidence": "Order history · Freshwater aquarium plants and water test strips",
+      "claim": "Freshwater aquarium plants",
+      "cards": [
+        {
+          "id": "petco_aquarium",
+          "text": "I look after a freshwater aquarium."
+        },
+        {
+          "id": "petco_aquarium_detail",
+          "text": "I design underwater landscapes."
+        }
+      ],
+      "tree": {
+        "id": "petco_aquarium",
+        "yes": {
+          "id": "petco_aquarium_detail",
+          "yes": null,
+          "no": null,
+          "skip": null
+        },
+        "no": null,
+        "skip": {
+          "id": "petco_aquarium_detail",
+          "yes": null,
+          "no": null,
+          "skip": null
+        }
+      }
+    }
+  ],
+  "photoReview": {
+    "targets": {
+      "guitar": {
+        "title": "Guitar",
+        "text": "I play guitar.",
+        "labels": [
+          "guitar"
+        ],
+        "context": []
+      },
+      "piano": {
+        "title": "Piano",
+        "text": "I play the piano.",
+        "labels": [
+          "piano"
+        ],
+        "context": []
+      },
+      "violin": {
+        "title": "Violin",
+        "text": "I play the violin.",
+        "labels": [
+          "violin"
+        ],
+        "context": []
+      },
+      "drums": {
+        "title": "Drums",
+        "text": "I play drums.",
+        "labels": [
+          "drum",
+          "bongo_drum"
+        ],
+        "context": []
+      },
+      "concerts": {
+        "title": "Concerts",
+        "text": "I go to concerts.",
+        "labels": [
+          "concert"
+        ],
+        "context": []
+      },
+      "theater": {
+        "title": "Theater",
+        "text": "I go to plays or musicals.",
+        "labels": [
+          "theater"
+        ],
+        "context": []
+      },
+      "ballet": {
+        "title": "Ballet",
+        "text": "I go to ballet performances.",
+        "labels": [
+          "ballet",
+          "ballet_dancer"
+        ],
+        "context": []
+      },
+      "orchestra": {
+        "title": "Orchestra",
+        "text": "I go to orchestral performances.",
+        "labels": [
+          "orchestra"
+        ],
+        "context": []
+      },
+      "hiking": {
+        "title": "Trails",
+        "text": "I go hiking.",
+        "labels": [
+          "hiking",
+          "trail"
+        ],
+        "context": []
+      },
+      "climbing": {
+        "title": "Climbing",
+        "text": "I go rock climbing.",
+        "labels": [
+          "rock_climbing"
+        ],
+        "context": []
+      },
+      "camping": {
+        "title": "Camping",
+        "text": "I go camping.",
+        "labels": [
+          "camping",
+          "tent"
+        ],
+        "context": []
+      },
+      "cycling": {
+        "title": "Cycling",
+        "text": "I go cycling.",
+        "labels": [
+          "bicycle",
+          "cycling"
+        ],
+        "context": []
+      },
+      "skiing": {
+        "title": "Skiing",
+        "text": "I ski.",
+        "labels": [
+          "skiing",
+          "ski_equipment",
+          "ski_boot"
+        ],
+        "context": []
+      },
+      "snowboarding": {
+        "title": "Snowboarding",
+        "text": "I snowboard.",
+        "labels": [
+          "snowboard",
+          "snowboarding"
+        ],
+        "context": []
+      },
+      "paddling": {
+        "title": "Paddling",
+        "text": "I go kayaking or canoeing.",
+        "labels": [
+          "kayak",
+          "canoe"
+        ],
+        "context": []
+      },
+      "surfing": {
+        "title": "Surfing",
+        "text": "I go surfing.",
+        "labels": [
+          "surfing",
+          "surfboard"
+        ],
+        "context": []
+      },
+      "sailing": {
+        "title": "Sailing",
+        "text": "I go sailing.",
+        "labels": [
+          "sailboat"
+        ],
+        "context": []
+      },
+      "waterfalls": {
+        "title": "Waterfalls",
+        "text": "I seek out waterfalls.",
+        "labels": [
+          "waterfall"
+        ],
+        "context": []
+      },
+      "lakes": {
+        "title": "Lakes",
+        "text": "I seek out lakeside walks.",
+        "labels": [
+          "lake"
+        ],
+        "context": []
+      },
+      "mountains": {
+        "title": "Mountains",
+        "text": "I seek out mountain viewpoints.",
+        "labels": [
+          "mountain",
+          "canyon"
+        ],
+        "context": []
+      },
+      "coast": {
+        "title": "Beaches",
+        "text": "I like taking walks on the beach.",
+        "labels": [
+          "beach"
+        ],
+        "context": []
+      },
+      "chess": {
+        "title": "Chess",
+        "text": "I play chess.",
+        "labels": [
+          "chess"
+        ],
+        "context": []
+      },
+      "backgammon": {
+        "title": "Backgammon",
+        "text": "I play backgammon.",
+        "labels": [
+          "backgammon"
+        ],
+        "context": []
+      },
+      "cards": {
+        "title": "Card games",
+        "text": "I play cards.",
+        "labels": [
+          "poker",
+          "play_card"
+        ],
+        "context": []
+      },
+      "museum": {
+        "title": "Museums",
+        "text": "I visit museums.",
+        "labels": [
+          "museum"
+        ],
+        "context": []
+      },
+      "castles": {
+        "title": "Castles",
+        "text": "I visit castles and ruins.",
+        "labels": [
+          "castle",
+          "ruins"
+        ],
+        "context": []
+      },
+      "monuments": {
+        "title": "Monuments",
+        "text": "I visit historical monuments.",
+        "labels": [
+          "monument"
+        ],
+        "context": []
+      },
+      "painting": {
+        "title": "Paintings",
+        "text": "I like looking at paintings.",
+        "labels": [
+          "painting"
+        ],
+        "context": []
+      },
+      "sculpture": {
+        "title": "Sculpture",
+        "text": "I seek out sculptures.",
+        "labels": [
+          "statue"
+        ],
+        "context": []
+      },
+      "street_art": {
+        "title": "Street art",
+        "text": "I look for street art.",
+        "labels": [
+          "graffiti"
+        ],
+        "context": []
+      },
+      "bread": {
+        "title": "Bread",
+        "text": "I bake bread.",
+        "labels": [
+          "bread",
+          "white_bread"
+        ],
+        "context": [
+          "kitchen",
+          "kitchen_room",
+          "kitchen_countertop",
+          "kitchen_oven",
+          "stove",
+          "pot_cooking",
+          "cookware",
+          "steamer_cookware"
+        ]
+      },
+      "pastry": {
+        "title": "Pastries",
+        "text": "I make pastries.",
+        "labels": [
+          "pastry",
+          "croissant"
+        ],
+        "context": [
+          "kitchen",
+          "kitchen_room",
+          "kitchen_countertop",
+          "kitchen_oven",
+          "stove",
+          "pot_cooking",
+          "cookware",
+          "steamer_cookware"
+        ]
+      },
+      "dessert": {
+        "title": "Desserts",
+        "text": "I bake cakes or cookies.",
+        "labels": [
+          "cake",
+          "cake_regular",
+          "cookie",
+          "cupcake"
+        ],
+        "context": [
+          "kitchen",
+          "kitchen_room",
+          "kitchen_countertop",
+          "kitchen_oven",
+          "stove",
+          "pot_cooking",
+          "cookware",
+          "steamer_cookware"
+        ]
+      },
+      "pasta": {
+        "title": "Pasta",
+        "text": "I cook pasta.",
+        "labels": [
+          "pasta",
+          "spaghetti"
+        ],
+        "context": [
+          "kitchen",
+          "kitchen_room",
+          "kitchen_countertop",
+          "kitchen_oven",
+          "stove",
+          "pot_cooking",
+          "cookware",
+          "steamer_cookware"
+        ]
+      },
+      "soup": {
+        "title": "Soup",
+        "text": "I make soup.",
+        "labels": [
+          "soup"
+        ],
+        "context": [
+          "kitchen",
+          "kitchen_room",
+          "kitchen_countertop",
+          "kitchen_oven",
+          "stove",
+          "pot_cooking",
+          "cookware",
+          "steamer_cookware"
+        ]
+      },
+      "veg": {
+        "title": "Vegetables",
+        "text": "I prepare vegetable dishes.",
+        "labels": [
+          "vegetable",
+          "salad"
+        ],
+        "context": [
+          "kitchen",
+          "kitchen_room",
+          "kitchen_countertop",
+          "kitchen_oven",
+          "stove",
+          "pot_cooking",
+          "cookware",
+          "steamer_cookware"
+        ]
+      },
+      "seafood": {
+        "title": "Seafood",
+        "text": "I cook seafood.",
+        "labels": [
+          "seafood"
+        ],
+        "context": [
+          "kitchen",
+          "kitchen_room",
+          "kitchen_countertop",
+          "kitchen_oven",
+          "stove",
+          "pot_cooking",
+          "cookware",
+          "steamer_cookware"
+        ]
+      },
+      "sushi": {
+        "title": "Sushi",
+        "text": "I go out for sushi.",
+        "labels": [
+          "sushi"
+        ],
+        "context": [
+          "restaurant"
+        ]
+      },
+      "ramen": {
+        "title": "Ramen",
+        "text": "I go out for ramen.",
+        "labels": [
+          "ramen"
+        ],
+        "context": [
+          "restaurant"
+        ]
+      },
+      "pizza": {
+        "title": "Pizza",
+        "text": "I go out for pizza.",
+        "labels": [
+          "pizza"
+        ],
+        "context": [
+          "restaurant"
+        ]
+      },
+      "curry": {
+        "title": "Curry",
+        "text": "I go out for curry.",
+        "labels": [
+          "curry"
+        ],
+        "context": [
+          "restaurant"
+        ]
+      },
+      "sweets": {
+        "title": "Desserts",
+        "text": "I go out to try desserts.",
+        "labels": [
+          "dessert",
+          "pastry"
+        ],
+        "context": [
+          "restaurant"
+        ]
+      },
+      "walks": {
+        "title": "Dog walks",
+        "text": "I walk a dog.",
+        "labels": [
+          "dog",
+          "canine"
+        ],
+        "context": [
+          "leash"
+        ]
+      },
+      "dog_park": {
+        "title": "Dogs in parks",
+        "text": "I take a dog to the park.",
+        "labels": [
+          "dog",
+          "canine"
+        ],
+        "context": [
+          "park"
+        ]
+      },
+      "fetch": {
+        "title": "Dogs playing",
+        "text": "I play fetch with a dog.",
+        "labels": [
+          "dog",
+          "canine"
+        ],
+        "context": [
+          "frisbee",
+          "ball"
+        ]
+      },
+      "tennis": {
+        "title": "Tennis",
+        "text": "I play tennis.",
+        "labels": [
+          "tennis"
+        ],
+        "context": []
+      },
+      "basketball": {
+        "title": "Basketball",
+        "text": "I play basketball.",
+        "labels": [
+          "basketball"
+        ],
+        "context": []
+      },
+      "volleyball": {
+        "title": "Volleyball",
+        "text": "I play volleyball.",
+        "labels": [
+          "volleyball"
+        ],
+        "context": []
+      },
+      "soccer": {
+        "title": "Soccer",
+        "text": "I play soccer.",
+        "labels": [
+          "soccer"
+        ],
+        "context": []
+      },
+      "badminton": {
+        "title": "Badminton",
+        "text": "I play badminton.",
+        "labels": [
+          "badminton"
+        ],
+        "context": []
+      },
+      "orchids": {
+        "title": "Orchids",
+        "text": "I care for orchids.",
+        "labels": [
+          "orchid"
+        ],
+        "context": []
+      },
+      "bonsai": {
+        "title": "Bonsai",
+        "text": "I care for bonsai trees.",
+        "labels": [
+          "bonsai"
+        ],
+        "context": []
+      },
+      "herbs": {
+        "title": "Herbs",
+        "text": "I grow herbs.",
+        "labels": [
+          "herb",
+          "rosemary"
+        ],
+        "context": [
+          "garden",
+          "plant"
+        ]
+      },
+      "roses": {
+        "title": "Roses",
+        "text": "I grow roses.",
+        "labels": [
+          "rose"
+        ],
+        "context": [
+          "garden",
+          "plant"
+        ]
+      }
+    },
+    "questions": [
+      {
+        "id": "scan_music",
+        "topic": "Making music",
+        "text": "I play a musical instrument.",
+        "links": [
+          {
+            "claim": "guitar",
+            "gain": 373,
+            "yes": 0,
+            "no": 845
+          },
+          {
+            "claim": "piano",
+            "gain": 373,
+            "yes": 0,
+            "no": 845
+          },
+          {
+            "claim": "violin",
+            "gain": 373,
+            "yes": 0,
+            "no": 845
+          },
+          {
+            "claim": "drums",
+            "gain": 373,
+            "yes": 0,
+            "no": 845
+          }
+        ]
+      },
+      {
+        "id": "scan_shows",
+        "topic": "Live shows",
+        "text": "I make time to see live performances.",
+        "links": [
+          {
+            "claim": "concerts",
+            "gain": 296,
+            "yes": 92,
+            "no": 517
+          },
+          {
+            "claim": "theater",
+            "gain": 296,
+            "yes": 92,
+            "no": 517
+          },
+          {
+            "claim": "ballet",
+            "gain": 296,
+            "yes": 92,
+            "no": 517
+          },
+          {
+            "claim": "orchestra",
+            "gain": 296,
+            "yes": 92,
+            "no": 517
+          }
+        ]
+      },
+      {
+        "id": "scan_outdoors",
+        "topic": "Outdoor activities",
+        "text": "I plan trips around outdoor activities.",
+        "links": [
+          {
+            "claim": "hiking",
+            "gain": 217,
+            "yes": 124,
+            "no": 314
+          },
+          {
+            "claim": "climbing",
+            "gain": 217,
+            "yes": 124,
+            "no": 314
+          },
+          {
+            "claim": "camping",
+            "gain": 217,
+            "yes": 124,
+            "no": 314
+          },
+          {
+            "claim": "cycling",
+            "gain": 217,
+            "yes": 124,
+            "no": 314
+          },
+          {
+            "claim": "skiing",
+            "gain": 217,
+            "yes": 124,
+            "no": 314
+          },
+          {
+            "claim": "snowboarding",
+            "gain": 217,
+            "yes": 124,
+            "no": 314
+          },
+          {
+            "claim": "paddling",
+            "gain": 217,
+            "yes": 124,
+            "no": 314
+          },
+          {
+            "claim": "surfing",
+            "gain": 217,
+            "yes": 124,
+            "no": 314
+          },
+          {
+            "claim": "sailing",
+            "gain": 217,
+            "yes": 124,
+            "no": 314
+          }
+        ]
+      },
+      {
+        "id": "scan_mountain_sports",
+        "topic": "Winter sports",
+        "text": "I go on trips to ski or snowboard.",
+        "links": [
+          {
+            "claim": "skiing",
+            "gain": 409,
+            "yes": 69,
+            "no": 795
+          },
+          {
+            "claim": "snowboarding",
+            "gain": 409,
+            "yes": 69,
+            "no": 795
+          }
+        ]
+      },
+      {
+        "id": "scan_water",
+        "topic": "Water sports",
+        "text": "I like getting out on the water myself.",
+        "links": [
+          {
+            "claim": "paddling",
+            "gain": 341,
+            "yes": 0,
+            "no": 739
+          },
+          {
+            "claim": "surfing",
+            "gain": 341,
+            "yes": 0,
+            "no": 739
+          },
+          {
+            "claim": "sailing",
+            "gain": 341,
+            "yes": 0,
+            "no": 739
+          }
+        ]
+      },
+      {
+        "id": "scan_scenery",
+        "topic": "Scenic walks",
+        "text": "I pick walking routes for the scenery.",
+        "links": [
+          {
+            "claim": "hiking",
+            "gain": 235,
+            "yes": 58,
+            "no": 426
+          },
+          {
+            "claim": "waterfalls",
+            "gain": 235,
+            "yes": 58,
+            "no": 426
+          },
+          {
+            "claim": "lakes",
+            "gain": 235,
+            "yes": 58,
+            "no": 426
+          },
+          {
+            "claim": "mountains",
+            "gain": 235,
+            "yes": 58,
+            "no": 426
+          },
+          {
+            "claim": "coast",
+            "gain": 235,
+            "yes": 58,
+            "no": 426
+          }
+        ]
+      },
+      {
+        "id": "scan_games",
+        "topic": "Tabletop games",
+        "text": "I play tabletop games with other people.",
+        "links": [
+          {
+            "claim": "chess",
+            "gain": 333,
+            "yes": 15,
+            "no": 695
+          },
+          {
+            "claim": "backgammon",
+            "gain": 333,
+            "yes": 15,
+            "no": 695
+          },
+          {
+            "claim": "cards",
+            "gain": 333,
+            "yes": 15,
+            "no": 695
+          }
+        ]
+      },
+      {
+        "id": "scan_sightseeing",
+        "topic": "Sightseeing",
+        "text": "I make a point of visiting historic sites when I travel.",
+        "links": [
+          {
+            "claim": "castles",
+            "gain": 246,
+            "yes": 55,
+            "no": 453
+          },
+          {
+            "claim": "monuments",
+            "gain": 246,
+            "yes": 55,
+            "no": 453
+          },
+          {
+            "claim": "museum",
+            "gain": 246,
+            "yes": 55,
+            "no": 453
+          }
+        ]
+      },
+      {
+        "id": "scan_art",
+        "topic": "Visual art",
+        "text": "I seek out art when I explore a city.",
+        "links": [
+          {
+            "claim": "museum",
+            "gain": 263,
+            "yes": 83,
+            "no": 456
+          },
+          {
+            "claim": "painting",
+            "gain": 263,
+            "yes": 83,
+            "no": 456
+          },
+          {
+            "claim": "sculpture",
+            "gain": 263,
+            "yes": 83,
+            "no": 456
+          },
+          {
+            "claim": "street_art",
+            "gain": 263,
+            "yes": 83,
+            "no": 456
+          }
+        ]
+      },
+      {
+        "id": "scan_cook",
+        "topic": "Home cooking",
+        "text": "I’m usually the one cooking the meals I photograph.",
+        "links": [
+          {
+            "claim": "pasta",
+            "gain": 409,
+            "yes": 107,
+            "no": 747
+          },
+          {
+            "claim": "soup",
+            "gain": 409,
+            "yes": 107,
+            "no": 747
+          },
+          {
+            "claim": "veg",
+            "gain": 409,
+            "yes": 107,
+            "no": 747
+          },
+          {
+            "claim": "seafood",
+            "gain": 409,
+            "yes": 107,
+            "no": 747
+          },
+          {
+            "claim": "bread",
+            "gain": 409,
+            "yes": 107,
+            "no": 747
+          },
+          {
+            "claim": "pastry",
+            "gain": 409,
+            "yes": 107,
+            "no": 747
+          },
+          {
+            "claim": "dessert",
+            "gain": 409,
+            "yes": 107,
+            "no": 747
+          }
+        ]
+      },
+      {
+        "id": "scan_bake",
+        "topic": "Baking",
+        "text": "I bake from scratch.",
+        "links": [
+          {
+            "claim": "bread",
+            "gain": 399,
+            "yes": 53,
+            "no": 794
+          },
+          {
+            "claim": "pastry",
+            "gain": 399,
+            "yes": 53,
+            "no": 794
+          },
+          {
+            "claim": "dessert",
+            "gain": 399,
+            "yes": 53,
+            "no": 794
+          }
+        ]
+      },
+      {
+        "id": "scan_dining",
+        "topic": "Dining out",
+        "text": "I like trying new restaurants.",
+        "links": [
+          {
+            "claim": "sushi",
+            "gain": 217,
+            "yes": 124,
+            "no": 314
+          },
+          {
+            "claim": "ramen",
+            "gain": 217,
+            "yes": 124,
+            "no": 314
+          },
+          {
+            "claim": "pizza",
+            "gain": 217,
+            "yes": 124,
+            "no": 314
+          },
+          {
+            "claim": "curry",
+            "gain": 217,
+            "yes": 124,
+            "no": 314
+          },
+          {
+            "claim": "sweets",
+            "gain": 217,
+            "yes": 124,
+            "no": 314
+          }
+        ]
+      },
+      {
+        "id": "scan_dogs",
+        "topic": "Dog care",
+        "text": "I regularly take care of a dog.",
+        "links": [
+          {
+            "claim": "walks",
+            "gain": 422,
+            "yes": 164,
+            "no": 705
+          },
+          {
+            "claim": "dog_park",
+            "gain": 422,
+            "yes": 164,
+            "no": 705
+          },
+          {
+            "claim": "fetch",
+            "gain": 422,
+            "yes": 164,
+            "no": 705
+          }
+        ]
+      },
+      {
+        "id": "scan_sports",
+        "topic": "Playing sports",
+        "text": "I play sports with friends.",
+        "links": [
+          {
+            "claim": "tennis",
+            "gain": 270,
+            "yes": 0,
+            "no": 573
+          },
+          {
+            "claim": "basketball",
+            "gain": 270,
+            "yes": 0,
+            "no": 573
+          },
+          {
+            "claim": "volleyball",
+            "gain": 270,
+            "yes": 0,
+            "no": 573
+          },
+          {
+            "claim": "soccer",
+            "gain": 270,
+            "yes": 0,
+            "no": 573
+          },
+          {
+            "claim": "badminton",
+            "gain": 270,
+            "yes": 0,
+            "no": 573
+          }
+        ]
+      },
+      {
+        "id": "scan_plants",
+        "topic": "Gardening",
+        "text": "I grow plants myself.",
+        "links": [
+          {
+            "claim": "orchids",
+            "gain": 324,
+            "yes": 0,
+            "no": 693
+          },
+          {
+            "claim": "bonsai",
+            "gain": 324,
+            "yes": 0,
+            "no": 693
+          },
+          {
+            "claim": "herbs",
+            "gain": 324,
+            "yes": 0,
+            "no": 693
+          },
+          {
+            "claim": "roses",
+            "gain": 324,
+            "yes": 0,
+            "no": 693
+          }
+        ]
+      }
+    ],
+    "minimum": 150
+  },
+  "photo": {
+    "evidence": "Selected photo · A red and white corgi by a river",
+    "claim": "A red and white corgi by a river"
+  },
+  "photos": [
+    {
+      "evidence": "Selected photo · A red and white corgi by a river",
+      "claim": "A red and white corgi by a river",
+      "durationMs": 400,
+      "card": {
+        "id": "photo_dogs",
+        "text": "I enjoy photographing dogs."
+      }
+    },
+    {
+      "evidence": "Selected photo · Street market with fruit stalls",
+      "claim": "Street market",
+      "durationMs": 350,
+      "card": {
+        "id": "photo_markets",
+        "text": "I like exploring street markets."
+      }
+    },
+    {
+      "evidence": "Selected photo · Yarn and a half-knitted scarf",
+      "claim": "half-knitted scarf",
+      "durationMs": 550,
+      "card": {
+        "id": "photo_knit",
+        "text": "I knit."
+      }
+    },
+    {
+      "evidence": "Selected photo · A colorful mural by a bridge",
+      "claim": "A colorful mural",
+      "durationMs": 300,
+      "card": {
+        "id": "photo_murals",
+        "text": "I look for street art on my walks."
+      }
+    }
+  ],
+  "personality": {
+    "evidence": "I grew up in Tokyo. On trips I collect café recommendations, then wander down side streets with friends until we find something unexpected.",
+    "claim": "I grew up in Tokyo."
+  },
+  "global": [
+    {
+      "id": "global_game_nights",
+      "text": "I bring friends together for game nights.",
+      "requires": [
+        "amazon_chess",
+        "steam_puzzles"
+      ],
+      "blockedBy": []
+    },
+    {
+      "id": "global_gifts",
+      "text": "I like making gifts for friends.",
+      "requires": [
+        "google_calendar_pottery",
+        "youtube_bread"
+      ],
+      "blockedBy": []
+    },
+    {
+      "id": "global_chess_travel",
+      "text": "I pack a chess set when I travel.",
+      "requires": [
+        "amazon_chess"
+      ],
+      "blockedBy": [
+        "amazon_chess"
+      ]
+    },
+    {
+      "id": "global_dog_walks",
+      "text": "I pick walking routes my corgi will enjoy.",
+      "requires": [
+        "chewy_corgi"
+      ],
+      "blockedBy": [
+        "chewy_corgi"
+      ]
+    },
+    {
+      "id": "global_trail_travel",
+      "text": "I look for running trails when I visit a new city.",
+      "requires": [
+        "apple_calendar_running"
+      ],
+      "blockedBy": [
+        "apple_calendar_running"
+      ]
+    },
+    {
+      "id": "global_local_ceramics",
+      "text": "I bring back handmade ceramics from trips.",
+      "requires": [
+        "google_calendar_pottery"
+      ],
+      "blockedBy": [
+        "google_calendar_pottery"
+      ]
+    },
+    {
+      "id": "global_live_music",
+      "text": "I like finding local concerts when I travel.",
+      "requires": [
+        "outlook_calendar_choir"
+      ],
+      "blockedBy": [
+        "outlook_calendar_choir"
+      ]
+    },
+    {
+      "id": "global_stage",
+      "text": "I’ve planned a trip around seeing a musical.",
+      "requires": [
+        "apple_music_musicals"
+      ],
+      "blockedBy": [
+        "apple_music_musicals"
+      ]
+    },
+    {
+      "id": "global_tours",
+      "text": "I like taking walking tours of historic neighborhoods.",
+      "requires": [
+        "apple_podcasts_history"
+      ],
+      "blockedBy": [
+        "apple_podcasts_history"
+      ]
+    },
+    {
+      "id": "global_bakeries",
+      "text": "I bring ideas home from bakeries I visit.",
+      "requires": [
+        "youtube_bread"
+      ],
+      "blockedBy": [
+        "youtube_bread"
+      ]
+    },
+    {
+      "id": "global_animation",
+      "text": "I like visiting places I recognize from anime.",
+      "requires": [
+        "crunchyroll_anime"
+      ],
+      "blockedBy": [
+        "crunchyroll_anime"
+      ]
+    },
+    {
+      "id": "global_film_night",
+      "text": "I pick the movie for mystery nights with friends.",
+      "requires": [
+        "prime_video_mysteries"
+      ],
+      "blockedBy": [
+        "prime_video_mysteries"
+      ]
+    },
+    {
+      "id": "global_language",
+      "text": "I’d like to use Korean on my next trip.",
+      "requires": [
+        "duolingo_korean"
+      ],
+      "blockedBy": [
+        "duolingo_korean"
+      ]
+    },
+    {
+      "id": "global_escape_rooms",
+      "text": "I like doing escape rooms with friends.",
+      "requires": [
+        "steam_puzzles"
+      ],
+      "blockedBy": [
+        "steam_puzzles"
+      ]
+    },
+    {
+      "id": "global_gaming_events",
+      "text": "I watch speedrunning marathons with friends.",
+      "requires": [
+        "twitch_speedruns"
+      ],
+      "blockedBy": [
+        "twitch_speedruns"
+      ]
+    },
+    {
+      "id": "global_aquascapes",
+      "text": "I visit aquariums for ideas for my own tank.",
+      "requires": [
+        "petco_aquarium"
+      ],
+      "blockedBy": [
+        "petco_aquarium"
+      ]
+    },
+    {
+      "id": "global_river",
+      "text": "I gravitate toward riverside walks.",
+      "requires": [
+        "photos"
+      ],
+      "blockedBy": [
+        "photos"
+      ]
+    },
+    {
+      "id": "global_markets",
+      "text": "I try local markets before restaurants on a trip.",
+      "requires": [
+        "photo_markets"
+      ],
+      "blockedBy": [
+        "photo_markets"
+      ]
+    },
+    {
+      "id": "global_cafes",
+      "text": "I keep a map of cafés I want to try.",
+      "requires": [],
+      "blockedBy": []
+    },
+    {
+      "id": "global_detours",
+      "text": "I’m usually the one suggesting a detour.",
+      "requires": [],
+      "blockedBy": []
+    }
+  ]
+}

@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Written Staging checks the photos you allow in random order for up to 30 seconds. Photos and labels stay on your iPhone for this review.</string>
 	<key>FacebookAppID</key>
 	<string>1883248799488220</string>
 	<key>LSApplicationQueriesSchemes</key>
