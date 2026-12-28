@@ -185,6 +185,30 @@ enum PostgREST {
                 precondition(!scope.stopping && isolated.work(for: scope) == first)
             }
         }
+        #if WRITTEN_CAMPUS_STUDENT
+        // Restored, unenrolled accounts see only the familiar connected row.
+        // Opening it to recheck access must never grant consent.
+        var restored = CampusProfile()
+        for passive in [CampusProfile.Progress.checking, .server(.denied), .server(.unavailable),
+                        .server(.expired), .server(.revoked), .unknown] {
+            restored.show(passive, for: first)
+            precondition(!restored.personalityExpanded(scope, preference: nil))
+            precondition(restored.personalityExpanded(scope, preference: true))
+            precondition(restored.begin(first) == .status)
+        }
+        restored.refresh(scope)
+        precondition(restored.begin(restored.work(for: scope)) == .status)
+        restored.show(.server(.absent), for: restored.work(for: scope))
+        precondition(restored.personalityExpanded(scope, preference: nil))
+        precondition(!restored.personalityExpanded(scope, preference: false))
+        restored.approve(scope)
+        precondition(restored.personalityExpanded(scope, preference: false))
+        for state in [CampusProfile.State.queued, .running, .held] {
+            restored.show(.server(state), for: restored.work(for: scope))
+            precondition(restored.personalityExpanded(scope, preference: false))
+            precondition(!restored.personalityExpanded(other, preference: nil))
+        }
+        #endif
         var refused = CampusProfile()
         refused.show(.server(.absent), for: first)
         refused.approve(scope)
@@ -192,12 +216,19 @@ enum PostgREST {
         precondition(refused.begin(refusedWork) == .request)
         refused.show(.server(.denied), for: refusedWork)
         precondition(!refused.canStop(scope))
+        #if WRITTEN_CAMPUS_STUDENT
+        precondition(refused.personalityExpanded(scope, preference: true))
+        precondition(!refused.personalityExpanded(scope, preference: nil))
+        #endif
         var paused = CampusProfile()
         paused.show(.server(.running), for: first)
         paused.refresh(scope)
         for progress in [CampusProfile.Progress.checking, .unknown, .server(.denied)] {
             paused.show(progress, for: paused.work(for: scope))
             precondition(paused.canStop(scope) && !paused.canStop(other))
+            #if WRITTEN_CAMPUS_STUDENT
+            precondition(paused.personalityExpanded(scope, preference: false))
+            #endif
         }
         paused.show(.server(.complete), for: paused.work(for: scope))
         precondition(!paused.canStop(scope))
@@ -258,6 +289,9 @@ enum PostgREST {
         precondition(client.progress(for: scope) == .stopping && !other.stopping)
         var reopened = CampusProfile()
         precondition(reopened.canStop(scope) && !reopened.canStop(other))
+        #if WRITTEN_CAMPUS_STUDENT
+        precondition(reopened.personalityExpanded(scope, preference: false))
+        #endif
         precondition(reopened.begin(reopened.work(for: scope)) == .revoke)
         let count = PostgREST.calls.count
         for denied in [unknown, scope] {

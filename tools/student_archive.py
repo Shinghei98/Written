@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PROJECT = ROOT / "Written.xcodeproj"
 TEAM = "947DHTL37S"
 BUNDLE = "com.written.datingapp"
-VERSION = "93"  # Dedicated student build number. Leave the public target unchanged.
+VERSION = "94"  # Dedicated student build number. Leave the public target unchanged.
 FLAGS = "WRITTEN_CAMPUS_PROFILE WRITTEN_CAMPUS_STUDENT"
 PHOTO_NOTICE = ("Written uses the photos you select for your private profile. Only the still images you choose "
                 "in Written are saved as smaller copies, with dates and available place names, in private US storage.")

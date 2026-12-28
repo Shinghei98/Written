@@ -34,7 +34,7 @@ The [selection rule](../../../semantic/src/written_ontology/anchor_selection.py)
 - **False** creates a private, owner-scoped record with an explicit false value. It binds the original question, review and source scope. A global answer refers back to its verified swipe receipt. Eligible future Sol reads receive the active correction once. Matching reviewed propositions are filtered even if Sol proposes them again. The correction does not overturn other claims about the same subject.
 - **Skip** advances without asserting anything. Sol never receives it as an answer.
 
-Grow → Corrections lets the owner remove an active correction for future reviews. Removal does not change a completed profile or rewrite original swipe history. Disconnecting a required source deletes its active corrections. Stopping a source review clears the current round and preserves corrections from earlier rounds. Source-only model calls cannot read another app’s answers.
+Memories → Corrections opens a private card below the claim lists, even before Personality is complete. Only expanding the card loads the owner’s corrections. Leaving Memories or backgrounding the app closes it. The owner can remove a correction for future reviews. Removal does not change a completed profile or rewrite original swipe history. Disconnecting a required source deletes its active corrections. Stopping a source review clears the current round and preserves corrections from earlier rounds. Source-only model calls cannot read another app’s answers.
 
 ## Release boundary
 

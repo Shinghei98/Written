@@ -6,6 +6,10 @@ struct CampusProfileControl: View {
     @ObservedObject var viewModel: DistillViewModel
     @ObservedObject private var network = Reachability.shared
     let scope: CampusProfile.Scope
+    #if WRITTEN_CAMPUS_STUDENT
+    let changeReply: () -> Void
+    @State private var disclosure: Bool?
+    #endif
     @State private var reviewing = false
 
     private var progress: CampusProfile.Progress { viewModel.campusProfile.progress(for: scope) }
@@ -33,48 +37,116 @@ struct CampusProfileControl: View {
         case .server(.queued): return "Waiting for analysis to start."
         case .server(.running): return "Written is reading your stories."
         case .server(.complete): return "Checking your finished profile…"
-        case .server(.held): return "Analysis is on hold. If your sources changed, tap Personality and paste a new reply. Otherwise, contact the pilot team."
-        case .server(.revoked): return "Analysis stopped. To start again, tap Personality and paste a new reply."
+        case .server(.held): return "Analysis is on hold. Check again or stop to change your reply."
+        case .server(.revoked): return "Analysis stopped. Save a new reply to start again."
         case .server(.expired): return "Permission for this import expired."
-        case .server(.denied): return "Cloud analysis isn’t available for this account or import. Check again when the pilot team confirms access."
-        case .server(.unavailable): return "The pilot is unavailable. Check back later."
+        case .server(.denied), .server(.unavailable): return "Analysis is unavailable right now. Your reply is saved."
         }
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Private profile").font(.headline)
-            Text(message).font(.subheadline).foregroundStyle(GardenPalette.softInk)
-                .fixedSize(horizontal: false, vertical: true)
-            if canApprove {
-                Button("Review sources") { reviewing = true }
-                    .buttonStyle(PressShrinkButtonStyle(fill: GardenPalette.ink, foreground: GardenPalette.card))
-                    .accessibilityIdentifier("campus.review")
+        content
+            .sheet(isPresented: $reviewing) { review }
+            .onChange(of: scope) { _ in reviewing = false }
+    }
+
+    private var content: some View {
+        #if WRITTEN_CAMPUS_STUDENT
+        let canStop = viewModel.campusProfile.canStop(scope)
+        let expanded = viewModel.campusProfile.personalityExpanded(scope, preference: disclosure)
+        let bar = ConnectedBar(modality: .personality, sources: viewModel.connectedSources(for: .personality))
+        return VStack(alignment: .leading, spacing: 0) {
+            if canStop {
+                bar.connectionLabel(accessory: "checkmark")
             } else {
-                HStack {
-                    if viewModel.campusProfile.canStop(scope) {
-                        Button(scope.stopping ? "Retry stop" : "Stop analysis", role: .destructive) {
-                            viewModel.stopCampusProfile(scope)
-                        }
-                        .disabled(progress == .stopping || (scope.stopping && !network.isOnline))
-                        .accessibilityIdentifier("campus.stop")
-                    }
-                    if !scope.stopping && progress != .submitting {
-                        Spacer()
-                        Button("Check now") { viewModel.refreshCampusProfile(scope) }
-                            .disabled(!ready)
-                            .accessibilityIdentifier("campus.refresh")
-                    }
+                Button { disclosure = !expanded } label: {
+                    bar.connectionLabel(accessory: expanded ? "chevron.up" : "chevron.down")
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
-                .frame(minHeight: 44)
+                .buttonStyle(.plain)
+                .accessibilityLabel("Connected to Personality")
+                .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+                .accessibilityHint("Review your sources, check analysis or change your reply")
+                .accessibilityIdentifier("campus.personality")
             }
+            if expanded {
+                VStack(alignment: .leading, spacing: 6) {
+                    if !canApprove { status }
+                    controls
+                }
+                .padding(.horizontal, 18)
+                .padding(.bottom, 6)
+            }
+        }
+        .connectedBarSurface()
+        .foregroundStyle(GardenPalette.ink)
+        .onChange(of: scope) { _ in disclosure = nil }
+        #else
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("Private profile").font(.headline)
+            status
+            controls
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
         .foregroundStyle(GardenPalette.ink)
         .background(GardenPalette.card, in: RoundedRectangle(cornerRadius: 20))
-        .sheet(isPresented: $reviewing) { review }
-        .onChange(of: scope) { _ in reviewing = false }
+        #endif
+    }
+
+    private var status: some View {
+        Text(message).font(.subheadline).foregroundStyle(GardenPalette.softInk)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var controls: some View {
+        HStack {
+            if viewModel.campusProfile.canStop(scope) {
+                Button(scope.stopping ? "Retry stop" : "Stop analysis", role: .destructive) {
+                    #if WRITTEN_CAMPUS_STUDENT
+                    disclosure = true
+                    #endif
+                    viewModel.stopCampusProfile(scope)
+                }
+                .disabled(progress == .stopping || (scope.stopping && !network.isOnline))
+                .accessibilityIdentifier("campus.stop")
+            }
+            #if WRITTEN_CAMPUS_STUDENT
+            if !viewModel.campusProfile.canStop(scope) {
+                Button("Change reply", action: changeReply)
+                    .disabled(viewModel.isDistilling || viewModel.isHydrating)
+                    .accessibilityIdentifier("campus.changeReply")
+            }
+            #endif
+            if canApprove {
+                #if WRITTEN_CAMPUS_STUDENT
+                Spacer(minLength: 8)
+                #endif
+                Button("Review sources") { reviewing = true }
+                    #if WRITTEN_CAMPUS_STUDENT
+                    .fontWeight(.semibold)
+                    #else
+                    .buttonStyle(PressShrinkButtonStyle(fill: GardenPalette.ink, foreground: GardenPalette.card))
+                    #endif
+                    .accessibilityIdentifier("campus.review")
+            } else if !scope.stopping && progress != .submitting {
+                Spacer(minLength: 8)
+                Button("Check now") {
+                    #if WRITTEN_CAMPUS_STUDENT
+                    disclosure = true
+                    #endif
+                    viewModel.refreshCampusProfile(scope)
+                }
+                .disabled(!ready)
+                .accessibilityIdentifier("campus.refresh")
+            }
+        }
+        .frame(minHeight: 44)
+        #if WRITTEN_CAMPUS_STUDENT
+        .font(.subheadline)
+        .tint(GardenPalette.ink)
+        #endif
     }
 
     private func sourceLabel(_ source: String) -> String {
@@ -121,6 +193,9 @@ struct CampusProfileControl: View {
                     .font(.footnote).foregroundStyle(GardenPalette.softInk)
                 Button("Allow this analysis") {
                     guard canApprove else { return }
+                    #if WRITTEN_CAMPUS_STUDENT
+                    disclosure = true
+                    #endif
                     viewModel.approveCampusProfile(scope)
                     reviewing = false
                 }

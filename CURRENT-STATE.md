@@ -1,10 +1,14 @@
 # Written — current state
 
-Updated 2026-12-28 · Branch `main` · Student 1.0.2 (93) from [`af955489`](https://github.com/Shinghei98/Written/commit/af9554891478819d83f69792aefd2de6d9dc9031) uploaded to Apple. Pilot disabled.
+Updated 2026-12-28 · Branch `main` · App Store Connect lists Written **1.0.2 (94)** as **Internal · Testing**. This revision contains the student 94 source changes on top of `769cbafa`. Campus access, job spending and dispatch remain disabled.
 
-**Student 93 · invitation required.** The signed archive passed [checks](tools/student_archive.py) for the opt-in student route, random photo review, app and notification extension. Both symbol sets matched. The archive excludes staging replay resources, legacy analysis and checkout. The [worker](aws/campus/profile/anchor_review.py) and [selector](semantic/src/written_ontology/anchor_selection.py) score eligible proposals without fixed counts for Luna extracts, Sol questions, related claims or target inventory. The user still sees at most three questions per connection and eight after Personality. Provider capacity, eligibility and spending safeguards still apply. No worker deployment or pilot activation.
+**Grow and Memories · student 94.** [Personality](Written/Views/CampusProfileControl.swift) now holds consent, progress, retry and stop controls within the connected row. The initial unavailable state stays collapsed. Active analysis and unconfirmed stop requests keep their controls visible. Grow has no separate Private profile or Corrections panel. [Corrections](Written/Views/CampusCorrections.swift) sits beside the private review tools in Memories, below Hidden and above Photos. It works before Personality, loads private statements on expansion and closes on backgrounding or leaving Memories. Undo still requires confirmation and affects future analysis only.
 
-[Selector](semantic/tests/test_anchor_selection.py), [worker](aws/campus/profile/test_anchor_review.py), [database](aws/campus/profile/test_anchor_sql.py) and archive checks passed locally, including a winning 1,025th candidate with 2,048 links. The [release boundary](aws/campus/profile/ANCHORS.md) still requires isolated testing before the worker and database are deployed. Live Sol quality and response size are unverified.
+**Student 94 verification.** All 359 isolated release inputs matched the local snapshot. The [archive verifier](tools/student_archive.py) checked both signatures, both build numbers, the student and question routes, the photo permission notice and staging and checkout exclusions. Both symbol sets matched the archive. The compiled app included the new Personality, change-reply and Corrections controls and excluded the old Private profile heading. Source, release, account isolation, withdrawal, claim review, hometown, notification and offline Grow replay checks passed locally. The new layout still needs a phone check. This revision changes no deployed backend or worker permissions.
+
+**Student 93 · invitation required.** The signed archive passed [checks](tools/student_archive.py) for the opt-in student route, random photo review, app and notification extension. Both symbol sets matched. The archive excludes staging replay resources, legacy analysis and checkout. The [worker](aws/campus/profile/anchor_review.py) and [selector](semantic/src/written_ontology/anchor_selection.py) score eligible proposals without fixed counts for Luna extracts, Sol questions, related claims or target inventory. The user still sees at most three questions per connection and eight after Personality. Provider capacity, eligibility and spending safeguards still apply. The profile worker and database support the new flow. Access remains off.
+
+[Selector](semantic/tests/test_anchor_selection.py), [worker](aws/campus/profile/test_anchor_review.py), [database](aws/campus/profile/test_anchor_sql.py) and archive checks passed locally, including a winning 1,025th candidate with 2,048 links. The isolated [worker and database rehearsal](aws/campus/profile/ANCHORS.md) used simulated model replies. Live inference and an invited device session remain unverified.
 
 **Written Staging · installed on iPhone.** Xcode signed, installed and launched the updated Debug app on December 28. The tester confirmed it opened. In **Grow with Data 1 → Try Photos → Scan my photos** the [scanner](WrittenStaging/StagingPhotoScanner.swift) shuffles all visible authorized photos, reads four thumbnails concurrently until exhaustion or 30 seconds, and rechecks access and revisions. iCloud may download thumbnails. No uploads, hosted calls, pilot enrollment or distribution.
 
@@ -16,11 +20,13 @@ Updated 2026-12-28 · Branch `main` · Student 1.0.2 (93) from [`af955489`](http
 
 **Pilot question.** Watch whether students voluntarily choose another app after their first connection. Suggested measure for the first 25 eligible students is starting a second distinct app within ten minutes, without prompting or a reward. Count completed imports separately. No telemetry was added.
 
-**Optional ambiguity cards · disabled by default.** The [student flow](Written/Views/CampusAnchorControl.swift) offers up to three questions per eligible saved connection with separate consent. After Personality the [worker](aws/campus/profile/anchor_review.py) uses all authorized evidence and answers for up to eight global questions. Luna extracts literal claims. Sol handles both inference passes. [Selection](semantic/src/written_ontology/anchor_selection.py) ranks how much either answer could clarify other tentative claims. A False is a private correction to the exact statement. Users can retract it in [Grow](Written/Views/CampusCorrections.swift). Skips carry no truth value.
+**Optional ambiguity cards · disabled by default.** The [student flow](Written/Views/CampusAnchorControl.swift) offers up to three questions per eligible saved connection with separate consent. After Personality the [worker](aws/campus/profile/anchor_review.py) uses all authorized evidence and answers for up to eight global questions. Luna extracts literal claims. Sol handles both inference passes. [Selection](semantic/src/written_ontology/anchor_selection.py) ranks how much either answer could clarify other tentative claims. A False is a private correction to the exact statement. Users can retract it in [Memories → Corrections](Written/Views/CampusCorrections.swift) in student build 94. Skips carry no truth value.
 
 [Offline database](aws/campus/profile/test_anchor_sql.py) and [worker tests](aws/campus/profile/test_anchor_review.py) passed with synthetic replies, including three successive imports with a False and a retraction. See [activation boundaries and remaining checks](aws/campus/profile/ANCHORS.md). [Backend](https://github.com/Shinghei98/Written/actions/runs/52210824562) and [iOS](https://github.com/Shinghei98/Written/actions/runs/52210824488) passed for `af955489`, including the opt-in student archive.
 
-**The campus pilot is disabled.** The [new profile image and unchanged sticker image](aws/campus/pool-release-verified.json) have zero Critical and High findings in their ECR Basic OS scans. The profile stack reached UPDATE_COMPLETE. All three tasks pin those digests, both schedules are disabled, both clusters are idle and the six roles have logging permissions or none. Ten alarms reported OK. The temporary build stack, source bucket, project and logs were removed. No model calls, enrollment or new keys. Retain the [earlier image pair](aws/campus/release-verified.json) for rollback review.
+**The campus pilot is disabled.** The dispatcher points to profile worker revision 5. Its ECR Basic OS scan returned zero findings. The [previous profile image](aws/campus/pool-release-verified.json) is retained for rollback. Sticker workers are unchanged. Both schedules are disabled and both clusters have zero running or pending tasks.
+
+**Ambiguity cards · installed and closed.** Migration `20261228055918` installed the [database overlay](aws/campus/profile/anchors.sql) once. All 15 existing safeguards and six card checks passed. The eight RPCs require the authenticated role. App, photo and global requests without a user identity returned denied. Private tables were empty. Card access defaults to off with zero jobs. No enrollment or spending was enabled. Do not reapply the overlay.
 
 **Digital-only cohort.** The [order restriction](aws/campus/profile/digital_notebook.sql) and [checkout](supabase/functions/sticker-checkout/index.ts) version 13 remain installed. After 0550 and the closed overlay, migration `20261227152417` installed admission, spending and event controls together. All 15 [pool readiness checks](aws/campus/profile/pool_readiness.py) passed. No routes, jobs, event, dispatch window, budget or active art grants. Do not reinstall these migrations.
 
@@ -42,7 +48,7 @@ The [hosted handoff](aws/campus/joint/routed-verified.json) passed in written-re
 
 The [worker review](aws/campus/WORKER-IMAGES.md) defines the scope of image checks. The Linux OCR fixture passed. Mac Vision read four synthetic samples. Compare representative identical inputs before launch.
 
-Three existing AWS secrets were paired to disabled database roles using PostgreSQL SCRAM verifiers. The versions remained unchanged. All four worker roles retain NOLOGIN and all nine checks passed after pairing. A live login remains untested. The two pilot artwork keys remain empty.
+Three existing AWS secrets were paired to disabled database roles using PostgreSQL SCRAM verifiers. The versions remained unchanged. All four worker roles retain NOLOGIN and all nine checks passed after pairing. A live login remains untested. The dedicated OpenAI pilot project has distinct, restricted city and pet keys in AWS Secrets Manager. The temporary verifier matched all four requested model IDs against the provider’s metadata. The verifier and role were deleted. No images were generated with these keys. Both limits are still sized for testing. Revisit limits and expiry against the [cohort forecast](docs/CAMPUS-AWS.md#four-week-cohort) before launch. Provider limits do not authorize pilot spending. Staging keys and worker grants are unchanged.
 
 [Monitoring](aws/campus/monitoring.py) is active independently of processing. Eight alarms send to a private inbox and two track its backlog and age without sending back into the same queue. Two event rules match failed worker exits only. A test alarm arrived and was removed. All ten returned OK. The [monthly AWS budget](aws/campus/profile/pilot_alerts.json) alerts the same inbox above USD 25 of actual account spend. This does not stop charges. Check [application queue health](aws/campus/profile/operations.sql) separately. Assign an inbox operator before activation.
 
@@ -53,7 +59,7 @@ They review what Written learned, reveal a character and get a sticker notebook.
 
 ## Build and release
 
-The [Xcode project](Written.xcodeproj/project.pbxproj) defaults to **1.0.2 (89)**. The internal archive script uses 91. The student archive uses 93. Reserve a higher build number for the next upload.
+The [Xcode project](Written.xcodeproj/project.pbxproj) defaults to **1.0.2 (89)**. The internal archive script uses 91. The student archive uses 94. Reserve a higher build number for the next upload.
 The photo and disconnect release follows build 86 (`0ee76d6`). The
 [internal pilot](semantic/docs/INTERNAL_RECALL_TESTFLIGHT.md) uses
 `WRITTEN_INTERNAL_RECALL`. Keep that flag off for public builds.
@@ -71,7 +77,9 @@ Build 86 introduced the Favourite label in Memories.
 [Photo snapshots](supabase/DEPLOY.md#personality-photo-snapshots-0544) remain live.
 Apple accepted internal TestFlight build 87 from `f1c5ce8` for processing.
 
-Organizer confirmed **1.0.2 (93)** uploaded successfully on December 28 with no warnings or errors. The distribution log shows standard App Store Connect upload with the internal-only option off. No external testing or store submission was made in this session. The existing internal group automatically receives eligible builds. Check [TestFlight](https://appstoreconnect.apple.com/apps/6795311162/testflight/ios) for processing and availability. The last device-confirmed build is 92.
+Organizer and the distribution log confirmed the **1.0.2 (94)** upload with `testFlightInternalTestingOnly` enabled on December 28. [TestFlight](https://appstoreconnect.apple.com/apps/6795311162/testflight/ios) showed Testing. Public and legacy release defaults are unchanged.
+
+Organizer confirmed **1.0.2 (93)** uploaded successfully on December 28 with no warnings or errors. The distribution log shows standard App Store Connect upload with the internal-only option off. No external testing or store submission was made in this session. The existing internal group automatically receives eligible builds. The last device-confirmed build is 92.
 
 Xcode 27.1 archived **1.0.2 (90)** on the Mac as `Written-90-Internal-Campus-234334.xcarchive`. The app and its sole embedded extension, NotificationService, passed strict Apple Development signature, profile, entitlement, version and debug symbol checks. The binary contains campus admission, status, withdrawal and Grow support. The legacy personality route and photo timing harness are absent. The build used existing credentials and Stripe 27.2.0. Organizer reported **Validation succeeded** on December 27. The validation pipeline used Apple Distribution for both binaries, production APNs and the Apple Pay merchant entitlement.
 
@@ -157,7 +165,7 @@ remained disabled and both clusters had zero running or pending tasks.
    [Progress](Written/Views/GrowProfileView.swift) follows Gathering, Reading,
    Understanding and Consolidating. The app checks the completion receipt before
    opening the result.
-2. **Review.** Build 93 uses the optional ambiguity questions described above.
+2. **Review.** Builds 93 and 94 use the optional ambiguity questions described above.
    The earlier build 92 needs 30 distinct playable cards. Shorter decks go
    straight to bloom and claim review. True can unlock a follow-up, Favourite
    records strong agreement and “I don’t care” leaves the claim unresolved.
@@ -345,7 +353,7 @@ used isolated, single-use RPCs through 0549. The pilot and phone were unchanged.
 The [regional Mantle checks](aws/campus/inference/access.json) returned 401 for
 Luna and Sol 6.2, with zero applied quotas. AWS Support received two cases
 on 25 December. The requested 50,000 input tokens per minute is below the observed
-median full Sol call of 243,074 input tokens. The two restricted sticker keys
+median full Sol call of 243,074 input tokens. The two restricted staging sticker keys
 expire 24 January 2027. The [calculator](docs/campus-capacity.html) models costs.
 
 The [US Runtime test](aws/campus/inference/us-access.json) used Fargate and
@@ -354,9 +362,8 @@ are 2 million tokens/minute for Sol 6.1 and 4 million for Luna. After updating
 the task role, both returned HTTP 403 indicating an account access problem.
 No model output was received. The temporary stack was deleted and zero
 tasks or services remained. On 26 December both [Support follow-ups](aws/campus/README.md#live-checks)
-were confirmed in the case timelines with all three 403 request IDs. Both
-cases were still unassigned on a second console check. Await account access guidance before another attempt.
-The pilot still uses Sol 6.2 on the Mac.
+were confirmed in the case timelines with all three 403 request IDs. On December 28 both cases received replies asking Support to link the December 26 Sales inquiry and clarify account eligibility for Bedrock Runtime. Both case timelines showed Customer action completed. Access is still pending. Await account access guidance before another attempt.
+The legacy Mac route uses Sol 6.2. Campus analysis remains disabled.
 
 The [AWS profile worker](aws/campus/profile/README.md) and automatic dispatcher
 are deployed in isolated staging. The [rehearsal](aws/campus/profile/dispatch-verified.json)
@@ -418,7 +425,7 @@ broker and a pinned Fargate image with verified source overlays. All tasks
 stopped and temporary stacks, logins and test accounts were retired.
 The earlier rehearsal left the pilot, phone install and Mac inference unchanged.
 
-The [pilot sticker gate](aws/campus/dispatch/pilot_art.sql) now limits new leases to eligible campus receipts. The previous Mac Origin consumer logged that it was disabled. Both AWS artwork task definitions and their schedule are deployed with execution grants removed. Keep both artist slots empty until dedicated keys are approved. Before activation, run the [no-lease checks](aws/stickers/README.md) against the correct roles and verify the phone in isolation.
+The [pilot sticker gate](aws/campus/dispatch/pilot_art.sql) now limits new leases to eligible campus receipts. The previous Mac Origin consumer logged that it was disabled. Both AWS artwork task definitions and their schedule are deployed with execution grants removed. Dedicated pilot keys are stored separately in Secrets Manager. Keep the staging credentials separate and worker access disabled. Before activation, run the [no-lease checks](aws/stickers/README.md) against the correct roles and verify the phone in isolation.
 
 The iOS archive now validates and bounds portrait downloads, commits
 manifests in capture order, checks ownership and recovers interrupted
@@ -448,8 +455,9 @@ a lettered skyline. It rechecks on activation and backs off to once per minute\n
 
 The [art worker](tools/origin_art_worker.py) reuses one print per city, country
 and style version. [Bundled prints](Written/Resources/origin-art.json) work
-offline for a resolved place. The pilot has no dedicated artwork key, so
-other cities use the lettered skyline. With the key, a new city can trigger a web search
+offline for a resolved place. The pilot holds a dedicated city key in AWS.
+While dispatch is disabled, missing cities use the lettered skyline.
+Once enabled, a new city can trigger a web search
 for a local landmark and a new illustration using the Hong Kong print as the
 style reference. A separate visual review checks the landmark, type and style.
 The [Mac finisher](tools/finish_origin_art.swift) checks the palette and lettering

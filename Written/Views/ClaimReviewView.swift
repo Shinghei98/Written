@@ -192,7 +192,7 @@ struct ClaimCards: View {
         }
         ForEach(lists) { list in
             VStack(alignment: .leading, spacing: 0) {
-                heading(list.title, count: list.rows.count)
+                MemorySectionHeading(title: list.title, count: list.rows.count)
                     .padding(.bottom, 12)
                     .accessibilityAddTraits(.isHeader)
                 entries(list.rows)
@@ -210,16 +210,10 @@ struct ClaimCards: View {
         #endif
         if term.isEmpty, !hidden.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
-                Button { showHidden.toggle() } label: {
-                    HStack {
-                        heading("Hidden", icon: "eye.slash", count: hidden.count)
-                        Image(systemName: showHidden ? "chevron.up" : "chevron.down")
-                    }
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
+                MemoryDisclosureButton(title: "Hidden", icon: "eye.slash",
+                                       count: hidden.count, expanded: showHidden) {
+                    showHidden.toggle()
                 }
-                .buttonStyle(.plain)
-                .accessibilityValue(showHidden ? "Expanded" : "Collapsed")
                 if showHidden { entries(hidden.map { MemoryRow(lead: $0, claims: [$0]) }) }
             }
             .memoryCard()
@@ -265,16 +259,6 @@ struct ClaimCards: View {
     }
 
     #endif
-
-    private func heading(_ title: String, icon: String? = nil, count: Int) -> some View {
-        HStack(spacing: 6) {
-            if let icon { Image(systemName: icon).font(.system(size: 12, weight: .medium)) }
-            Text(title.uppercased()).font(.system(size: 13, weight: .semibold)).kerning(0.8)
-            Spacer(minLength: 6)
-            Text("\(count)").font(.system(size: 13).monospacedDigit())
-        }
-        .foregroundStyle(GardenPalette.muted)
-    }
 
     @ViewBuilder
     private func entries(_ rows: [MemoryRow]) -> some View {
@@ -709,6 +693,44 @@ private struct ClaimSources: View {
                 if !Task.isCancelled { failed = true }
             }
         }
+    }
+}
+
+private struct MemorySectionHeading: View {
+    let title: String
+    var icon: String?
+    let count: Int?
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if let icon { Image(systemName: icon).font(.system(size: 12, weight: .medium)) }
+            Text(title.uppercased()).font(.system(size: 13, weight: .semibold)).kerning(0.8)
+            Spacer(minLength: 6)
+            if let count { Text("\(count)").font(.system(size: 13).monospacedDigit()) }
+        }
+        .foregroundStyle(GardenPalette.muted)
+    }
+}
+
+struct MemoryDisclosureButton: View {
+    let title: String
+    let icon: String
+    let count: Int?
+    let expanded: Bool
+    let toggle: () -> Void
+
+    var body: some View {
+        Button(action: toggle) {
+            HStack {
+                MemorySectionHeading(title: title, icon: icon, count: count)
+                Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                    .accessibilityHidden(true)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(expanded ? "Expanded" : "Collapsed")
     }
 }
 

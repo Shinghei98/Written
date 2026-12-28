@@ -1488,7 +1488,7 @@ struct GrowProfileView: View {
             Color.clear.frame(height: Self.rowsTopPadding - Self.rowSpacing).id(Self.promptsHead)
 
             #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
-            #if WRITTEN_CAMPUS_PROFILE
+            #if WRITTEN_CAMPUS_PROFILE && !WRITTEN_CAMPUS_STUDENT
             if !viewModel.isDisconnectingAll, let scope = viewModel.campusScope {
                 CampusProfileControl(viewModel: viewModel, scope: scope)
                     .padding(.top, Self.rowSpacing)
@@ -1552,6 +1552,20 @@ struct GrowProfileView: View {
                 VStack(spacing: Self.rowSpacing) {
                     promptHeader(proxy)
 
+                    #if WRITTEN_CAMPUS_STUDENT
+                    // Keep one Personality row, even during a partial restore.
+                    // A new consent or a pending withdrawal must be reachable
+                    // above the optional connections on a small screen.
+                    if let scope = pendingPersonality {
+                        CampusProfileControl(viewModel: viewModel, scope: scope) {
+                            connect(.personality)
+                        }
+                        .id(scope.request.importID)
+                        .tutorialTarget(viewModel.treeState.connectedModalities.first == .personality
+                                        ? .connectedBar : nil)
+                    }
+                    #endif
+
                     // **The invitation comes first, always** (owner,
                     // 2026-11-27) — the next thing to do above what is done.
                     // The branch that just failed takes the card back, ahead of
@@ -1584,17 +1598,10 @@ struct GrowProfileView: View {
                     // list, directly below Personality and above completed rows.
                     optionalBranches
 
-                    #if WRITTEN_CAMPUS_STUDENT && WRITTEN_CAMPUS_ANCHORS
-                    if !viewModel.isDisconnectingAll, let owner = SupabaseAuth.storedUserID,
-                       owner == AccountScope.current {
-                        CampusCorrectionsButton(owner: owner).id(owner)
-                    }
-                    #endif
-
                     // **Newest on top** (owner, 2026-11-27): a new connection
                     // arrives under the invitation and pushes the older bars
                     // down, so the stack reads oldest (bottom) to newest (top).
-                    ForEach(viewModel.treeState.connectedModalities.reversed()) { modality in
+                    ForEach(connectedRows) { modality in
                         ConnectedBar(
                             modality: modality,
                             sources: viewModel.connectedSources(for: modality),
@@ -1677,6 +1684,20 @@ struct GrowProfileView: View {
             .onChange(of: viewModel.youtubeStatus) { _ in scrollToHead(proxy) }
         }
         .animation(.spring(response: 0.6, dampingFraction: 0.85), value: viewModel.treeState)
+    }
+
+    #if WRITTEN_CAMPUS_STUDENT
+    private var pendingPersonality: CampusProfile.Scope? {
+        viewModel.isDisconnectingAll ? nil : viewModel.campusScope
+    }
+    #endif
+
+    private var connectedRows: [Modality] {
+        let rows = viewModel.treeState.connectedModalities.reversed()
+        #if WRITTEN_CAMPUS_STUDENT
+        if pendingPersonality != nil { return rows.filter { $0 != .personality } }
+        #endif
+        return Array(rows)
     }
 
     /// The top of the scrolling stack — where the invitation is — which is
@@ -2906,7 +2927,7 @@ struct ConnectedBar: View {
     /// later wants Spotify has the bar for exactly that in front of them.
     var onTap: () -> Void = {}
 
-    var body: some View {
+    func connectionLabel(accessory: String) -> some View {
         HStack(spacing: 10) {
             // **Every label takes the width of the widest one**, so the app
             // marks beside them form a column instead of landing wherever their
@@ -2951,17 +2972,17 @@ struct ConnectedBar: View {
 
             Spacer(minLength: 0)
 
-            Image(systemName: "checkmark")
+            Image(systemName: accessory)
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(GardenPalette.gold)
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 10)
-        .background(GardenPalette.connectedSurface, in: RoundedRectangle(cornerRadius: 18))
-        .overlay {
-            RoundedRectangle(cornerRadius: 18)
-                .strokeBorder(GardenPalette.connectedBorder, lineWidth: 1)
-        }
+    }
+
+    var body: some View {
+        connectionLabel(accessory: "checkmark")
+        .connectedBarSurface()
         // The whole bar, including the gap between the label and the marks: a
         // row that only answers on its text reads as unreliable rather than as
         // untappable.
@@ -2995,6 +3016,17 @@ struct ConnectedBar: View {
                     .fixedSize()
             }
         }
+    }
+}
+
+extension View {
+    func connectedBarSurface() -> some View {
+        self
+            .background(GardenPalette.connectedSurface, in: RoundedRectangle(cornerRadius: 18))
+            .overlay {
+                RoundedRectangle(cornerRadius: 18)
+                    .strokeBorder(GardenPalette.connectedBorder, lineWidth: 1)
+            }
     }
 }
 

@@ -28,7 +28,7 @@ class StudentArchive(unittest.TestCase):
         for signed in (True, False):
             cmd = release.build_command(self.archive, signed=signed)
             self.assertEqual(cmd[-1], "archive")
-            self.assertIn("CURRENT_PROJECT_VERSION=93", cmd)
+            self.assertIn("CURRENT_PROJECT_VERSION=94", cmd)
             self.assertIn("INFOPLIST_KEY_NSPhotoLibraryUsageDescription=" + release.PHOTO_NOTICE, cmd)
             self.assertIn("SWIFT_ACTIVE_COMPILATION_CONDITIONS=WRITTEN_CAMPUS_PROFILE WRITTEN_CAMPUS_STUDENT", cmd)
             self.assertNotRegex(" ".join(cmd), "WRITTEN_INTERNAL_RECALL|inherited|Provisioning|exportArchive|upload")
@@ -38,7 +38,7 @@ class StudentArchive(unittest.TestCase):
         for signed in (True, False):
             cmd = release.build_command(self.archive, signed=signed, anchors=True)
             self.assertIn("INFOPLIST_KEY_NSPhotoLibraryUsageDescription=" + release.ANCHOR_PHOTO_NOTICE, cmd)
-            self.assertIn("CURRENT_PROJECT_VERSION=93", cmd)
+            self.assertIn("CURRENT_PROJECT_VERSION=94", cmd)
             self.assertEqual("CODE_SIGNING_ALLOWED=NO" in cmd, not signed)
             self.assertIn(f"SWIFT_ACTIVE_COMPILATION_CONDITIONS={release.FLAGS} WRITTEN_CAMPUS_ANCHORS", cmd)
             self.assertNotRegex(" ".join(cmd), "WRITTEN_INTERNAL_RECALL|inherited|Provisioning|exportArchive|upload")
@@ -128,11 +128,15 @@ class StudentArchive(unittest.TestCase):
                 release.verify_archive(self.archive, signed=False)
 
     def test_reject_mismatched_version(self):
-        path = self.extension / "Info.plist"
-        info = plistlib.loads(path.read_bytes())
-        path.write_bytes(plistlib.dumps({**info, "CFBundleVersion": "90"}))
-        with self.assertRaisesRegex(ValueError, "version"):
-            release.verify_archive(self.archive, signed=False)
+        for target in (self.app, self.extension):
+            with self.subTest(target=target.name):
+                path = target / "Info.plist"
+                original = path.read_bytes()
+                info = plistlib.loads(original)
+                path.write_bytes(plistlib.dumps({**info, "CFBundleVersion": "93"}))
+                with self.assertRaisesRegex(ValueError, "version"):
+                    release.verify_archive(self.archive, signed=False)
+                path.write_bytes(original)
 
     def test_reject_bad_entitlements(self):
         with patch.object(release.subprocess, "run"), patch.object(release.subprocess, "check_output") as read:

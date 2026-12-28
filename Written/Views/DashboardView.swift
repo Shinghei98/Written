@@ -66,7 +66,7 @@ struct DashboardView: View {
         let retry: Int
     }
 
-    private var hometownOwner: String? {
+    private var memoryOwner: String? {
         guard let owner = auth.userID, owner == AccountScope.current, !viewModel.isDisconnectingAll
         else { return nil }
         return owner
@@ -75,7 +75,7 @@ struct DashboardView: View {
     private var hometownRefresh: HometownRefresh? {
         // The private hometown read needs only the signed-in account. Restoring
         // a large library can take many pages and never writes this field.
-        guard let owner = hometownOwner, isVisible, scenePhase == .active, network.isOnline,
+        guard let owner = memoryOwner, isVisible, scenePhase == .active, network.isOnline,
               editor != .hometown else { return nil }
         return HometownRefresh(owner: owner, analysis: viewModel.personality, retry: hometownRetry)
     }
@@ -100,8 +100,7 @@ struct DashboardView: View {
 
                     VStack(spacing: 14) {
                         #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
-                        if let owner = auth.userID, AccountScope.current == owner,
-                           !viewModel.isDisconnectingAll, let analysis = viewModel.personality {
+                        if let owner = memoryOwner, let analysis = viewModel.personality {
                             ClaimReviewView(owner: owner, importID: analysis.importID,
                                             canReview: analysis.canReview(owner: owner, tree: viewModel.treeState),
                                             isVisible: isVisible)
@@ -111,6 +110,14 @@ struct DashboardView: View {
                             Text("Your Memories will appear here after analysis.")
                                 .foregroundStyle(GardenPalette.muted)
                                 .frame(maxWidth: .infinity)
+                        }
+                        #endif
+                        #if WRITTEN_CAMPUS_STUDENT && WRITTEN_CAMPUS_ANCHORS
+                        // A source can be corrected before Personality. Keep these
+                        // separate from the current import and its searchable claims.
+                        if let owner = memoryOwner, isVisible, scenePhase != .background {
+                            CampusCorrectionsCard(owner: owner)
+                                .id(owner)
                         }
                         #endif
                         photosSection
@@ -254,7 +261,7 @@ struct DashboardView: View {
             })
         }
         .overlay { biographicsSheet }
-        .onChange(of: hometownOwner) { owner in
+        .onChange(of: memoryOwner) { owner in
             if editor == .hometown { closeEditor() }
             if hometown.owner != owner { hometown.reset() }
         }
@@ -739,7 +746,7 @@ struct DashboardView: View {
 
 
     private var hometownRow: some View {
-        let owner = hometownOwner
+        let owner = memoryOwner
         let value = owner == hometown.owner ? hometown.value : nil
         let online = owner != nil && network.isOnline
         let canEdit = online && owner == hometown.owner && hometown.canEdit
@@ -796,7 +803,7 @@ struct DashboardView: View {
             if let place = value?.place {
                 Text(place.label).foregroundStyle(GardenPalette.ink)
             }
-            if hometownOwner == nil {
+            if memoryOwner == nil {
                 Text("—")
             } else if !network.isOnline {
                 Text("Offline")
@@ -875,7 +882,7 @@ struct DashboardView: View {
             )
         #endif
         case .hometown:
-            if let owner = hometownOwner, owner == hometown.owner, hometown.value != nil {
+            if let owner = memoryOwner, owner == hometown.owner, hometown.value != nil {
                 HometownSheet(store: hometown, owner: owner, onClose: closeEditor)
                     .id(owner)
             }

@@ -125,6 +125,51 @@ class CampusSources(unittest.TestCase):
         self.assertIn('accessibilityIdentifier("campus.continuePersonality")', grow)
         self.assertIn('"Continue with text only"', grow)
 
+    def test_private_corrections_are_in_memories_before_or_after_personality(self):
+        grow = read("Written/Views/GrowProfileView.swift")
+        memories = read("Written/Views/DashboardView.swift")
+        card = read("Written/Views/CampusCorrections.swift")
+        disclosure = read("Written/Services/CampusAnchors.swift")
+        self.assertNotIn("CampusCorrections", grow)
+        self.assertIn("Memories → Corrections", disclosure)
+        self.assertNotIn("Grow → Corrections", disclosure)
+        # A rejection after an app connection must be accessible without
+        # a completed profile, with the owner and visibility gates intact.
+        panel = memories.split("ClaimReviewView(owner:", 1)[1].split("#endif", 1)[1].split("photosSection", 1)[0]
+        self.assertIn("#if WRITTEN_CAMPUS_STUDENT && WRITTEN_CAMPUS_ANCHORS", panel)
+        self.assertIn("if let owner = memoryOwner, isVisible, scenePhase != .background", panel)
+        self.assertIn("CampusCorrectionsCard(owner: owner)", panel)
+        self.assertIn(".id(owner)", panel)
+        self.assertNotIn("personality", panel)
+        owner = memories.split("var memoryOwner:", 1)[1].split("\n    }", 1)[0]
+        for check in ("auth.userID", "owner == AccountScope.current", "!viewModel.isDisconnectingAll"):
+            self.assertIn(check, owner)
+        self.assertIn('MemoryDisclosureButton(title: "Corrections"', card)
+        self.assertIn(".memoryCard()", card)
+        self.assertIn(".privacySensitive()", card)
+        self.assertIn('accessibilityIdentifier("campus.corrections")', card)
+        self.assertNotIn(".sheet(", card)
+        self.assertIn(".task(id: revision)", card.split("if expanded {", 1)[1].split(".memoryCard()", 1)[0])
+        self.assertIn("guard current, expanded, request == revision, !Task.isCancelled", card)
+        self.assertIn("items?.contains(item) == true", card)
+        self.assertIn("CampusCorrection.list(owner: owner)", card)
+
+    def test_student_profile_actions_live_in_one_personality_row(self):
+        grow = read("Written/Views/GrowProfileView.swift")
+        header = grow.split("private func promptHeader(", 1)[1].split("private var prompts:", 1)[0]
+        self.assertIn("#if WRITTEN_CAMPUS_PROFILE && !WRITTEN_CAMPUS_STUDENT", header)
+        self.assertIn("if let scope = pendingPersonality", grow)
+        self.assertIn("if pendingPersonality != nil { return rows.filter { $0 != .personality } }", grow)
+        control = read("Written/Views/CampusProfileControl.swift")
+        student = control.split("private var content: some View {", 1)[1].split("#else", 1)[0]
+        self.assertIn("ConnectedBar(modality: .personality", student)
+        self.assertIn("personalityExpanded(scope, preference: disclosure)", student)
+        self.assertIn("if expanded {", student)
+        self.assertNotIn("Private profile", student)
+        self.assertNotIn("Cloud analysis isn’t available for this account or import", control)
+        for action in ("refreshCampusProfile(scope)", "approveCampusProfile(scope)", "stopCampusProfile(scope)"):
+            self.assertIn(action, control)
+
     def test_student_saving_and_cloud_review_remain_separate(self):
         view = read("Written/Views/CampusProfileControl.swift")
         grow = read("Written/Views/GrowProfileView.swift")

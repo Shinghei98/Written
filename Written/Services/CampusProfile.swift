@@ -93,6 +93,19 @@ struct CampusProfile {
         }
     }
 
+    #if WRITTEN_CAMPUS_STUDENT
+    /// A restored reply alone has no pending authorization. Show a paused
+    /// import's withdrawal action even if its next status check is denied.
+    func personalityExpanded(_ scope: Scope, preference: Bool?) -> Bool {
+        if canStop(scope) { return true }
+        if let preference { return preference }
+        switch progress(for: scope) {
+        case .server(.absent), .syncFailed, .server(.complete): return true
+        default: return false
+        }
+    }
+    #endif
+
     // A queued import cannot start more often than a dispatcher tick.
     // Stagger foreground reads and return to short polls during processing.
     static func pollDelay(queuedChecks: Int, jitter: Double = .random(in: 0...1)) -> Double {

@@ -211,7 +211,7 @@ extension CampusAnchor {
 /// Scope the list and each retraction to the account that read the row.
 /// No correction text or identifiers are cached on disk.
 struct CampusCorrection: Identifiable, Equatable {
-    static let notice = "When you choose False, Written saves that exact statement as a private correction for future profiles. You can review or remove it in Grow → Corrections."
+    static let notice = "When you choose False, Written saves that exact statement as a private correction for future profiles. You can review or remove it in Memories → Corrections."
 
     let id: UUID
     let question: String

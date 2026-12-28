@@ -25,17 +25,21 @@ Photos are optional. **Shuffle my photos** puts all the visible still photos iOS
 
 ### Optional photo questions
 
-If you choose **Allow and continue**, your iPhone processes the shuffled selection for up to 30 seconds, finishing early if it reaches the end. Written sends the number of images with usable results and counts of their labels through the private queue to Amazon Bedrock in the United States. Questions take additional time to prepare. Slow or unavailable photos may be missed. You can skip questions or take longer to answer. Your answers can inform a separately approved full profile. A False answer saves a private correction you can remove in Grow.
+If you choose **Allow and continue**, your iPhone processes the shuffled selection for up to 30 seconds, finishing early if it reaches the end. Written sends the number of images with usable results and counts of their labels through the private queue to Amazon Bedrock in the United States. Questions take additional time to prepare. Slow or unavailable photos may be missed. You can skip questions or take longer to answer. Your answers can inform a separately approved full profile.
+
+Choosing **False** saves a private correction. To remove it, open **Memories → Corrections**, tap **Undo** beside the statement, then confirm **Remove**. Written can consider the statement again in future profiles. Your current profile stays the same.
 
 ### Choosing AI analysis
 
-In Grow, tap **Review sources** to check the connections for this import. They can include earlier connections. Choose **Not now** to keep your saved data without starting analysis.
+After saving your reply, find **Connected to Personality** in **Grow**. If the row is collapsed, tap it to expand it. When analysis is available, tap **Review sources** to check which connections this import includes. You may see earlier connections too. Choose **Not now** to keep your saved data without starting analysis.
 
 If you choose **Allow this analysis**, Written sends the saved reply, records from the listed sources, prior confirmations and eligible photos to Amazon Bedrock in the United States. Only selected photos still available and uploaded by the time you approve can be included. AI can read text visible in pictures. It prepares your Memories and questions and may suggest a hometown. Check the results for mistakes.
 
 ### Stopping analysis and removing imports
 
-Your permission applies to this import for up to two hours. Saved data can remain after that period. In Grow, use **Stop analysis** to withdraw a pending request. Reconnect if offline and check that the stop succeeded. Work already sent to a provider cannot be recalled. Use **Disconnect all** to remove imported records and begin file cleanup. If Written reports an incomplete reset, try again with the same account. For help, contact [Written support](mailto:hello@written-stl.com).
+Your permission applies to this import for up to two hours. Saved data can remain after that period. To withdraw a pending full profile request, open **Grow** and tap **Stop analysis** under **Connected to Personality**. To stop a pending round of optional questions, tap **Stop analysis** under that source in **Grow**, then confirm **Stop this round**.
+
+Reconnect if offline and check that the stop succeeded. If Written couldn’t confirm it, tap **Retry stop**. Work already sent to a provider cannot be recalled. Use **Disconnect all** to remove imported records and begin file cleanup. If Written reports an incomplete reset, try again with the same account. For help, contact [Written support](mailto:hello@written-stl.com).
 
 ### Stickers and sharing
 
