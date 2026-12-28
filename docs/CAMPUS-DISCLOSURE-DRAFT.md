@@ -1,6 +1,6 @@
 # Campus privacy supplement and store review
 
-December 27, 2026 · Draft for the student app at `03fb17b`. Unpublished. No invitation, distribution or change to the current policy is authorized by this file. The release owner must resolve the questions at the end before using this copy.
+December 28, 2026 · Draft for the optional student photo workflow on `campus/random-photo-50`. Unpublished. No invitation, distribution or change to the current policy is authorized by this file. The release owner must resolve the questions at the end before using this copy.
 
 ## Website copy for review
 
@@ -21,7 +21,11 @@ Written shows details for the selected service before you connect. The student a
 
 ### Choosing photos
 
-Photos are optional. Choose up to 25 still images at a time and tap **Upload**. Written saves smaller JPEG copies, up to 1 MB each. Photo information can include the date, favorite status, dimensions and image type. With location information, Written may use Apple’s map and location services to identify the neighborhood, nearby places and distances. A new selection leaves earlier copies in your account.
+Photos are optional. Pick up to 25 still images yourself or ask Written to draw a random sample of up to 50 from all dates. Only photos that iOS lets Written see are eligible. Hidden photos are excluded. You can preview the sample before you tap **Upload**. To include more photos, turn on the separate background upload option and check the total shown on the button. This can include up to 9,975 photos, starting with the same sample. Written saves smaller JPEG copies, up to 400 KB each. Photo information can include the date, favorite status, dimensions and image type. With location information, Written may use Apple’s map and location services to identify the neighborhood, nearby places and distances. A new selection leaves earlier copies in your account.
+
+### Optional photo questions
+
+If you choose **Allow and continue**, Written checks up to 50 photos on your phone and sends image labels through the private queue to Amazon Bedrock in the United States. This can happen during the separate photo upload. Questions appear only if ready within 30 seconds. You can skip or take longer to answer. Your answers can inform a separately approved full profile. A False answer saves a private correction you can remove in Grow.
 
 ### Choosing AI analysis
 

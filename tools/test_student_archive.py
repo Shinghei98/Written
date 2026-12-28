@@ -36,6 +36,7 @@ class StudentArchive(unittest.TestCase):
 
     def test_anchor_archive_cannot_sign_or_dispatch(self):
         cmd = release.build_command(self.archive, signed=False, anchors=True)
+        self.assertIn("INFOPLIST_KEY_NSPhotoLibraryUsageDescription=" + release.ANCHOR_PHOTO_NOTICE, cmd)
         self.assertIn("CURRENT_PROJECT_VERSION=92", cmd)
         self.assertIn("CODE_SIGNING_ALLOWED=NO", cmd)
         self.assertIn(f"SWIFT_ACTIVE_COMPILATION_CONDITIONS={release.FLAGS} WRITTEN_CAMPUS_ANCHORS", cmd)
@@ -51,6 +52,13 @@ class StudentArchive(unittest.TestCase):
     def test_anchor_archive_requires_exactly_its_own_route(self):
         markers = release.COMMON + release.ANCHOR_ROUTE
         self.image.write_bytes(b" ".join(markers))
+        path = self.app / "Info.plist"
+        original = path.read_bytes()
+        with self.assertRaisesRegex(ValueError, "photo permission notice"):
+            release.verify_archive(self.archive, signed=False, anchors=True)
+        info = plistlib.loads(original)
+        info["NSPhotoLibraryUsageDescription"] = release.ANCHOR_PHOTO_NOTICE
+        path.write_bytes(plistlib.dumps(info))
         release.verify_archive(self.archive, signed=False, anchors=True)
         for removed in markers:
             self.image.write_bytes(b" ".join(x for x in markers if x != removed))
@@ -60,6 +68,7 @@ class StudentArchive(unittest.TestCase):
             self.image.write_bytes(b" ".join((*markers, forbidden)))
             with self.assertRaisesRegex(ValueError, "Forbidden"):
                 release.verify_archive(self.archive, signed=False, anchors=True)
+        path.write_bytes(original)
         for forbidden in release.ANCHOR_ROUTE:
             self.image.write_bytes(b" ".join((*release.REQUIRED, forbidden)))
             with self.assertRaisesRegex(ValueError, "Forbidden"):

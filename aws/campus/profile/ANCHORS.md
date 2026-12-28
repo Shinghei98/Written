@@ -8,9 +8,21 @@ For an offline walkthrough, open Written Staging → Device checks → Preview a
 
 After an eligible app finishes saving, Grow offers questions. Declining or leaving the offer alone lets the student keep connecting. Approval authorizes a separate read of that app for up to two hours. An offer can show zero to three cards. The student can leave and return while Written remains in memory. Terminating the app clears pending offers. Saved answers live on the server.
 
-Review is available for supported music, podcast, video, retail, language, gaming and calendar imports. A single Apple Music connection offers one populated batch. Selected photos and the Personality reply enter the full review. The source-only path excludes photos, Personality, X, Health and location. Background refreshes never grant consent.
+Review is available for supported music, podcast, video, retail, language, gaming, calendar and photo imports. A single Apple Music connection offers one populated batch. The source-only path excludes Personality, X, Health and location. Background refreshes never grant consent.
 
 Approving the full profile freezes eligible source answers and closes unfinished source work. The student can skip every offer and still approve the full review. Its zero to eight questions have no minimum. With no useful questions, the normal reveal continues.
+
+## Photos
+
+**Find a random sample** reads identifiers for all visible still images within the current iOS permission. Written shuffles the entire set once, before applying any limit. Every photo has an equal chance at each position in the queue. This includes the first few reads when time is short. Up to 50 images form the first batch. Smaller libraries use every eligible photo in shuffled order. Sampling is without replacement and has no date quotas. Limited access narrows the population. Hidden images are excluded. The student can preview the sample or choose up to 25 photos manually.
+
+The sample alone is the default. An explicit switch adds the remaining authorized images up to 9,975 total. The existing 402-call ceiling leaves 399 full-review batches of 25 after three other calls. New student JPEGs in this build are limited to 400 KB each for the 4 GiB ceiling. Operator budgets, availability, prior receipts and the approved snapshot can limit the actual review further. The upload queue starts with the exact sample. Retries use the same approved order and never add new photos. iOS may pause uploads until the app reopens.
+
+The 30-second deadline starts when the student approves questions. The phone reads four thumbnails at a time for up to ten seconds, reserving the rest for Luna, Sol and delivery. An early finish goes straight to review. Slow downloads, failed reads and images hidden or changed during the pass do not contribute labels. The accessible sample can therefore differ from the completed subset.
+
+The dedicated photo request binds a temporary array of label sets to the current inventory nonce. PhotoKit identifiers, dates, locations and image bytes stay outside this call. The worker tallies labels, then Luna extracts literal claims and Sol proposes inferences. Each request reserves two calls. Empty samples skip the request. The server caps work at the remaining milliseconds supplied by the phone, and the phone independently drops late responses. Ready cards retain the normal answer window.
+
+Approving a full profile captures only completed, still-visible uploads at handoff. It can include photos outside the first 50 when the student opted in. Late uploads cannot alter that job. At 5,000 uploaded images the full review reserves 203 calls, subject to existing spending controls.
 
 ## How an answer changes a profile
 
@@ -26,7 +38,7 @@ Grow → Corrections lets the owner remove an active correction for future revie
 
 ## Release boundary
 
-The [database overlay](anchors.sql) is separate from the existing deployment. It requires an empty, closed installation with spending controls and the event pool already installed. Verify the new worker and database together in isolation before considering a release. The account gate defaults to false, with zero source jobs. Each source request reserves two calls against the shared spending controls. The new global flow reserves one additional Luna call. The 402-call ceiling remains. The student photo cap of 25 is unchanged.
+The [database overlay](anchors.sql) is separate from the existing deployment. It requires an empty, closed installation with spending controls and the event pool already installed. Verify the new worker and database together in isolation before considering a release. The account gate defaults to false, with zero source jobs. The new global flow reserves one additional Luna call. The 402-call ceiling remains.
 
 The optional build requires the two student flags and `WRITTEN_CAMPUS_ANCHORS`. The [archive checker](../../../tools/student_archive.py) accepts `--unsigned --anchors` for verification only. The default build keeps the older route. The [ontology handbook](../../../docs/WRITTEN-ONTOLOGY.md) clarifies corrections for readers and changes the prompt fingerprint on rebuild.
 

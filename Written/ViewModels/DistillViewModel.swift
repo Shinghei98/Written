@@ -1880,8 +1880,15 @@ final class DistillViewModel: ObservableObject {
                 let images = try await PhotosDistiller.inventory(selection: selection)
                 guard !Task.isCancelled, AccountScope.current == owner, !isDisconnectingAll,
                       distillationCleared == disconnects else { return }
+                #if WRITTEN_CAMPUS_ANCHORS
+                guard let nonce = LibraryPhotoUploader.startAfterImport(owner: owner, selection: selection)
+                else { throw CancellationError() }
+                campusAnchors.connect("photos", owner: owner, selection: nonce)
+                replaceRecords(from: "photos", with: [PhotosDistiller.inventoryRecord(count: images.count, sample: nonce)])
+                #else
                 LibraryPhotoUploader.startAfterImport(owner: owner, selection: selection)
                 replaceRecords(from: "photos", with: [PhotosDistiller.inventoryRecord(count: images.count)])
+                #endif
                 photosStatus = .done(count: images.count)
                 notifyConnection("photos", owner: owner)
             } catch {

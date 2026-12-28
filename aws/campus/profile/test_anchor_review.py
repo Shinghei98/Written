@@ -192,6 +192,18 @@ class Review(TestCase):
         self.assertEqual(review.generate_source(data, self.provider, lambda: True), dict(questions=[], tree=None))
         self.send.assert_not_called()
 
+    def test_photos_need_only_a_well_formed_frozen_sample(self):
+        for sample in (None, [], [["cat"]] * 51, [None], [[]], ["dog"], [["cat", "cat"]],
+                       [["a", "b", "c", "d", "e"]], [["photokit/id"]], [["a" * 65]], [[42]]):
+            with self.subTest(sample=sample), self.assertRaises(ValueError):
+                review.generate_source(dict(source(), source="photos", records=[], photo_sample=sample),
+                                       self.provider, lambda: True)
+        for data in (dict(source(), source="photos", photo_sample=[["dog"]]),
+                     dict(source(), photo_sample=[["dog"]])):
+            with self.assertRaises(ValueError):
+                review.generate_source(data, self.provider, lambda: True)
+        self.send.assert_not_called()
+
     def test_bad_answer_and_wrong_lane_rejected_before_send(self):
         for anchor in (dict(tap(PLAY, "yes"), question="Other"), tap(PLAY, "true"), dict(tap(PLAY, "no"),source="other")):
             with self.assertRaises(ValueError):
@@ -215,6 +227,46 @@ class Review(TestCase):
 @skipUnless(os.getenv("WRITTEN_PGLITE") and os.getenv("WRITTEN_PROFILE_MODE") == "campus-us-sol61",
             "offline US-mode PGlite only")
 class Handoff(TestCase):
+    def test_selected_photo_labels_to_question_without_storage_access(self):
+        db = database.AnchorSQL()
+        self.addCleanup(db.doCleanups)
+        db.setUp()
+        db.enable()
+        selection = db.inventory()
+        db.sql("update private.campus_profile_budget set max_photos=50")
+        sample = [["chess_set", "board"], ["chess_set"]] + [["landscape"]] * 48
+        self.assertEqual(db.photos(selection, sample)["state"], "queued")
+
+        def photo_reply(body):
+            rows = ledger(body)["evidence"]
+            self.assertEqual({r[1] for r in rows}, {"photos"})
+            self.assertEqual({r[4] for r in rows},
+                             {"board · photos=1", "chess set · photos=2", "landscape · photos=48"})
+            self.assertNotIn(selection.encode(), body)
+            self.assertNotIn(b"must not be sent", body)
+            chess, = [r[0] for r in rows if r[4].startswith("chess set")]
+            if json.loads(body)["model"] == fixture.LUNA:
+                return fixture.answer(dict(claims=[dict(id=chess, subject="chess set")]))
+            self.assertEqual(ledger(body)["literal_claims"], [
+                dict(id=chess, action="On-device aggregate image label", subject="chess set")])
+            citations = [["indirect", chess]]
+            return fixture.answer(dict(terms=[
+                dict(n=["playing chess"], c=[dict(k=1, t="activity", s=["Chess records."], r=citations)]),
+                dict(n=["studying chess"], c=[dict(k=2, t="activity", s=["Chess equipment."], r=citations)])],
+                ambiguity=[dict(id=1, p=50, links=[dict(claim=2, yes=90, no=20)])]))
+
+        send = Mock(side_effect=photo_reply)
+        storage = Mock(side_effect=AssertionError("unexpected photo download"))
+        result = profile_worker.run_once(db.store, storage, check=lambda **kw: None, take=db.take,
+            provider_factory=lambda verify: bedrock.BedrockProvider(verify=verify, send=send))
+        self.assertEqual((result["claims"], result["questions"]), (0, 1))
+        storage.assert_not_called()
+        self.assertEqual([json.loads(c.args[0])["model"] for c in send.call_args_list], [fixture.LUNA, fixture.SOL])
+        card = db.status("photos")
+        self.assertEqual(card["question"], PLAY)
+        self.assertEqual(db.answer(card["run_id"], card["id"], "no")["state"], "complete")
+        self.assertEqual(db.corrections()[0]["source"], "photos")
+
     def test_global_no_and_retraction_across_three_distinct_imports(self):
         db = database.AnchorSQL()
         self.addCleanup(db.doCleanups)

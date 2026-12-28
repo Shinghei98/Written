@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from hashlib import sha256
 import json
 from pathlib import Path
+import re
 import secrets
 from tempfile import TemporaryDirectory
 from uuid import UUID
@@ -183,6 +184,12 @@ def investigate(job, provider, verify, *, anchors=None, corrections=(), history=
     data = json.loads(body)
     if source_only:
         head += "\nThis is a preliminary reading of one app only. Other apps are unknown."
+        if sources == {"photos"}:
+            head += ("\nThese are fallible, overlapping on-device labels from a time-limited random "
+                     "sample of authorized photos. Counts are images, not distinct occasions. Use at most "
+                     "indirect support for activities and interests. Do not infer who is pictured, "
+                     "ownership, frequency or lack of interest from missing photos. Omit questions "
+                     "when the evidence is too generic.")
     else:
         head += "\nThis is the global reading after Personality. Use all authorized sources."
         # The current source answer supersedes an older confirmation of the same question.
@@ -287,10 +294,29 @@ def shortlist(cards, claims, review, context):
     return [menu[q] for q in gain.shortlist(plan(cards, claims, review, context), limit=8)]
 
 
+def _photo_rows(data, owner):
+    # Never fetch images, metadata, or an older summary for this pass. Tally
+    # each classifier label at most once per completed, selected image.
+    sample = data.get("photo_sample")
+    _check(data.get("records") == [] and isinstance(sample, list) and 1 <= len(sample) <= 50)
+    counts = Counter()
+    for labels in sample:
+        _check(isinstance(labels, list) and 1 <= len(labels) <= 4
+               and all(isinstance(s, str) and re.fullmatch(r"[a-z][a-z0-9_]{0,63}", s) for s in labels)
+               and len(set(labels)) == len(labels))
+        counts.update(labels)
+    return [dict(user_id=str(owner), source="photos", data_type="photo_label", item_id=label,
+                 name=label.replace("_", " "), extra={"photos": str(count)})
+            for label, count in sorted(counts.items())]
+
+
 def _project(data, owner, source, now):
     class Snapshot:
         def records(self, user, app, kinds):
             _check(user == owner and app == source)
+            if source == "photos":
+                return _photo_rows(data, owner)
+            _check("photo_sample" not in data)
             return data["records"]
 
     rows = export._summaries(Snapshot(), owner, source)
@@ -314,7 +340,7 @@ def generate_source(data, provider, guard):
     source, owner = data["source"], UUID(data["owner"])
     _check(data["kind"] == "source" and owner.int and UUID(data["import"]).int
            and swipe_receipts._hash(data["revision"])
-           and source not in {"twitter", "photos", "user", "chatgpt", "health", "location"})
+           and source not in {"twitter", "user", "chatgpt", "health", "location"})
     now = datetime.now(timezone.utc).isoformat()
     index = _project(data, owner, source, now)
     empty = dict(questions=[], tree=None)

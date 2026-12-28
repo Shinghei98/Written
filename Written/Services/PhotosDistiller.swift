@@ -5,8 +5,8 @@ import Photos
 import UIKit
 import Vision
 
-/// The pilot sends the visible inventory and lets the server read the images
-/// available at handoff. Standard builds also produce local Vision labels.
+/// Full profiles use the uploaded images available at handoff. The optional
+/// student question pass uses ephemeral Vision labels from the priority batch.
 struct PhotosDistiller {
     enum PhotosError: LocalizedError {
         case denied
@@ -35,14 +35,32 @@ struct PhotosDistiller {
         return options
     }
 
-    /// PhotoKit keeps the visible library lazy. Both builds traverse it in
-    /// bounded windows, without first sorting a second copy in memory.
+    /// Load assets in bounded windows. Retain only the ordered identifiers
+    /// for the student sample, even for a large background upload.
     struct Inventory {
+        #if WRITTEN_CAMPUS_STUDENT && WRITTEN_CAMPUS_ANCHORS
+        private let identifiers: [String]
+        var count: Int { identifiers.count }
+
+        static func selected(_ selection: CampusPhotos?) -> Self {
+            Self(identifiers: selection?.identifiers ?? [])
+        }
+
+        func visible(_ range: Range<Int>) -> [PHAsset] {
+            // Slice first so hidden or revoked picks cannot promote later
+            // photos into the quick batch. PhotoKit may return any order.
+            PhotosDistiller.visibleAssets(Array(identifiers[range])).filter { $0.mediaType == .image }
+        }
+        #else
         let library: PHFetchResult<PHAsset>
         var count: Int { library.count }
 
         func object(at position: Int) -> PHAsset {
             library.object(at: position)
+        }
+
+        func visible(_ range: Range<Int>) -> [PHAsset] {
+            PhotosDistiller.visibleBatch(range.map { object(at: $0) })
         }
 
         #if WRITTEN_CAMPUS_STUDENT
@@ -57,6 +75,7 @@ struct PhotosDistiller {
             let library = PHAsset.fetchAssets(with: .image, options: PhotosDistiller.options(newestFirst: newestFirst))
             return Self(library: library)
         }
+        #endif
         #endif
     }
 
@@ -89,8 +108,10 @@ struct PhotosDistiller {
         return status == .authorized || status == .limited
     }
 
-    static func inventoryRecord(count: Int) -> DistilledRecord {
-        #if WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
+    static func inventoryRecord(count: Int, sample: UUID? = nil) -> DistilledRecord {
+        #if WRITTEN_CAMPUS_STUDENT && WRITTEN_CAMPUS_ANCHORS
+        let extra = "images=\(count)" + (sample.map { ";sample=" + $0.uuidString.lowercased() } ?? "")
+        #elseif WRITTEN_INTERNAL_RECALL || WRITTEN_CAMPUS_STUDENT
         let extra = "images=\(count)"
         #else
         let extra = "images=\(count);analysed=0;pending=\(count)"
@@ -107,8 +128,19 @@ struct PhotosDistiller {
         guard status == .authorized || status == .limited else { throw PhotosError.denied }
         try Task.checkCancellation()
         let images = Inventory.selected(selection)
+        #if WRITTEN_CAMPUS_ANCHORS
+        // The count is the approved scope. Never expand it to compensate
+        // for photos that became unavailable after the user confirmed.
+        let width = CampusPhotoPass.limit
+        for start in stride(from: 0, to: images.count, by: width) {
+            try Task.checkCancellation()
+            if !images.visible(start..<min(start + width, images.count)).isEmpty { return images }
+        }
+        throw PhotosError.empty
+        #else
         guard images.count == selection.identifiers.count else { throw PhotosError.denied }
         return images
+        #endif
     }
     #else
     static func inventory(replacing: Bool) async throws -> Inventory {
@@ -168,13 +200,6 @@ struct PhotosDistiller {
         return Self.records(totals, imageCount: images.count, library: summary, collectedAt: Date())
     }
 
-    // MARK: - Looking at the photos
-
-    struct Analysis: Codable {
-        var labels: [String: Float] = [:]
-        var animals: Set<String> = []
-    }
-
     /// Four at a time: Vision is happy to run in parallel, and the thumbnails
     /// are small enough that this is bounded by the classifier, not memory.
     private static func analyse(_ assets: [PHAsset]) async -> [Analysis?] {
@@ -196,6 +221,56 @@ struct PhotosDistiller {
         }
         return results
     }
+    #endif
+
+    #if WRITTEN_CAMPUS_STUDENT && WRITTEN_CAMPUS_ANCHORS
+    /// Read the same random prefix as the first upload window, never a new
+    /// draw. The owner, PhotoKit IDs and change dates stay on this device.
+    static func anchorSample(owner: String, selection: UUID,
+                             until deadline: ContinuousClock.Instant) async throws -> [[String]] {
+        guard let picks = LibraryPhotoUploader.anchorSelection(owner: owner, selection: selection)
+        else { throw CancellationError() }
+        let versions = Dictionary(uniqueKeysWithValues: visibleAssets(picks.quickIDs)
+            .filter { $0.mediaType == .image }.map { ($0.localIdentifier, $0.modificationDate) })
+        let completed = try await CampusPhotoPass.collect(picks.quickIDs, until: deadline) { id in
+            guard ContinuousClock.now < deadline, let version = versions[id],
+                  LibraryPhotoUploader.anchorIsCurrent(owner: owner, selection: selection),
+                  let asset = visibleAssets([id]).first, asset.mediaType == .image,
+                  asset.modificationDate == version, let analysis = await analyse(asset),
+                  ContinuousClock.now < deadline,
+                  LibraryPhotoUploader.anchorIsCurrent(owner: owner, selection: selection),
+                  stillVisible(asset) else { return nil }
+            let labels = analysis.labels.sorted {
+                $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value
+            }.map(\.key)
+            var row = [String]()
+            for raw in analysis.animals.sorted() + labels {
+                let label = raw.lowercased().replacingOccurrences(of: " ", with: "_")
+                guard label.wholeMatch(of: #/[a-z][a-z0-9_]{0,63}/#) != nil, !row.contains(label) else { continue }
+                row.append(label)
+                if row.count == 4 { break }
+            }
+            return row.isEmpty ? nil : row
+        }
+        // Early results may have changed while later iCloud images arrived.
+        let valid = Set(visibleAssets(completed.map { $0.0 }).compactMap { asset -> String? in
+            guard asset.mediaType == .image, let version = versions[asset.localIdentifier],
+                  version == asset.modificationDate else { return nil }
+            return asset.localIdentifier
+        })
+        guard LibraryPhotoUploader.anchorSelection(owner: owner, selection: selection)?.quickIDs == picks.quickIDs
+        else { throw CancellationError() }
+        return completed.compactMap { valid.contains($0.0) ? $0.1 : nil }
+    }
+    #endif
+
+    // MARK: - Looking at the photos
+
+    #if (!WRITTEN_INTERNAL_RECALL && !WRITTEN_CAMPUS_STUDENT) || (WRITTEN_CAMPUS_STUDENT && WRITTEN_CAMPUS_ANCHORS)
+    struct Analysis: Codable {
+        var labels: [String: Float] = [:]
+        var animals: Set<String> = []
+    }
 
     private static func analyse(_ asset: PHAsset) async -> Analysis? {
         #if DEBUG && WRITTEN_PHOTO_TIMING
@@ -207,6 +282,7 @@ struct PhotosDistiller {
         #else
         guard let image = await thumbnail(asset), let cg = image.cgImage else { return nil }
         #endif
+        guard !Task.isCancelled else { return nil }
         let classify = VNClassifyImageRequest()
         let animals = VNRecognizeAnimalsRequest()
         #if targetEnvironment(simulator)
@@ -250,9 +326,11 @@ struct PhotosDistiller {
     private static func thumbnail(_ asset: PHAsset) async -> UIImage? {
         await PhotoImageRequest.image(asset, edge: 360, mode: .aspectFill)
     }
+    #endif
 
     // MARK: - Summaries
 
+    #if !WRITTEN_INTERNAL_RECALL && !WRITTEN_CAMPUS_STUDENT
     private static let monthFormatter: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")

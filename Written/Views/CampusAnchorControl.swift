@@ -14,6 +14,7 @@ struct CampusAnchorControl: View {
     @State private var generation = UUID()
     @State private var failed = false
     @State private var departure: PersonalityAnswer?
+    @State private var photoDeadline: ContinuousClock.Instant?
 
     private var name: String {
         offer.source == "music_library" ? "Music library" : Modality.displayName(forSource: offer.source)
@@ -29,11 +30,12 @@ struct CampusAnchorControl: View {
     }
 
     private var finished: Bool {
-        result == .complete || result == .unavailable || result == .revoked
+        result == .complete || result == .unavailable || result == .revoked || result == .timedOut
     }
 
     private var message: String {
         if finished {
+            if result == .timedOut { return "No photo questions were ready in time. You can keep going." }
             if result == .complete { return "You’re all set. No more questions for now." }
             if result == .revoked { return "Analysis stopped." }
             return "Questions are unavailable. You can keep going."
@@ -41,6 +43,7 @@ struct CampusAnchorControl: View {
         if !network.isOnline { return "You’re offline. Reconnect to continue." }
         if failed { return action == .stop ? "Couldn’t confirm the stop." : "Couldn’t confirm the last step." }
         if action == .stop { return "Stopping analysis…" }
+        if photoDeadline != nil { return "Checking your photos. You can keep going." }
         if action != nil { return "Preparing questions…" }
         if case .ready = result { return "Your questions are ready." }
         return "A few optional questions can help personalize your profile."
@@ -98,6 +101,12 @@ struct CampusAnchorControl: View {
             if !presented && (finished || (result == nil && action == nil)) { dismiss() }
         }
         .task(id: work) { if let work { await process(work) } }
+        .task(id: photoDeadline) {
+            guard let deadline = photoDeadline else { return }
+            try? await Task.sleep(until: deadline, clock: .continuous)
+            guard !Task.isCancelled, photoDeadline == deadline else { return }
+            endPhotoPass()
+        }
     }
 
     private var details: some View {
@@ -105,8 +114,13 @@ struct CampusAnchorControl: View {
             VStack(alignment: .leading, spacing: 16) {
                 Text("\(name) questions").font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 if action == nil && result == nil {
-                    Text("Allow Written to send your saved \(name) records to Amazon Bedrock in the US? Luna collects details from this app. Sol uses them to suggest up to three questions that could help clarify your profile.")
-                    Text(CampusConnectionReview.details[offer.source] ?? "")
+                    if offer.source == "photos" {
+                        Text("Written checks up to 50 photos from the start of this upload on your iPhone. We’ll only show questions ready within 30 seconds. You can take longer to answer.")
+                        Text("Allow Written to send image labels to Amazon Bedrock in the US? Luna collects details from the labels and Sol suggests up to three questions. The separate photo upload can continue while you answer.")
+                    } else {
+                        Text("Allow Written to send your saved \(name) records to Amazon Bedrock in the US? Luna collects details from this app. Sol uses them to suggest up to three questions that could help clarify your profile.")
+                        Text(CampusConnectionReview.details[offer.source] ?? "")
+                    }
                     Text("Permission lasts up to two hours. Written saves your answers privately and can use them for your full profile if you approve that separately. Choose “I don’t care” to skip a question.")
                     Text(CampusCorrection.notice)
                     Text("Stopping pending analysis removes corrections from this round. Requests already sent can’t be recalled. Disconnect all removes imported records and starts file cleanup.")
@@ -171,20 +185,48 @@ struct CampusAnchorControl: View {
     private func submit(_ next: CampusAnchor.Action) {
         guard current else { return }
         if next == .request { guard action == nil, result == nil, network.isOnline else { return } }
+        if next == .request && offer.source == "photos" {
+            photoDeadline = ContinuousClock.now.advanced(by: CampusPhotoPass.window)
+        }
+        if next == .stop { photoDeadline = nil }
         if case let .answer(_, _, answer) = next, network.isOnline { departure = answer }
         action = next
         failed = false
         generation = UUID()
     }
 
+    private func endPhotoPass() {
+        generation = UUID()
+        photoDeadline = nil
+        failed = false
+        result = .timedOut
+        action = nil
+    }
+
+    @MainActor
+    private func start(_ next: CampusAnchor.Action, token: UUID) async throws -> CampusAnchor.Result {
+        guard next == .request, offer.source == "photos" else { return try await offer.call(next) }
+        guard let selection = offer.selection, let deadline = photoDeadline else { return .unavailable }
+        let sample = try await PhotosDistiller.anchorSample(owner: offer.owner, selection: selection,
+            until: deadline.advanced(by: .zero - CampusPhotoPass.modelReserve))
+        guard token == work, !Task.isCancelled,
+              LibraryPhotoUploader.anchorSelection(owner: offer.owner, selection: selection) != nil
+        else { throw CancellationError() }
+        // No server write until the label sample is frozen. Once sent, a
+        // foreground transition must reconcile status without resubmitting it.
+        action = .status
+        return try await offer.requestPhotos(sample, until: deadline)
+    }
+
     @MainActor
     private func process(_ token: UUID) async {
         guard token == work, let next = action else { return }
+        if let deadline = photoDeadline, ContinuousClock.now >= deadline { endPhotoPass(); return }
         // An interrupted write is reconciled with a read. Never replay
         // permission or a swipe just because the app returned to the foreground.
-        if next != .stop { action = .status }
+        if next != .stop && !(next == .request && offer.source == "photos") { action = .status }
         do {
-            async let response = offer.call(next)
+            async let response = start(next, token: token)
             if departure != nil {
                 try await Task.sleep(for: .seconds(PersonalityReview.duration))
                 departure = nil
@@ -195,11 +237,15 @@ struct CampusAnchorControl: View {
             while value == .waiting && work == token {
                 result = .waiting
                 polls += 1
-                try await Task.sleep(for: .seconds(CampusProfile.pollDelay(queuedChecks: polls)))
+                let delay = photoDeadline == nil ? CampusProfile.pollDelay(queuedChecks: polls) : 1
+                try await Task.sleep(for: .seconds(delay))
                 guard work == token else { return }
+                if let deadline = photoDeadline, ContinuousClock.now >= deadline { endPhotoPass(); return }
                 value = try await offer.call(.status)
             }
             guard work == token else { return }
+            if let deadline = photoDeadline, ContinuousClock.now >= deadline { endPhotoPass(); return }
+            photoDeadline = nil
             if next == .stop && value != .revoked && value != .complete { throw URLError(.badServerResponse) }
             result = value
             action = nil

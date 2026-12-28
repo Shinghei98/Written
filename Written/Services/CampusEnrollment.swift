@@ -1,6 +1,7 @@
-#if WRITTEN_CAMPUS_STUDENT
+#if WRITTEN_CAMPUS_STUDENT || (DEBUG && WRITTEN_STAGING)
 import Foundation
 
+#if !WRITTEN_STAGING
 /// Only the authenticated status RPC can establish that the current account
 /// has an active route. Checking a fresh import ID reads no previous receipt,
 /// writes no policy decision and cannot allocate a job or a photo snapshot.
@@ -18,6 +19,8 @@ enum CampusEnrollment: LocalizedError {
         guard state == .absent else { throw CampusEnrollment.unavailable }
     }
 }
+
+#endif
 
 /// Notices cover one explicit connection on the account that opened Grow.
 /// The photos and Personality sheets have their own final save controls.
@@ -68,23 +71,63 @@ struct CampusConnectionReview {
     }
 }
 
-/// Student-only import policy. Never infer a selection from full PhotoKit
-/// access or from an upload started by an older internal build.
+#endif
+
+#if WRITTEN_CAMPUS_STUDENT && !WRITTEN_STAGING
+/// A frozen list approved in Written. Additional PhotoKit access, new photos
+/// and older full-library imports must never enlarge an approved selection.
 struct CampusPhotos {
     static let limit = 25
     static let jpegLimit = 1_000_000
     let identifiers: [String]
 
     init?(_ identifiers: [String]) {
-        guard (1...Self.limit).contains(identifiers.count),
+        self.init(approved: identifiers, maximum: Self.limit)
+    }
+
+    private init?(approved identifiers: [String], maximum: Int) {
+        guard (1...maximum).contains(identifiers.count),
               identifiers.allSatisfy({ !$0.isEmpty }), Set(identifiers).count == identifiers.count else { return nil }
         self.identifiers = identifiers
     }
 
+    #if WRITTEN_CAMPUS_ANCHORS
+    // Global admission caps an import at 402 calls and 4 GiB. Three
+    // non-image calls leave 399 batches of up to 25 images each.
+    static let backgroundLimit = (402 - 3) * 25
+    static let reviewJPEGLimit = 400_000
+    var quickIDs: [String] { Array(identifiers.prefix(CampusPhotoPass.limit)) }
+
+    /// Draw once from the complete visible population. The preview, transfer
+    /// queue and first-pass review must agree even when the app is resumed.
+    struct Draw {
+        let available: Int
+        let sample: CampusPhotos
+        let extended: CampusPhotos?
+
+        init?<R: RandomNumberGenerator>(_ visible: [String], using random: inout R) {
+            guard !visible.isEmpty, Set(visible).count == visible.count,
+                  visible.allSatisfy({ !$0.isEmpty }) else { return nil }
+            let order = CampusPhotoPass.shuffled(visible, using: &random)
+            guard let first = CampusPhotos(approved: Array(order.prefix(CampusPhotoPass.limit)),
+                                           maximum: CampusPhotoPass.limit) else { return nil }
+            available = visible.count
+            sample = first
+            extended = visible.count > CampusPhotoPass.limit
+                ? CampusPhotos(approved: Array(order.prefix(CampusPhotos.backgroundLimit)),
+                               maximum: CampusPhotos.backgroundLimit) : nil
+        }
+    }
+    #endif
+
     private static func key(_ owner: String) -> String { "written.selectedPhotos.v1.\(owner)" }
 
     func save(owner: String, generation: String) {
-        UserDefaults.standard.set(["generation": generation, "ids": identifiers], forKey: Self.key(owner))
+        var record: [String: Any] = ["generation": generation, "ids": identifiers]
+        #if WRITTEN_CAMPUS_ANCHORS
+        record["approvedCount"] = identifiers.count
+        #endif
+        UserDefaults.standard.set(record, forKey: Self.key(owner))
     }
 
     static func load(owner: String, generation: String?) -> Self? {
@@ -92,7 +135,13 @@ struct CampusPhotos {
               let stored = UserDefaults.standard.dictionary(forKey: key(owner)),
               stored["generation"] as? String == generation,
               let identifiers = stored["ids"] as? [String] else { return nil }
-        return Self(identifiers)
+        #if WRITTEN_CAMPUS_ANCHORS
+        if let count = stored["approvedCount"] as? Int {
+            guard identifiers.count == count else { return nil }
+            return Self(approved: identifiers, maximum: Self.backgroundLimit)
+        }
+        #endif
+        return Self(identifiers) // Older selections retain the 25-image ceiling.
     }
 
     static func forget(owner: String) { UserDefaults.standard.removeObject(forKey: key(owner)) }

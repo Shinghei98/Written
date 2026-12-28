@@ -1,22 +1,88 @@
-#if WRITTEN_CAMPUS_STUDENT && WRITTEN_CAMPUS_ANCHORS
+#if (WRITTEN_CAMPUS_STUDENT && WRITTEN_CAMPUS_ANCHORS) || (DEBUG && WRITTEN_STAGING)
 import Foundation
+
+enum CampusPhotoPass {
+    static let limit = 50
+    static let parallelReads = 4
+    static let window = Duration.seconds(30)
+    static let modelReserve = Duration.seconds(20)
+    static var readWindow: Duration { window - modelReserve }
+
+    static func shuffled<T>(_ items: [T], using rng: inout some RandomNumberGenerator) -> [T] {
+        items.shuffled(using: &rng)
+    }
+
+    #if !WRITTEN_STAGING
+    static func milliseconds(until deadline: ContinuousClock.Instant) -> Int {
+        let remaining = min(window, max(.zero, ContinuousClock.now.duration(to: deadline))).components
+        return Int(remaining.seconds * 1000 + remaining.attoseconds / 1_000_000_000_000_000)
+    }
+
+    /// Consume the approved upload prefix unchanged. Closing the stream
+    /// freezes evidence even if a cancelled iCloud request returns later.
+    static func collect(_ items: [String], until deadline: ContinuousClock.Instant,
+                        read: @escaping @Sendable (String) async -> [String]?) async throws -> [(String, [String])] {
+        try Task.checkCancellation()
+        guard !items.isEmpty, items.count <= limit, Set(items).count == items.count,
+              ContinuousClock.now < deadline else { return [] }
+        let stream = AsyncStream<(Int, [String])> { sink in
+            let timer = Task {
+                try await Task.sleep(until: deadline, clock: .continuous)
+                sink.finish()
+            }
+            let producer = Task {
+                defer { sink.finish() }
+                await withTaskGroup(of: Void.self) { group in
+                    for (index, id) in items.enumerated() {
+                        if index >= parallelReads { await group.next() }
+                        guard !Task.isCancelled, ContinuousClock.now < deadline else { break }
+                        group.addTask {
+                            guard !Task.isCancelled, ContinuousClock.now < deadline,
+                                  let labels = await read(id), !labels.isEmpty,
+                                  !Task.isCancelled, ContinuousClock.now < deadline else { return }
+                            sink.yield((index, labels))
+                        }
+                    }
+                }
+            }
+            sink.onTermination = { _ in
+                producer.cancel()
+                timer.cancel()
+            }
+        }
+        var result = [(Int, [String])]()
+        for await row in stream { result.append(row) }
+        try Task.checkCancellation()
+        return result.sorted { $0.0 < $1.0 }.map { (items[$0.0], $0.1) }
+    }
+    #endif
+}
 
 /// A connection tap permits an invitation only. Match the actual upload receipt
 /// before offering questions. Restores and scheduled refreshes have no tap.
 struct CampusAnchorQueue {
     private var connecting = [String: String]()
+    private var photoSelection: UUID?
     private var uploads = [String: CampusAnchor]()
     private(set) var offers: [CampusAnchor] = []
 
-    mutating func connect(_ source: String, owner: String) {
-        guard CampusConnectionReview(source: source, owner: owner) != nil else { return }
+    mutating func connect(_ source: String, owner: String, selection: UUID? = nil) {
+        if source == "photos" {
+            guard UUID(uuidString: owner) != nil, let selection else { return }
+            photoSelection = selection
+        } else {
+            guard CampusConnectionReview(source: source, owner: owner) != nil else { return }
+        }
         connecting[source] = owner
         uploads[source] = nil
         offers.removeAll { $0.connection == source }
     }
 
     mutating func endConnection(_ source: String, owner: String) {
-        if connecting[source] == owner { connecting[source] = nil }
+        if connecting[source] == owner {
+            connecting[source] = nil
+            if source == "photos" { photoSelection = nil }
+        }
     }
 
     mutating func uploading(_ source: String, owner: String, ticket: UUID, hasRecords: Bool) {
@@ -25,9 +91,11 @@ struct CampusAnchorQueue {
         let connection = source == "music_library" ? "apple_music" : source
         offers.removeAll { $0.source == source }
         guard connecting[connection] == owner else { return }
-        connecting[connection] = nil
+        let selection = source == "photos" ? photoSelection : nil
+        endConnection(connection, owner: owner)
         guard hasRecords else { return }
-        uploads[connection] = CampusAnchor(id: ticket, owner: owner, source: source, connection: connection)
+        uploads[connection] = CampusAnchor(id: ticket, owner: owner, source: source, connection: connection,
+                                          selection: selection)
     }
 
     mutating func finished(_ ticket: UUID, owner: String, source: String, saved: Bool) {
@@ -43,11 +111,19 @@ struct CampusAnchorQueue {
 }
 
 struct CampusAnchor: Identifiable, Equatable {
-    static let policy = "campus-anchors-us-v1"
     let id: UUID
     let owner: String
     let source: String
     let connection: String
+    let selection: UUID?
+}
+#endif
+
+// The offline walkthrough only shares the queue, ticket and sample rules.
+#if WRITTEN_CAMPUS_STUDENT && WRITTEN_CAMPUS_ANCHORS && !WRITTEN_STAGING
+extension CampusAnchor {
+    static let policy = "campus-anchors-us-v1"
+    static let photoPolicy = "campus-photo-anchors-us-v1"
 
     enum Action: Equatable {
         case request, status, stop
@@ -55,7 +131,7 @@ struct CampusAnchor: Identifiable, Equatable {
     }
 
     enum Result: Equatable {
-        case waiting, complete, unavailable, revoked
+        case waiting, complete, unavailable, revoked, timedOut
         case ready(UUID, PersonalityQuestion)
 
         static func decode(_ rows: [[String: Any]]) throws -> Self {
@@ -78,6 +154,25 @@ struct CampusAnchor: Identifiable, Equatable {
         }
     }
 
+    func requestPhotos(_ sample: [[String]], until deadline: ContinuousClock.Instant) async throws -> Result {
+        guard !Task.isCancelled, AccountScope.current == owner, source == "photos",
+              let selection else { throw CancellationError() }
+        guard !sample.isEmpty else { return .complete }
+        guard sample.count <= CampusPhotoPass.limit, sample.allSatisfy({ labels in
+            (1...4).contains(labels.count) && Set(labels).count == labels.count &&
+            labels.allSatisfy { $0.wholeMatch(of: #/[a-z][a-z0-9_]{0,63}/#) != nil }
+        }) else { throw URLError(.badURL) }
+        let remaining = CampusPhotoPass.milliseconds(until: deadline)
+        guard remaining > 0 else { return .timedOut }
+        let rows = try await PostgREST.callFunction("request_campus_photo_anchors", arguments: [
+            "p_selection": selection.uuidString.lowercased(), "p_sample": sample,
+            "p_remaining_ms": remaining, "p_policy": Self.photoPolicy
+        ], expectedOwner: owner)
+        guard !Task.isCancelled, AccountScope.current == owner else { throw CancellationError() }
+        guard ContinuousClock.now < deadline else { return .timedOut }
+        return try Result.decode(rows)
+    }
+
     /// Only the opaque current card travels back. Sol's other inferences
     /// and the server's ranking never enter the app.
     func call(_ action: Action) async throws -> Result {
@@ -86,6 +181,7 @@ struct CampusAnchor: Identifiable, Equatable {
         let rpc: String
         switch action {
         case .request:
+            guard source != "photos" else { return .unavailable }
             rpc = "request_campus_anchors"
             arguments["p_policy"] = Self.policy
         case .status: rpc = "campus_anchors_status"

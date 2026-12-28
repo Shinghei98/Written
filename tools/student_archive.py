@@ -15,10 +15,15 @@ VERSION = "92"  # 90 was uploaded internally. 91 is reserved for internal verifi
 FLAGS = "WRITTEN_CAMPUS_PROFILE WRITTEN_CAMPUS_STUDENT"
 PHOTO_NOTICE = ("Written uses the photos you select for your private profile. Only the still images you choose "
                 "in Written are saved as smaller copies, with dates and available place names, in private US storage.")
+ANCHOR_PHOTO_NOTICE = ("Written can choose up to 50 random photos from the library you allow or use your own picks. "
+                       "You decide how many to send as smaller copies with dates and available place names "
+                       "to private US storage. Sending more photos requires a separate choice.")
 PROFILE_ROUTE = (b"request_campus_profile", b"campus-profile-us-v1")
 ANCHOR_ROUTE = (
     b"request_campus_anchor_profile", b"campus-anchors-us-v1",
     b"request_campus_anchors", b"campus_anchors_status", b"answer_campus_anchor", b"revoke_campus_anchors",
+    b"request_campus_photo_anchors", b"campus-photo-anchors-us-v1",
+    b"campus.photos.random", b"campus.photos.includeMore",
     b"campus.anchors.allow", b"campus.questions.skip", b"campus.corrections",
     b"campus_corrections", b"retract_campus_correction",
 )
@@ -58,7 +63,7 @@ def build_command(archive, *, signed, anchors=False):
         "-configuration", "Release", "-destination", "generic/platform=iOS",
         "-onlyUsePackageVersionsFromResolvedFile", "-archivePath", str(archive),
         f"CURRENT_PROJECT_VERSION={VERSION}", f"SWIFT_ACTIVE_COMPILATION_CONDITIONS={flags}",
-        f"INFOPLIST_KEY_NSPhotoLibraryUsageDescription={PHOTO_NOTICE}",
+        f"INFOPLIST_KEY_NSPhotoLibraryUsageDescription={ANCHOR_PHOTO_NOTICE if anchors else PHOTO_NOTICE}",
         "WRITTEN_REVIEWER_PHONE=", "WRITTEN_REVIEWER_CODE=", "WRITTEN_X_NATIVE_CLIENT_ID=",
     ]
     if not signed:
@@ -87,7 +92,7 @@ def verify_archive(archive, *, signed, anchors=False):
         require(info.get("CFBundleIdentifier") == bundle and str(info.get("CFBundleVersion")) == VERSION,
                 f"Unexpected bundle or version in {path.name}")
         if bundle == BUNDLE:
-            require(info.get("NSPhotoLibraryUsageDescription") == PHOTO_NOTICE,
+            require(info.get("NSPhotoLibraryUsageDescription") == (ANCHOR_PHOTO_NOTICE if anchors else PHOTO_NOTICE),
                     "Unexpected student photo permission notice")
         require(not any(info.get(k) for k in ("WrittenReviewerPhone", "WrittenReviewerCode", "WrittenXNativeClientID")),
                 f"Reviewer or replay configuration in {path.name}")

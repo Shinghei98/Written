@@ -24,8 +24,8 @@ alter table private.campus_profile_routes
     add column anchor_request uuid;
 alter table private.campus_profile_consent add column anchor_policy text check(anchor_policy='campus-anchors-us-v1');
 alter table private.campus_profile_runs add column anchor_ids uuid[];
--- Keep only one revision per connection. Never store a second copy of source
--- records. Forget the questions and answers on disconnect or event retirement.
+-- Keep one revision per connection. The optional photo label sample is only
+-- present while queued. Clear questions and answers on disconnect or retirement.
 create table private.campus_anchors (
     user_id uuid not null references private.campus_profile_routes(user_id) on delete cascade,
     source text not null,
@@ -34,9 +34,14 @@ create table private.campus_anchors (
     event_id uuid not null,
     run_id uuid not null unique,
     revision text not null check(revision ~ '^[a-f0-9]{64}$'),
-    policy text not null check(policy='campus-anchors-us-v1'),
+    policy text not null check(policy=case when source='photos' then 'campus-photo-anchors-us-v1'
+                                         else 'campus-anchors-us-v1' end),
     granted_at timestamptz not null,
     valid_until timestamptz not null check(valid_until<=granted_at+interval '2 hours'),
+    -- Stop generation at the device cutoff without expiring a ready question.
+    prepare_until timestamptz check(prepare_until<=granted_at+interval '30 seconds'),
+    photo_selection uuid, -- random generation nonce, never a PhotoKit identifier
+    photo_sample jsonb,
     attempt bytea not null unique,
     ticket uuid unique,
     expires timestamptz,
@@ -47,6 +52,9 @@ create table private.campus_anchors (
     corrections_hash text,
     tree jsonb,
     answers jsonb not null default '[]' check(jsonb_array_length(answers)<=3),
+    check((source='photos')=(prepare_until is not null) and (source='photos')=(photo_selection is not null)),
+    check(expires<=prepare_until),
+    check((source='photos' and state='queued')=(photo_sample is not null)),
     check((state='running')=(ticket is not null) and (ticket is null)=(expires is null))
 );
 alter table private.campus_anchors enable row level security;
@@ -85,6 +93,7 @@ language sql stable strict set search_path='' set timezone='UTC' as $$
                 'library_music_video','library_playlist','playlist_item','recently_added','recently_played','heavy_rotation','rating')
             when p_source='music_library' then d.data_type='library_song'
             when p_source='steam' then d.data_type in ('owned_game','recently_played')
+            when p_source='photos' then d.data_type='photo_summary' and d.item_id='library'
             when p_source='duolingo' then d.data_type in ('course','achievement','streak')
             when p_source='youtube' then d.data_type in ('subscription','liked_video','playlist_item','playlist')
                 and (d.collected_at is null or d.collected_at>now()-interval '30 days')
@@ -248,8 +257,8 @@ begin
     return node;
 end $$;
 
--- The authenticated API projects only the current card. A client cannot post
--- fabricated evidence, inspect other branches or promote a favourite twice.
+-- The authenticated API projects only the current card. Clients cannot post
+-- a question, inspect other branches or promote a favourite twice.
 create function api.campus_anchors_status(p_source text) returns jsonb
 language plpgsql security definer set search_path='' as $$
 declare a private.campus_anchors; k text; node jsonb;
@@ -257,6 +266,11 @@ begin
     select * into a from private.campus_anchors where user_id=auth.uid() and source=p_source for update;
     if not found then return '{"state":"unavailable"}'; end if;
     if a.state='revoked' then return '{"state":"revoked"}'; end if;
+    if a.state in ('queued','running') and a.prepare_until<=clock_timestamp() then
+        update private.campus_anchors set state='held',ticket=null,expires=null,photo_sample=null
+         where run_id=a.run_id;
+        return '{"state":"held"}';
+    end if;
     if private.anchor_current(a) is not true then return '{"state":"expired"}'; end if;
     if a.state='running' and a.expires<=clock_timestamp() then return '{"state":"held"}'; end if;
     if a.state='ready' then
@@ -274,7 +288,10 @@ begin
     return jsonb_build_object('state',a.state,'run_id',a.run_id);
 end $$;
 
-create function api.request_campus_anchors(p_source text,p_policy text) returns jsonb
+-- Only the Photos RPC may submit on-device classifications. Treat them as
+-- untrusted observations. They are never added to the full-profile manifest.
+create function private.anchor_request(p_source text,p_policy text,p_selection uuid,p_sample jsonb,p_remaining_ms integer)
+returns jsonb
 language plpgsql security definer set search_path='' as $$
 declare
     me uuid:=auth.uid();
@@ -289,19 +306,48 @@ declare
     debit bytea;
     t timestamptz;
     deadline timestamptz;
+    prepare_until timestamptz;
+    labels jsonb;
+    inventory jsonb;
     pending integer;
 begin
-    if me is null or p_policy is distinct from 'campus-anchors-us-v1' or p_source is null
-       or p_source in ('photos','twitter','chatgpt','user','health','location') then return '{"state":"denied"}'; end if;
+    if me is null or p_source is null or p_source in ('twitter','chatgpt','user','health','location')
+    then return '{"state":"denied"}'; end if;
+    if p_source='photos' then
+        if p_policy is distinct from 'campus-photo-anchors-us-v1' or p_selection is null
+           or p_remaining_ms is null or p_remaining_ms not between 1 and 30000
+           or jsonb_typeof(p_sample) is distinct from 'array' or pg_column_size(p_sample)>16384
+        then return '{"state":"denied"}'; end if;
+        if jsonb_array_length(p_sample) not between 1 and 50 then return '{"state":"denied"}'; end if;
+        for labels in select value from jsonb_array_elements(p_sample) loop
+            if jsonb_typeof(labels)<>'array' then return '{"state":"denied"}'; end if;
+            if jsonb_array_length(labels) not between 1 and 4
+               or (select count(distinct value) from jsonb_array_elements(labels)
+                    where jsonb_typeof(value)='string' and (value #>> '{}') collate "C" ~ '^[a-z][a-z0-9_]{0,63}$')
+                  <>jsonb_array_length(labels)
+            then return '{"state":"denied"}'; end if;
+        end loop;
+        -- Include time spent waiting on locks. Later polls cannot restart the timer.
+        prepare_until:=statement_timestamp()+p_remaining_ms*interval '1 millisecond';
+    elsif p_policy is distinct from 'campus-anchors-us-v1' then return '{"state":"denied"}'; end if;
     select * into r from private.campus_profile_routes where user_id=me for update;
     if not found or r.paused or not p_source=any(r.allowed_sources) then return '{"state":"denied"}'; end if;
     if not r.anchors_enabled then return '{"state":"unavailable"}'; end if;
     perform from public.source_connections where user_id=me and source=p_source for update;
     if not found then return '{"state":"denied"}'; end if;
     snap:=private.anchor_snapshot(me,p_source);
+    if p_source='photos' then
+        inventory:=snap #> '{records,0,extra}';
+        if inventory->>'sample' is distinct from p_selection::text
+           or jsonb_typeof(inventory->'images') is distinct from 'string'
+           or inventory->>'images' !~ '^([1-9][0-9]{0,3}|10000)$'
+        then return '{"state":"denied"}'; end if;
+        if jsonb_array_length(p_sample)>(inventory->>'images')::int then return '{"state":"denied"}'; end if;
+    end if;
     rev:=private.anchor_revision(snap);
     select * into a from private.campus_anchors where user_id=me and source=p_source;
-    if found and a.revision=rev then return api.campus_anchors_status(p_source); end if;
+    -- A retry or metadata refresh cannot replace the sample or charge it again.
+    if found and (a.revision=rev or a.photo_selection=p_selection) then return api.campus_anchors_status(p_source); end if;
     if r.anchor_jobs_left=0 or r.jobs_left=0 or r.expires_at<=clock_timestamp()
        or exists(select from private.campus_profile_runs where user_id=me and state in ('queued','running'))
        or pg_column_size(snap)>67108864 then return '{"state":"unavailable"}'; end if;
@@ -316,24 +362,38 @@ begin
     deadline:=least(r.expires_at,e.closes_at,t+interval '2 hours');
     -- Preserve at least one profile job, start and the three base global calls.
     select (select count(*) from private.campus_profile_runs where state='queued' and authorized_until>t)
-          +(select count(*) from private.campus_anchors where state='queued' and valid_until>t) into pending;
+          +(select count(*) from private.campus_anchors a2 where state='queued' and valid_until>t
+              and (a2.prepare_until is null or a2.prepare_until>t)) into pending;
     if e.paused or t<e.opens_at or t+interval '15 minutes'>=deadline
        or e.last_launch is null or e.last_launch not between e.prewarm_at and t
        or e.last_ready is null or e.last_ready not between greatest(t-interval '3 minutes',e.prewarm_at) and t
        or d.pipeline<>'campus-us-sol61' or d.enabled_until<e.closes_at or d.remaining<=pending+1
        or d.last_tick is null or d.last_tick not between t-interval '3 minutes' and t
        or b.opens_at>t or b.closes_at<e.closes_at or b.jobs_left<2 or b.calls_left<5
+       or (p_source='photos' and (prepare_until<=t or jsonb_array_length(p_sample)>b.max_photos))
        then return '{"state":"unavailable"}'; end if;
-    debit:=sha256(convert_to('campus-anchors-us-v1','UTF8')||uuid_send(me)||uuid_send(run));
+    debit:=sha256(convert_to(p_policy,'UTF8')||uuid_send(me)||uuid_send(run));
     perform private.spend_reserve('profile',me,debit,debit,2);
     update private.campus_profile_routes set anchor_jobs_left=anchor_jobs_left-1 where user_id=me;
     update private.campus_profile_budget set jobs_left=jobs_left-1,calls_left=calls_left-2 where singleton;
     delete from private.campus_anchors where user_id=me and source=p_source;
-    insert into private.campus_anchors(user_id,source,event_id,run_id,revision,policy,granted_at,valid_until,attempt)
-        values(me,p_source,e.event_id,run,rev,p_policy,t,deadline,debit);
+    if prepare_until<=clock_timestamp() then raise sqlstate 'P0550'; end if;
+    insert into private.campus_anchors(user_id,source,event_id,run_id,revision,policy,granted_at,valid_until,attempt,
+                                       prepare_until,photo_selection,photo_sample)
+        values(me,p_source,e.event_id,run,rev,p_policy,t,deadline,debit,prepare_until,p_selection,p_sample);
     return jsonb_build_object('state','queued','run_id',run);
 exception when sqlstate 'P0550' or lock_not_available then return '{"state":"unavailable"}';
 end $$;
+
+create function api.request_campus_anchors(p_source text,p_policy text) returns jsonb
+language sql security definer set search_path='' as $$
+    select private.anchor_request(p_source,p_policy,null,null,null)
+$$;
+
+create function api.request_campus_photo_anchors(p_selection uuid,p_sample jsonb,p_remaining_ms integer,p_policy text)
+returns jsonb language sql security definer set search_path='' as $$
+    select private.anchor_request('photos',p_policy,p_selection,p_sample,p_remaining_ms)
+$$;
 
 create function api.answer_campus_anchor(p_run_id uuid,p_id text,p_answer text) returns jsonb
 language plpgsql security definer set search_path='' as $$
@@ -369,7 +429,8 @@ begin
     perform from private.campus_profile_routes where user_id=auth.uid() for update;
     delete from private.campus_corrections c using private.campus_anchors a
      where (c.user_id,c.source,c.run_id)=(a.user_id,a.source,a.run_id) and a.user_id=auth.uid() and a.source=p_source;
-    update private.campus_anchors set state='revoked',ticket=null,expires=null,questions='{}',propositions='{}',tree=null,answers='[]'
+    update private.campus_anchors set state='revoked',ticket=null,expires=null,photo_sample=null,
+        questions='{}',propositions='{}',tree=null,answers='[]'
       where user_id=auth.uid() and source=p_source;
     return '{"state":"revoked"}';
 end $$;
@@ -380,6 +441,7 @@ end $$;
 create function private.anchor_settle() returns trigger language plpgsql security definer set search_path='' as $$
 begin
     if exists(select from private.campus_anchors where attempt=old.attempt and state in ('queued','running')
+              and (prepare_until is null or prepare_until>clock_timestamp())
               and valid_until>clock_timestamp() and (expires is null or expires>clock_timestamp()))
     then raise exception 'attempt still active'; end if;
     return new;
@@ -415,8 +477,9 @@ begin
     select * into e from private.campus_profile_pool where singleton and event_id=p_event for update;
     if not found then return null; end if;
     t:=clock_timestamp();
-    update private.campus_anchors set state='held',ticket=null,expires=null
-     where (state='running' and expires<=t) or (state='queued' and valid_until<=t+interval '15 minutes');
+    update private.campus_anchors set state='held',ticket=null,expires=null,photo_sample=null
+     where (state='running' and expires<=t)
+        or (state='queued' and (valid_until<=t+interval '15 minutes' or prepare_until<=t));
     select (select count(*) from private.campus_profile_runs where state='running')
           +(select count(*) from private.campus_anchors where state='running') into active;
     begin
@@ -429,6 +492,7 @@ begin
     if result<>'{}'::jsonb or active>=e.max_active or t<e.opens_at or t<e.next_start then return result; end if;
     select x.* into a from private.campus_anchors x
      where x.state='queued' and x.event_id=p_event and x.valid_until>t+interval '15 minutes'
+       and (x.prepare_until is null or x.prepare_until>clock_timestamp())
        and private.anchor_current(x) and private.spend_current('profile',x.attempt)
      order by x.granted_at,x.run_id limit 1 for update skip locked;
     if not found then return '{}'::jsonb; end if;
@@ -438,13 +502,17 @@ begin
     then return '{}'::jsonb; end if;
     k:=gen_random_uuid();
     corrections:=private.anchor_source_corrections(a.user_id,array[a.source]);
-    update private.campus_anchors set state='running',ticket=k,expires=t+interval '120 seconds',
-        corrections_hash=private.anchor_revision(corrections) where run_id=a.run_id;
+    update private.campus_anchors set state='running',ticket=k,expires=least(t+interval '120 seconds',prepare_until),
+        corrections_hash=private.anchor_revision(corrections),photo_sample=null where run_id=a.run_id
+        and (prepare_until is null or prepare_until>clock_timestamp());
+    if not found then return '{}'::jsonb; end if;
     update private.campus_profile_dispatch set remaining=remaining-1 where singleton;
     update private.campus_profile_pool set next_start=t+interval '60 seconds'/e.starts_per_minute where singleton;
     return jsonb_build_object('ticket',k,'data',jsonb_build_object(
-        'kind','source','owner',a.user_id,'source',a.source,'revision',a.revision,'records',snap->'records',
-        'corrections',corrections,'import',a.run_id,'pipeline','campus-us-sol61'));
+        'kind','source','owner',a.user_id,'source',a.source,'revision',a.revision,
+        'corrections',corrections,'import',a.run_id,'pipeline','campus-us-sol61') ||
+        case when a.source='photos' then jsonb_build_object('records','[]'::jsonb,'photo_sample',a.photo_sample)
+             else jsonb_build_object('records',snap->'records') end);
 end $$;
 
 create function private.campus_profile_guard(p_ticket uuid,p_action text,p_phase integer default null)
@@ -466,7 +534,7 @@ begin
           and expires>clock_timestamp() and valid_until>clock_timestamp();
         return found;
     elsif p_action='refresh' then
-        update private.campus_anchors set expires=clock_timestamp()+interval '120 seconds'
+        update private.campus_anchors set expires=least(clock_timestamp()+interval '120 seconds',prepare_until)
          where ticket=p_ticket and expires>clock_timestamp() and valid_until>clock_timestamp();
         return found;
     end if;
@@ -589,7 +657,8 @@ begin
     end loop;
     -- Stop unfinished source work at the cutoff. A model response arriving
     -- later cannot reopen the deck, send again or amend the global payload.
-    update private.campus_anchors set state='complete',tree=null,questions='{}',propositions='{}',ticket=null,expires=null
+    update private.campus_anchors set state='complete',tree=null,questions='{}',propositions='{}',ticket=null,expires=null,
+        photo_sample=null
      where user_id=new.user_id and state in ('queued','running','ready','complete');
     if new.call_limit>=402 then raise sqlstate 'P0550'; end if;
     update private.campus_profile_budget set calls_left=calls_left-1 where singleton and calls_left>0;
@@ -621,6 +690,7 @@ language sql stable set search_path='' set timezone='UTC' as $$
 $$;
 
 revoke all on function private.anchor_retire(),private.anchor_snapshot(uuid,text),private.anchor_revision(jsonb),
+    private.anchor_request(text,text,uuid,jsonb,integer),api.request_campus_photo_anchors(uuid,jsonb,integer,text),
     private.anchor_disconnect(),private.anchor_global_response(),private.anchor_source_corrections(uuid,text[]),
     private.anchor_global_corrections(uuid),api.campus_corrections(),api.retract_campus_correction(uuid),
     private.anchor_unseen(private.campus_anchors),private.anchor_current(private.campus_anchors),
@@ -634,6 +704,7 @@ revoke all on function private.anchor_retire(),private.anchor_snapshot(uuid,text
 grant execute on function private.campus_profile_pool_take(uuid),private.campus_profile_guard(uuid,text,integer),
     private.campus_profile_complete(uuid,jsonb) to written_profile_worker;
 grant execute on function api.campus_corrections(),api.retract_campus_correction(uuid),
+    api.request_campus_photo_anchors(uuid,jsonb,integer,text),
     api.request_campus_anchor_profile(uuid,jsonb,text[],text),
     api.request_campus_anchors(text,text),api.campus_anchors_status(text),
     api.answer_campus_anchor(uuid,text,text),api.revoke_campus_anchors(text) to authenticated;
