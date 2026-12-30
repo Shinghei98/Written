@@ -1,0 +1,52 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Private Written TestFlight server credential envelope",
+  "Resources": {
+    "Envelope": {
+      "Type": "AWS::KMS::Key",
+      "Properties": {
+        "Description": "Only for the private Sol worker service credential",
+        "KeySpec": "RSA_4096",
+        "KeyUsage": "ENCRYPT_DECRYPT",
+        "PendingWindowInDays": 7,
+        "KeyPolicy": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "AccountIAM",
+              "Effect": "Allow",
+              "Principal": {
+                "AWS": {
+                  "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+                }
+              },
+              "Action": "kms:*",
+              "Resource": "*"
+            }
+          ]
+        }
+      }
+    },
+    "Credential": {
+      "Type": "AWS::SecretsManager::Secret",
+      "Properties": {
+        "Description": "Isolated private Written US interview service account"
+      }
+    }
+  },
+  "Outputs": {
+    "EnvelopeKey": {
+      "Value": {
+        "Fn::GetAtt": [
+          "Envelope",
+          "Arn"
+        ]
+      }
+    },
+    "Credential": {
+      "Value": {
+        "Ref": "Credential"
+      }
+    }
+  }
+}

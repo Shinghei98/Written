@@ -1,0 +1,130 @@
+{
+  "contract": "32b68c92b5f43dd0032e5321091de1c2faa60af9585c1acc75ffd37b253821ad",
+  "model": "gpt-6.2-sol",
+  "rules": {
+    "Booking recorded": {
+      "confirmed": [],
+      "stop": "The booking status leaves the kind of plan unclear.",
+      "verify": []
+    },
+    "Calendar time block": {
+      "confirmed": [],
+      "stop": "The time block shows reserved time with an unspecified purpose.",
+      "verify": []
+    },
+    "Future plan": {
+      "confirmed": [],
+      "stop": "The future plan label leaves the kind of plan unclear.",
+      "verify": []
+    },
+    "Recurring calendar series": {
+      "confirmed": [],
+      "stop": "The series leaves the individual episode unspecified.",
+      "verify": []
+    },
+    "Scheduled entry": {
+      "confirmed": [],
+      "stop": "The scheduled entry label leaves the kind of plan unclear.",
+      "verify": []
+    },
+    "Scheduled flight journey": {
+      "confirmed": [
+        {
+          "alternative": "A commitment could account for the whole trip.",
+          "logic": "The itinerary gives the travel plan. You can clarify what the trip was for.",
+          "question": "Was leisure part of the reason for the trip on your flight itinerary?",
+          "subject": "Leisure purpose",
+          "why": "Yes identifies leisure as a reason for the trip. No rules out leisure as a reason for the trip."
+        }
+      ],
+      "stop": "Group entries by itinerary. Only an initial Yes opens the purpose check. A favourite is a salient Yes. No, Skip and final votes end the line.",
+      "verify": [
+        {
+          "alternative": "The itinerary could be a copy of someone else’s travel plans.",
+          "logic": "A calendar can hold a flight itinerary shared for reference.",
+          "question": "Was the flight itinerary in your calendar part of your own travel plans?",
+          "subject": "Itinerary participation",
+          "why": "Yes includes the itinerary in your travel plans. No rules it out as part of your travel plans."
+        }
+      ]
+    },
+    "Scheduled flight leg": {
+      "confirmed": [],
+      "stop": "Use the journey card for a shared itinerary. End the leg check after any vote. A favourite is a salient Yes.",
+      "verify": [
+        {
+          "alternative": "Someone else may have planned to take the scheduled flight.",
+          "logic": "A scheduled flight can be saved in a calendar for reference.",
+          "question": "Did you plan to take the scheduled flight in your calendar?",
+          "subject": "Flight participation",
+          "why": "Yes confirms you planned to take the flight. No rules out an intention to take the flight."
+        }
+      ]
+    },
+    "Undated calendar entry": {
+      "confirmed": [],
+      "stop": "The undated entry leaves the episode unspecified.",
+      "verify": []
+    },
+    "activity_day": {
+      "confirmed": [],
+      "stop": "End after any vote. A favourite is a salient Yes. Daily totals support a check for intentional walking.",
+      "verify": [
+        {
+          "alternative": "The steps could have accumulated while you were doing other things.",
+          "logic": "Daily step counts combine steps from different activities.",
+          "question": "Did your daily step summary include walking you set out to do?",
+          "subject": "Intentional walking",
+          "why": "Yes identifies some intentional walking in the daily counts. No rules out walking you set out to do within the summary."
+        }
+      ]
+    },
+    "activity_hour": {
+      "confirmed": [
+        {
+          "alternative": "Walking for its own sake could explain the higher step count in the window.",
+          "logic": "A step count groups movement by time of day. You can clarify what the walking was for.",
+          "question": "Was getting somewhere part of why you walked more [window]?",
+          "subject": "Walking purpose",
+          "why": "Yes identifies getting somewhere as a reason for walking more in the window. No rules it out as a reason."
+        }
+      ],
+      "stop": "Only an initial Yes opens the purpose check. A favourite is a salient Yes. No, Skip and final votes end the line.",
+      "verify": [
+        {
+          "alternative": "A time zone difference could shift the recorded walking window.",
+          "logic": "The window with the most recorded steps reflects the source’s timestamps.",
+          "question": "Do you remember walking more [window] than at other times of day?",
+          "subject": "Walking window",
+          "why": "Yes confirms you recall more walking in the window. No means the window falls outside your recollection of when you walked more."
+        }
+      ]
+    },
+    "place": {
+      "confirmed": [],
+      "stop": "End after any vote. A favourite is a salient Yes. The selection supports an area-level role check.",
+      "verify": [
+        {
+          "alternative": "The selected area could be somewhere you are considering visiting.",
+          "logic": "The app records the area you selected. You can clarify what it represents for you.",
+          "question": "Is the area you selected your current home base?",
+          "subject": "Current home base",
+          "why": "Yes establishes the selected area as your current home base. No rules out the selected area as your current home base."
+        }
+      ]
+    },
+    "workout": {
+      "confirmed": [],
+      "stop": "End after any vote. A favourite is a salient Yes. The latest workout supports an attribution check.",
+      "verify": [
+        {
+          "alternative": "The latest recorded workout could belong to someone else.",
+          "logic": "A connected source can include workout records from different people.",
+          "question": "Did you do the latest workout in the imported records?",
+          "subject": "Latest workout attribution",
+          "why": "Yes attributes the latest recorded workout to you. No rules out your having done the latest recorded workout."
+        }
+      ]
+    }
+  }
+}

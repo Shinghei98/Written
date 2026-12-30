@@ -1,5 +1,21 @@
 import SwiftUI
 
+#if WRITTEN_PRIVATE_SOL
+@main
+struct WrittenApp: App {
+    @StateObject private var interview = PrivateSolModel()
+
+    init() { BrandFont.register() }
+
+    var body: some Scene {
+        WindowGroup {
+            PrivateSolGrowView(model: interview)
+                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        }
+    }
+}
+#else
+
 @main
 struct WrittenApp: App {
     /// Only here because `didRegisterForRemoteNotificationsWithDeviceToken` has
@@ -615,3 +631,4 @@ struct RootView: View {
         }
     }
 }
+#endif
