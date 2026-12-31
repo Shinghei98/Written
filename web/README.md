@@ -1,12 +1,29 @@
 # The Written site
 
-One static page. No build step, no dependencies, no framework — `index.html`,
-`styles.css`, `app.js` and `assets/`. Open it with any static server:
+## Publishing the homepage and book
 
-    cd web && python3 -m http.server 8787      # then /en-us/, not /
+The public files live in `web/`. Run `wrangler dev` from the repo root to test
+the real routes and video seeking. No client build step is required. The
+Cloudflare project for main deploys the Worker named `written`.
 
-`_redirects` is Cloudflare's, so a plain static server does not honour it and
-the root is a 404 locally. That is expected; open `/en-us/` directly.
+- The homepage and How we do it share `garden.css` and `garden.js`. Their own
+  styles and interactions live in `home.*` and `how.*`. Support, legal and
+  careers continue using `styles.css` and `app.js`.
+- Edit the ordered list in `en-us/ontology/index.html` for the book. Maintain
+  the cover, contents numbers, chapter order and back cover together. Check
+  the [research baseline](../aws/private_sol/BREADTH.md) separately from
+  deployed features. The five homepage cards are explicitly fictional.
+- `assets/demo/` contains the web export of *If They Knew You*, its poster
+  and English captions. The host needs [byte ranges](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/#range-requests)
+  to support seeking. Only the MP4 is routed first to [site-video.mjs](../site-video.mjs).
+  For a replacement film, refresh the export, captions, poster, duration and
+  the fallback byte length there. Keep individual assets under 25 MiB.
+- Run `node tools/test_site_video.mjs http://127.0.0.1:8787` against the local
+  server, then repeat with `https://written-stl.com` after deployment. Check
+  `/en-us/#why` and `/en-us/ontology/#book` on phone and desktop.
+- Keep fonts, video and scripts on this domain. The site uses no trackers.
+  The careers application has a separate first-party project endpoint in
+  `_headers`. Keep these notes excluded via `.assetsignore`.
 
 **Everything in this directory is published, including this file.** That is easy
 to disbelieve because the two config files here are *not*: Workers consumes
@@ -59,9 +76,10 @@ sign-in method or anything that leaves the device means editing
       _redirects                  /  ->  /en-us/, and the four short paths
       _headers                    CSP and friends; see below
       404.html                    served by not_found_handling
-      styles.css  app.js          served from the root, so every page shares them
+      styles.css  app.js          support, legal and careers
       assets/                     referenced absolutely as /assets/…
-      en-us/index.html            the page
+      en-us/index.html            the homepage
+      en-us/ontology/index.html   How we do it and the book
       en-us/privacy/              the document Google's reviewer reads
       en-us/support/              the document App Review reads
       en-us/terms/  en-us/cookies/
@@ -70,23 +88,11 @@ Neither `_redirects` nor `_headers` is served — Workers static assets parses
 both and applies them to everything else. Redirects run before headers, so a
 path matching a rule in each is redirected and never reaches the header rule.
 
-**`_headers` is what makes the cookies page true rather than merely honest.**
-That page says nothing is fetched from anywhere else; the CSP is
-`default-src 'self'` with `connect-src 'none'`, so a tag manager pasted in later
-does not quietly start working — it fails. `style-src` carries `'unsafe-inline'`
-only because a few callouts use a `style="margin:0"` attribute; move those into
-`styles.css` and the keyword can go.
-
-`/en-us/` is a promise rather than a fact — nothing is translated. Dropping it
-is deleting the `_redirects` lines and moving the directory up — but **not until
-after Google's verification**, because the consent screen carries these URLs and
-a homepage that has moved is a homepage that does not match.
-
 Asset paths inside `styles.css` stay **relative** and must: the stylesheet sits
 at the root, so `assets/…` resolves from there whatever page loads it. Only the
 HTML needed absolute paths.
 
-## What still needs a person
+## Original domain setup notes
 
 Ordered. The first two block Google's verification and nothing else does.
 
@@ -96,12 +102,6 @@ Ordered. The first two block Google's verification and nothing else does.
   prefix — signed in as a Google account that is a **Project Owner** of the
   Cloud project holding the YouTube credentials. Wrong account is the common
   rejection and it is silent.
-- **Deploy**: Workers & Pages → Connect to Git → `Shinghei98/Written`. This is
-  the **Workers** flow, not the older Pages one, so there is no "output
-  directory" field — the settings are a **build command (leave it empty)** and a
-  **deploy command (`npx wrangler deploy`, the default)**. What points it at the
-  site is `wrangler.jsonc` at the repo root, which serves `./web` as static
-  assets with no Worker script.
 - ~~**A `www` → apex Redirect Rule**~~ — **done 2026-08-05.** It cannot live in
   `_redirects`, which matches paths and not hosts. Two parts, and the first is
   the non-obvious one: an **`A` record, name `www`, `192.0.2.1`, proxied, TTL
@@ -298,7 +298,7 @@ Shot list, one recording, no cuts:
 Step 7 is worth filming even though it is not asked for: the audit's questions
 about deletion are answered by watching it happen.
 
-## Review flags
+## Historical review flags for the earlier homepage
 
 Query parameters, in the spirit of the app's `-route` / `-stage` launch flags —
 drive the state from the URL rather than editing the source to look at it.

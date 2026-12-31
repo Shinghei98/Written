@@ -1,12 +1,7 @@
 {
-  // Cloudflare Workers, static assets only — there is no Worker script and
-  // none is needed. `main` is deliberately absent: with just an `assets`
-  // directory, requests are served straight from `web/` and no code runs.
-  //
-  // This sits at the repo root rather than inside `web/` so that the config
-  // itself is not one of the files served. Leave the project's build command
-  // empty in the dashboard — nothing here is built — and the deploy command as
-  // its default `npx wrangler deploy`.
+  // Serve the site as static assets. Route just the demo through the
+  // range handler so clients can seek without fetching the entire file.
+  "main": "site-video.mjs",
   "$schema": "node_modules/wrangler/config-schema.json",
 
   // **`written`, and the name is the whole deployment.** This said
@@ -27,6 +22,8 @@
 
   "assets": {
     "directory": "./web",
+    "binding": "ASSETS",
+    "run_worker_first": ["/assets/demo/if-they-knew-you.mp4"],
 
     // `auto-trailing-slash` is what makes /en-us/ serve en-us/index.html and
     // /en-us redirect to it. The whole site is directories-with-an-index, so

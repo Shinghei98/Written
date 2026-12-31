@@ -3,334 +3,364 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Written — Let your love story be written</title>
-<meta name="description" content="Written is a dating app built on a simple belief: people are not profiles. Different profiles for different matches, grounded in real science.">
-<meta name="theme-color" content="#F3EFE9">
-
-<meta property="og:title" content="Written — Let your love story be written">
-<meta property="og:description" content="People are not profiles. Written writes a different profile for every match, grounded in real science.">
+<meta name="theme-color" content="#f7f8f4">
+<title>Written — Let your love story be Written</title>
+<meta name="description" content="Written is where you date with your taste and personality. Watch If They Knew You and discover how shared interests shape an introduction.">
+<link rel="canonical" href="https://written-stl.com/en-us/">
+<link rel="icon" href="/assets/w-logo.png" type="image/png">
+<meta property="og:title" content="Written — Let your love story be Written">
+<meta property="og:description" content="Written is where you date with your taste and personality. Watch If They Knew You and discover how shared interests shape an introduction.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://written-stl.com/en-us/">
-<meta property="og:image" content="https://written-stl.com/assets/hero-1600.jpg">
-<link rel="canonical" href="https://written-stl.com/en-us/">
-
-<link rel="icon" href="/assets/w-logo.png" type="image/png">
-<link rel="preload" href="/assets/fonts/Quicksand-Regular.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/styles.css">
+<meta property="og:image" content="https://written-stl.com/assets/demo/if-they-knew-you.jpg">
+<link rel="preload" href="/assets/fonts/hepta-slab.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="preload" href="/assets/fonts/dm-sans.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="/garden.css">
+<link rel="stylesheet" href="/home.css">
+<script defer src="/garden.js"></script>
+<script defer src="/home.js"></script>
 </head>
-<body>
-
-<!-- ------------------------------------------------------------------ -->
-<!-- The opening.                                                        -->
-<!--                                                                     -->
-<!-- This is the app's own animation, not a reconstruction of it. A       -->
-<!-- reconstruction was tried: the centreline path out of                -->
-<!-- Resources/Logo/written-logo-animation.html, revealing the real       -->
-<!-- artwork through a travelling stroke mask. It broke into pieces, and  -->
-<!-- the reason is that the path is not a skeleton of the glyph — no      -->
-<!-- uniform stroke width fits it better than IoU 0.60, and even at the   -->
-<!-- reference's own width 66 it never covers ~5,800 of the glyph's       -->
-<!-- pixels. That path exists to paint a fat stroke of flat colour, which -->
-<!-- is exactly what the reference does; used as a window onto            -->
-<!-- calligraphy it uncovers the wrong ink at the wrong moment.           -->
-<!--                                                                     -->
-<!-- So the shipped frames, rebuilt as WebP with loop count 1 — an        -->
-<!-- opener that restarts under the reader is worse than no opener.       -->
-<!-- ------------------------------------------------------------------ -->
-<div id="intro">
-  <div class="intro-inner">
-    <picture>
-      <source type="image/webp" srcset="/assets/intro.webp">
-      <img class="mark" id="introMark" src="/assets/intro.gif"
-           width="600" height="600" fetchpriority="high" decoding="async"
-           alt="Written — let your love story be written">
-    </picture>
-  </div>
-  <button class="skip" id="skipIntro" type="button">Skip</button>
-</div>
-
-<!-- ------------------------------------------------------------------ -->
-<!-- The banner rides with the reader. White over the painting, ink once -->
-<!-- the painting has gone by — a white mark on parchment is no mark.    -->
-<!-- ------------------------------------------------------------------ -->
-<header id="banner">
-  <nav class="banner-inner" aria-label="Primary">
-    <a class="banner-link" href="/en-us/ontology/">How we do it</a>
-    <a class="banner-logo" href="#top" aria-label="Written — home">
-      <span class="banner-word" role="img" aria-label="Written">
-        <span class="banner-mark" aria-hidden="true"></span><span class="banner-ritten" aria-hidden="true">ritten</span>
-      </span>
-    </a>
-    <a class="banner-link" href="#hiring">Work with us</a>
-  </nav>
+<body id="top">
+<a class="skip" href="#main">Skip to content</a>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<filter id="clean-mark"><feComponentTransfer><feFuncA type="linear" slope="1.025" intercept="-.025"/></feComponentTransfer></filter>
+<symbol id="arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+<symbol id="chevron" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+<symbol id="shield" viewBox="0 0 24 24"><path d="m12 2 8.5 3v6c0 5-4.5 9-8.5 11-4-2-8.5-6-8.5-11V5Z"/><path d="m8.5 11.5 2.4 2.4 4.6-5"/></symbol>
+<symbol id="lock" viewBox="0 0 24 24"><rect x="4.5" y="10" width="15" height="11.5" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v2"/></symbol>
+<linearGradient id="petal" x1="0%" x2="80%" y1="100%" y2="0%"><stop stop-color="#9b3d32"/><stop offset=".48" stop-color="#d96554"/><stop offset="1" stop-color="#eba26d"/></linearGradient>
+<linearGradient id="back" x1="100%" x2="10%" y1="15%" y2="85%"><stop stop-color="#853748"/><stop offset="1" stop-color="#ce5e55"/></linearGradient>
+<filter id="grain" x="-12%" y="-12%" width="124%" height="124%" color-interpolation-filters="sRGB">
+<feTurbulence type="fractalNoise" baseFrequency=".68" numOctaves="3" seed="72" result="n"/><feColorMatrix in="n" type="saturate" values="0" result="noise"/>
+<feComposite operator="in" in="noise" in2="SourceGraphic" result="wash"/><feBlend mode="soft-light" in="wash" in2="SourceGraphic"/>
+</filter>
+<g id="wing" stroke="#5e3e32" stroke-linejoin="round" stroke-linecap="round">
+<path d="M80 57Q53 45 33 59T34 91Q39 97 44 97Q49 102 54 100Q61 106 66 99C76 101 79 77 80 57Z" fill="url(#back)" stroke-width="1.3"/>
+<path d="M78 58C58 66 36 66 23 60C15 57 19 50 13 44Q8 40 10 34Q6 30 7 24Q3 8 19 10C48 14 68 35 78 58Z" fill="url(#petal)" stroke-width="1.6"/>
+<path d="M76 57Q53 37 14 24M76 58Q48 49 18 50M76 58Q46 45 11 37M76 58Q57 54 30 61M42 34Q36 29 36 17M26 41Q23 34 21 26M45 38Q36 43 19 50M62 53Q54 43 48 25M78 62Q40 73 32 89M78 62Q39 68 23 75M78 62Q51 77 45 96M78 62Q61 80 58 101M78 62Q70 80 69 95" fill="none" opacity=".62" stroke-width="1"/>
+<path d="M9 36Q1 12 13 10Q23 8 39 17Q24 16 22 23Q16 32 9 36M13 44Q22 46 28 44Q25 50 18 51M24 84Q35 92 42 83Q42 94 50 88Q54 97 62 92Q65 98 71 94Q65 104 55 100Q47 101 38 95Q29 95 24 84" fill="#513a31" stroke="none"/>
+<g fill="#f8d6a2" stroke="none"><ellipse cx="13" cy="21" rx="2.7" ry="4"/><circle cx="19" cy="15.5" r="2"/><circle cx="12" cy="29" r="1.6"/><circle cx="37" cy="91" r="2.3"/><circle cx="46" cy="95" r="1.7"/><circle cx="56" cy="97" r="1.6"/></g>
+</g>
+<symbol id="butterfly" viewBox="0 0 160 118">
+<g filter="url(#grain)">
+<use href="#wing" transform="translate(18 4) scale(.77 .97)"/>
+<use href="#wing" transform="translate(160 -1) scale(-1 1.03)"/>
+<g fill="#3f392f"><path d="M79 43Q85 42 83 65L80 89Q75 75 76 57Q75 50 79 43Z"/><circle cx="79.7" cy="41" r="3.5"/></g>
+<path d="M79 44Q76 26 65 21M80 45Q81 24 89 16" fill="none" stroke="#392c21" stroke-width="1.2"/>
+<circle cx="65" cy="21" r="1.6"/><circle cx="89" cy="16" r="1.5"/>
+</g></symbol>
+<symbol id="heart" viewBox="0 0 24 24"><path d="M12 21 4 13C-2 7 6 0 12 6.5 18 0 26 7 20 13Z"/></symbol>
+<symbol id="person" viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M3 22a9 8 0 0 1 18 0"/></symbol>
+<symbol id="flask" viewBox="0 0 24 24"><path d="M8 3h8m-2 0v6l6 10q1 2-2 2H6q-3 0-2-2l6-10V3M7 14c4-2 6 2 10 0"/></symbol>
+<symbol id="mail" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="m3 6 9 8 9-8"/></symbol>
+<symbol id="pin" viewBox="0 0 24 24"><path d="M12 22C10 20 4.5 14 4.5 9.5a7.5 7.5 0 0 1 15 0C19.5 14 14 20 12 22Z"/><circle cx="12" cy="9.5" r="2.7"/></symbol>
+</defs></svg>
+<aside class="notice">We’re hiring at Written<a href="#hiring">View openings <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a></aside>
+<header class="header">
+ <a href="#top" class="brand" aria-label="Written home"><span aria-hidden="true" class="logo">ritten</span></a>
+ <nav aria-label="Main" class="island wide"><a href="#why">Our approach</a><a href="#people">Profiles</a><a href="#lab">Written Lab</a><a href="#stories">Stories</a><a href="#hiring">Careers</a></nav>
+ <div class="actions">
+  <div class="rightnav island"><a href="/en-us/support/">Support</a><a class="primary" href="mailto:hello@written-stl.com">Contact us</a></div>
+  <button class="toggle" aria-label="Menu" aria-controls="smallnav" aria-expanded="false"><svg viewBox="0 0 20 20" aria-hidden="true" fill="currentColor"><circle cx="5" cy="5" r="1.55"/><circle cx="15" cy="5" r="1.55"/><circle cx="5" cy="15" r="1.55"/><circle cx="15" cy="15" r="1.55"/></svg></button>
+ </div>
+ <nav aria-label="Mobile" id="smallnav" hidden><a href="#why">Our approach</a><a href="#people">Profiles</a><a href="#lab">Written Lab</a><a href="#stories">Stories</a><a href="#hiring">Careers</a><a href="/en-us/support/">Support</a></nav>
 </header>
-
-<main id="top">
-
-  <!-- ---------------------------------------------------------------- -->
-  <!-- The painting                                                     -->
-  <!-- ---------------------------------------------------------------- -->
-  <section class="hero" id="hero">
-    <picture>
-      <source type="image/webp"
-              srcset="/assets/hero-1024.webp 1024w, /assets/hero-1600.webp 1600w, /assets/hero-2560.webp 2560w"
-              sizes="100vw">
-      <img src="/assets/hero-1600.jpg"
-           srcset="/assets/hero-1024.jpg 1024w, /assets/hero-1600.jpg 1600w, /assets/hero-2560.jpg 2560w"
-           sizes="100vw"
-           alt="Édouard Manet, Monet Painting on His Studio Boat, 1874"
-           fetchpriority="high" decoding="async">
-    </picture>
-    <div class="hero-wash" aria-hidden="true"></div>
-    <h1 class="hero-line">Let your love story<br>be Written</h1>
-    <p class="hero-credit">Édouard Manet, <i>Monet Painting on His Studio Boat</i>, 1874</p>
-  </section>
-
-  <!-- ---------------------------------------------------------------- -->
-  <!-- The book: three chapters, each kept company by watercolor ivy.    -->
-  <!--                                                                   -->
-  <!-- The ivy is painted, not drawn: every leaf is layered translucent  -->
-  <!-- washes warped by fractal-noise displacement, so no edge is a      -->
-  <!-- vector edge. Three pieces in three manners - a bush at the first  -->
-  <!-- chapter's bottom-left corner, a trailing branch entering from the -->
-  <!-- right below the second, and hanging strands beside the third.     -->
-  <!-- The decor sits behind the prose (z-index) and inside .stage-body, -->
-  <!-- so the reveal animation carries text and painting together.       -->
-  <!-- ---------------------------------------------------------------- -->
-  <section class="story" id="why">
-    <div class="chapters">
-      <ol class="stages" id="stages">
-
-      <li class="stage stage-1">
-        <img class="lady-portrait" src="/assets/lady-portrait.webp"
-             alt="A portrait of a woman composed of hundreds of words - artists, authors, sports, cities and the things people love"
-             decoding="async">
-        <!-- The crop box crops the garland's crown exactly as the section's
-             overflow used to, before the section stopped clipping vertically
-             (so that chapter three's sprig can hang below it). -->
-        <div class="garland-crop">
-          <img class="decor decor-garland" src="/assets/ivy-garland.webp"
-               alt="" aria-hidden="true" decoding="async">
-        </div>
-        <div class="stage-body">
-          <h2>Why don't dating apps work?</h2>
-          <p>
-            Dating profiles are boring because they're<br>
-            written for everyone.
-            Imagine applying to 100 jobs. Would you send the exact same résumé
-            to every position? Not a great plan. In real life, we show
-            different sides of ourselves to different people, depending on
-            what we have in common. Online dating should work the same way:
-            <em>different profiles for different matches.</em>
-          </p>
-        </div>
-      </li>
-
-      <li class="stage stage-2">
-        <div class="stage-body">
-          <h2>Meet people, not profiles</h2>
-          <p>
-            Written is built on a simple belief: people are not profiles. Our
-            ontology-based algorithm understands you beyond a handful of
-            random facts, then uncovers what you have in common with each
-            potential match. You might be surprised by what you find.
-          </p>
-          <!-- Sits to the right of the paragraph and exactly as tall as it:
-               the figure is a grid cell stretched to the paragraph's row and
-               the photograph is absolutely positioned inside it, so the
-               paragraph alone decides the height and the photo is cropped to
-               fit rather than ever pushing the row taller. -->
-          <figure class="stage-photo">
-            <img src="/assets/couple-640.webp"
-                 srcset="/assets/couple-640.webp 640w, /assets/couple-1280.webp 1280w"
-                 sizes="(max-width: 46rem) 92vw, 17.5rem"
-                 alt="A couple on a rooftop terrace, laughing, held in each other's arms"
-                 loading="lazy" decoding="async">
-          </figure>
-          <a class="btn-gold" href="/en-us/ontology/">How we do it</a>
-        </div>
-      </li>
-
-      <li class="stage stage-3">
-        <!-- an ivy strand to the left of the prose, turned 322 degrees
-             clockwise in CSS so the raster stays upright -->
-        <img class="decor decor-strand" src="/assets/ivy-strand.webp"
-             alt="" aria-hidden="true" decoding="async">
-        <div class="stage-body">
-          <h2>We are love scientists</h2>
-          <p>
-            Written Lab is led by doctoral researchers studying intimate
-            relationships and neuroscience. The way we help you connect is
-            grounded in real science, not guesswork. At the same time, we're
-            dating-app veterans ourselves. We know that science matters, but
-            what matters even more, <strong>is the spark</strong>.
-          </p>
-          <!-- an ivy sprig off the paragraph's bottom-right corner, turned
-               27 degrees clockwise in CSS so the raster stays upright -->
-          <img class="decor decor-sprig" src="/assets/ivy-sprig.webp"
-               alt="" aria-hidden="true" decoding="async">
-        </div>
-      </li>
-
-      </ol>
+<main id="main">
+ <section aria-labelledby="title" class="opening">
+  <div class="stage">
+   <div class="art" aria-hidden="true">
+    <div class="wash"></div>
+    <img class="crown" alt="" src="/assets/garden/crown.webp">
+    <img class="corner" alt="" src="/assets/garden/corner.webp">
+    <img class="reach" alt="" src="/assets/garden/reach.webp">
+    <img class="bouquet" alt="" src="/assets/garden/bouquet.webp">
+    <img class="stalk" alt="" src="/assets/garden/stalk.webp">
+    <svg class="wings flight" viewBox="0 0 160 118" aria-hidden="true"><use href="#butterfly"/></svg>
+    <svg class="wings friendly" viewBox="0 0 160 118" aria-hidden="true"><use href="#butterfly"/></svg>
+    <img class="shed" alt="" src="/assets/garden/leaf.webp">
+    <img class="shed-two" alt="" src="/assets/garden/warm.webp">
+   </div>
+   <div class="hero">
+    <h1 id="title"><span>Let your love story</span> <span>be Written</span></h1>
+    <p class="lede">Written is where you date with your taste and personality.</p>
+    <div class="hero-actions">
+     <a class="button primary" href="#why">How it works</a>
+     <a class="button" href="#stories">Read the stories</a>
     </div>
-  </section>
-
-  <!-- ---------------------------------------------------------------- -->
-  <!-- The numbers, on black. Two pages, swiped or stepped: two pies, then -->
-  <!-- two stacked bars (owner, 2026-09-06; before that, bars and rings).  -->
-  <!-- The conventional bar is drawn at 11 connections so the pair reads   -->
-  <!-- three to one, as the lede says; the old diagram carried 14.         -->
-  <!--                                                                   -->
-  <!-- Chart colours are validated, not chosen by eye: gold #B08A22 is   -->
-  <!-- Written, slate #4F7FCA is everyone else, and the pair passes the  -->
-  <!-- lightness band, chroma floor, CVD separation and contrast checks  -->
-  <!-- against this section's #0E0C09. Colour follows the entity in both -->
-  <!-- slides. Values are read out in text beside every mark, so nothing -->
-  <!-- rests on colour alone.                                            -->
-  <!-- ---------------------------------------------------------------- -->
-  <section class="numbers" id="numbers">
-    <div class="wrap">
-      <h2 class="numbers-head">What Our Numbers Say</h2>
+    <div class="fine">
+     <a href="/en-us/privacy/"><svg class="icon" aria-hidden="true"><use href="#lock"/></svg>Privacy at Written</a>
+     <a href="/en-us/support/#safety"><svg class="icon" aria-hidden="true"><use href="#shield"/></svg>Dating safety</a>
     </div>
-
-    <div class="swipe" id="swipe">
-      <div class="swipe-track" id="swipeTrack" tabindex="0"
-           aria-roledescription="carousel" aria-label="Survey results, two pages">
-
-        <!-- Page 1 — the blind pick -->
-        <article class="slide" aria-label="Page 1 of 2">
-          <div class="wrap">
-            <p class="slide-lede">
-              Most respondents chose Written's introductions over
-              conventional profiles
-            </p>
-            <div class="chart-row">
-
-              <figure class="chart">
-                <figcaption>Profiles</figcaption>
-                <svg viewBox="0 0 340 330" role="img"
-                     aria-label="Pie chart. Shown two profiles of the same person, 68 percent of respondents chose the one Written wrote and 32 percent the conventional one.">
-                  <path d="M170.0 165.0 L170.0 40.0 A125 125 0 1 1 56.9 218.2 Z" fill="#B08A22" stroke="#0E0C09" stroke-width="2"><title>Written — 68%</title></path>
-                  <path d="M170.0 165.0 L56.9 218.2 A125 125 0 0 1 170.0 40.0 Z" fill="#4F7FCA" stroke="#0E0C09" stroke-width="2"><title>Other dating apps — 32%</title></path>
-                  <text x="222.3" y="188.2" fill="#0E0C09" text-anchor="middle" font-weight="600"><tspan font-size="15">Written</tspan><tspan x="222.3" dy="24" font-size="22">68%</tspan></text>
-                  <text x="109.2" y="114.4" fill="#0E0C09" text-anchor="middle" font-weight="600" font-size="11"><tspan>Other</tspan><tspan x="109.2" dy="13">dating apps</tspan><tspan x="109.2" dy="15" font-size="13">32%</tspan></text>
-                </svg>
-              </figure>
-
-              <figure class="chart">
-                <figcaption>Icebreakers</figcaption>
-                <svg viewBox="0 0 340 330" role="img"
-                     aria-label="Pie chart. Shown two opening lines, 84 percent of respondents chose the one Written wrote and 16 percent the conventional one.">
-                  <path d="M170.0 165.0 L170.0 40.0 A125 125 0 1 1 64.5 98.0 Z" fill="#B08A22" stroke="#0E0C09" stroke-width="2"><title>Written — 84%</title></path>
-                  <path d="M170.0 165.0 L64.5 98.0 A125 125 0 0 1 170.0 40.0 Z" fill="#4F7FCA" stroke="#0E0C09" stroke-width="2"><title>Other dating apps — 16%</title></path>
-                  <text x="199.9" y="209.3" fill="#0E0C09" text-anchor="middle" font-weight="600"><tspan font-size="15">Written</tspan><tspan x="199.9" dy="24" font-size="22">84%</tspan></text>
-                  <text x="128.6" y="77.6" fill="#0E0C09" text-anchor="middle" font-weight="600" font-size="11"><tspan>Other</tspan><tspan x="128.6" dy="13">dating apps</tspan><tspan x="128.6" dy="15" font-size="13">16%</tspan></text>
-                </svg>
-              </figure>
-
-            </div>
-          </div>
-        </article>
-
-        <!-- Page 2 — the threads between two people -->
-        <article class="slide" aria-label="Page 2 of 2">
-          <div class="wrap">
-            <p class="slide-lede">
-              Respondents found three times as many connections through Written
-            </p>
-            <div class="chart-row chart-row-single">
-
-              <figure class="chart chart-wide">
-                <figcaption>Connections found</figcaption>
-                <svg viewBox="0 0 640 330" role="img"
-                     aria-label="Stacked bar chart of connections found, by category. Written: 34, of which 17 through media, 12 through interests and 5 through experience. Conventional profiles: 11, of which 6, 3 and 2.">
-                  <g stroke="rgba(243,239,233,.14)" stroke-width="1">
-                  <line x1="176" y1="201.4" x2="480" y2="201.4"/>
-                  <line x1="176" y1="132.9" x2="480" y2="132.9"/>
-                  <line x1="176" y1="64.3" x2="480" y2="64.3"/>
-                  </g>
-                  <text x="128" y="150" fill="#B9B2A3" font-size="16" text-anchor="middle" transform="rotate(-90 128 150)">No. of connections</text>
-                  <rect x="222" y="153.4" width="76" height="116.6" fill="#B08A22" stroke="#0E0C09" stroke-width="2"><title>Written, media — 17 connections</title></rect>
-                  <rect x="222" y="71.1" width="76" height="82.3" fill="#4F7FCA" stroke="#0E0C09" stroke-width="2"><title>Written, interests — 12 connections</title></rect>
-                  <rect x="222" y="36.9" width="76" height="34.3" fill="#B85C8A" stroke="#0E0C09" stroke-width="2"><title>Written, experience — 5 connections</title></rect>
-                  <text x="260" y="294" fill="#DCD6C8" font-size="15" text-anchor="middle">Written</text>
-                  <rect x="362" y="228.9" width="76" height="41.1" fill="#B08A22" stroke="#0E0C09" stroke-width="2"><title>Other dating apps, media — 6 connections</title></rect>
-                  <rect x="362" y="208.3" width="76" height="20.6" fill="#4F7FCA" stroke="#0E0C09" stroke-width="2"><title>Other dating apps, interests — 3 connections</title></rect>
-                  <rect x="362" y="194.6" width="76" height="13.7" fill="#B85C8A" stroke="#0E0C09" stroke-width="2"><title>Other dating apps, experience — 2 connections</title></rect>
-                  <text x="400" y="294" fill="#DCD6C8" font-size="15" text-anchor="middle">Other<tspan x="400" dy="18">dating apps</tspan></text>
-                  <line x1="176" y1="270" x2="480" y2="270" stroke="rgba(243,239,233,.45)" stroke-width="1"/>
-                  <rect x="516" y="30" width="118" height="92" rx="6" fill="none" stroke="rgba(243,239,233,.35)" stroke-width="1"/>
-                  <circle cx="534" cy="54" r="5" fill="#B08A22"/><text x="548" y="54" fill="#DCD6C8" font-size="13" dominant-baseline="middle">Media</text>
-                  <circle cx="534" cy="80" r="5" fill="#4F7FCA"/><text x="548" y="80" fill="#DCD6C8" font-size="13" dominant-baseline="middle">Interests</text>
-                  <circle cx="534" cy="106" r="5" fill="#B85C8A"/><text x="548" y="106" fill="#DCD6C8" font-size="13" dominant-baseline="middle">Experience</text>
-                </svg>
-              </figure>
-
-            </div>
-          </div>
-        </article>
-
+    <ul class="layers" aria-label="Explore apps by connection level">
+     <li class="layer">
+      <button class="level" id="level-events" aria-expanded="false" aria-controls="apps-events">
+       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4.5" width="19" height="17" rx="3"/><path d="M7 2v5M17 2v5M3 10h18M7 14h1m3.5 0h1m3.5 0h1m-10 4h1m3.5 0h1"/></svg>
+       <span>Events</span><svg class="caret" viewBox="0 0 12 12" aria-hidden="true"><path d="m2.5 4.5 3.5 3.6 3.5-3.6"/></svg>
+      </button>
+      <div class="app-pop amount-3" hidden id="apps-events" role="region" aria-labelledby="level-events">
+       <div class="pop-content">
+        <ul class="apps" aria-label="Connection options vary by device and release">
+          <li><span class="app-symbol symbol-AppleCalendar" aria-hidden="true"><svg viewBox="0 0 100 100" width="44" height="44"><g font-family="Helvetica Neue,Arial,sans-serif" text-anchor="middle"><text data-weekday="" x="50" y="29" font-weight="bold" font-size="19" fill="#ec4238">MON</text><text data-day="" x="50" y="84" font-size="65" font-weight="300">12</text></g></svg></span><span translate="no">Apple Calendar</span></li>
+          <li><span class="app-symbol symbol-GoogleCalendar" aria-hidden="true"><svg viewBox="0 0 100 100" width="44" height="44"><defs><linearGradient id="bluebody" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#7599f7"/><stop offset="1" stop-color="#518bf6"/></linearGradient></defs><path fill="#b4c4fe" d="M14 32 21 16Q22 13 25 13H75Q78 13 79 16L86 32Z"/><path fill="url(#bluebody)" d="M18 25H82Q89 25 88 32L85 55 88 78Q89 85 82 85H18Q11 85 12 78L15 55 12 32Q11 25 18 25"/><text fill="white" text-anchor="middle" x="50" y="71" font-family="Arial" font-weight="500" font-size="45">31</text></svg></span><span translate="no">Google Calendar</span></li>
+          <li><span class="app-symbol symbol-OutlookCalendar" aria-hidden="true"><svg viewBox="0 0 100 100" width="44" height="44"><defs><linearGradient id="ms0" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="rgb(32,167,250)" stop-opacity="1"/><stop offset="0.40" stop-color="rgb(59,213,255)" stop-opacity="1"/><stop offset="1" stop-color="rgb(196,176,255)" stop-opacity="1"/></linearGradient><linearGradient id="ms1" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="rgb(22,90,217)" stop-opacity="1"/><stop offset="0.50" stop-color="rgb(24,128,229)" stop-opacity="1"/><stop offset="1" stop-color="rgb(133,135,255)" stop-opacity="1"/></linearGradient><linearGradient id="ms2" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="rgb(26,67,166)" stop-opacity="1"/><stop offset="0.49" stop-color="rgb(32,82,203)" stop-opacity="1"/><stop offset="1" stop-color="rgb(95,32,203)" stop-opacity="1"/></linearGradient><radialGradient id="ms3" cx=".5" cy="0" r="1"><stop offset="0.57" stop-color="rgb(39,95,240)" stop-opacity="0"/><stop offset="0.99" stop-color="rgb(0,33,119)" stop-opacity="1"/></radialGradient><linearGradient id="ms4" x1="1" y1="1" x2="0" y2="0"><stop offset="0" stop-color="rgb(77,196,255)" stop-opacity="1"/><stop offset="0.20" stop-color="rgb(15,175,255)" stop-opacity="1"/></linearGradient><radialGradient id="ms5" cx="0" cy="1" r="1"><stop offset="0" stop-color="rgb(73,222,255)" stop-opacity="1"/><stop offset="0.72" stop-color="rgb(41,195,255)" stop-opacity="1"/></radialGradient><radialGradient id="ms6" cx="1" cy="0" r=".6"><stop offset="0.04" stop-color="rgb(0,145,255)" stop-opacity="1"/><stop offset="0.92" stop-color="rgb(24,61,173)" stop-opacity="1"/></radialGradient></defs><g transform="translate(11 13) scale(.078 .074)"><path fill="url(#ms0)" d="M708.7 92.2L104.6 496.6L52.7 410.1L52.7 335.5C52.7 308.3 65.7 283 87.3 268.2L438.4 27.5C491.9 -9.1 560.8 -9.1 614.3 27.5ZM708.7 92.2"/><path fill="url(#ms1)" d="M608.9 24C610.7 25.1 612.5 26.3 614.3 27.5L888.4 215.3L208.9 670.2L104.6 496.5L603.3 162C650.5 130.3 652.6 59 608.9 24ZM608.9 24"/><path fill="url(#ms2)" d="M480 757.1L208.9 670.2L785.3 284.3C833.8 251.8 833.7 177 785.1 144.6L782.5 142.9L789.9 147.8L965.4 268C986.9 282.8 1000 308.1 1000 335.3L1000 407.5ZM480 757.1"/><path fill="url(#ms3)" d="M614.3 27.5C560.8 -9.1 491.9 -9.1 438.4 27.5L87.3 268.2C65.7 283 52.7 308.3 52.7 335.5L52.7 339.1C53.5 366.4 67.1 391.5 89 406.1L525.7 696.9L963.4 406.6C986.1 391.5 999.9 365.1 999.9 336.8L999.9 407.5L1000 335.3C1000 308.1 986.9 282.8 965.4 268ZM614.3 27.5"/><path fill="url(#ms4)" d="M448.7 1000L835.4 1000C926.3 1000 999.9 922.2 999.9 826.2L999.9 336.8C999.9 365.1 986.1 391.5 963.4 406.6L388.1 788.1C357.1 808.7 338.3 844.6 338.3 883.3C338.3 947.7 387.7 1000 448.7 1000ZM448.7 1000"/><path fill="url(#ms5)" d="M605.9 999.9L217.1 999.9C126.2 999.9 52.6 922.2 52.6 826.2L52.6 336.4C52.6 364.7 66.4 391 89 406.1L663.7 788.8C695.2 809.7 714.2 846.3 714.2 885.6C714.2 948.7 665.8 999.9 605.9 999.9ZM605.9 999.9"/><path fill="url(#ms6)" d="M85.5 471.8L335.5 471.8C382.8 471.8 421 512.2 421 562.1L421 826.2C421 876 382.8 916.5 335.5 916.5L85.5 916.5C38.3 916.5 0 876 0 826.2L0 562.1C0 512.2 38.3 471.8 85.5 471.8ZM85.5 471.8"/><path fill="#fff" d="M209.4 822C174.6 822 146 810.5 123.7 787.5C101.4 764.5 90.2 734.4 90.2 697.4C90.2 658.3 101.5 626.7 124.2 602.5C146.9 578.3 176.6 566.3 213.3 566.3C248 566.3 276.3 577.8 298 601C319.9 624.1 330.9 654.6 330.9 692.4C330.9 731.3 319.5 762.6 296.9 786.4C274.3 810.1 245.2 822 209.4 822ZM210.5 773.2C229.4 773.2 244.7 766.3 256.3 752.6C267.8 738.9 273.6 719.9 273.6 695.5C273.6 670.1 268 650.3 256.8 636.1C245.5 622 230.5 614.9 211.8 614.9C192.5 614.9 176.9 622.2 165.1 636.8C153.3 651.3 147.5 670.5 147.5 694.5C147.5 718.7 153.3 738 165.1 752.1C176.9 766.1 192 773.2 210.5 773.2ZM210.5 773.2"/></g></svg></span><span translate="no">Outlook Calendar</span></li>
+        </ul>
+       </div>
       </div>
-
-      <div class="swipe-nav">
-        <button class="swipe-arrow" id="swipePrev" type="button" aria-label="Previous page">&#8592;</button>
-        <div class="swipe-dots" id="swipeDots" role="tablist" aria-label="Pages">
-          <button class="swipe-dot is-active" type="button" role="tab" aria-selected="true" aria-label="Page 1"></button>
-          <button class="swipe-dot" type="button" role="tab" aria-selected="false" aria-label="Page 2"></button>
-        </div>
-        <button class="swipe-arrow" id="swipeNext" type="button" aria-label="Next page">&#8594;</button>
+     </li>
+     <li class="layer">
+      <button class="level" id="level-media" aria-expanded="false" aria-controls="apps-media">
+       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="1.8" y="4.1" width="20.4" height="15.8" rx="3.4"/><path d="M10 8.7v6.6l5.5-3.3Z" fill="currentColor"/></svg>
+       <span>Media</span><svg class="caret" viewBox="0 0 12 12" aria-hidden="true"><path d="m2.5 4.5 3.5 3.6 3.5-3.6"/></svg>
+      </button>
+      <div class="app-pop amount-5" hidden id="apps-media" role="region" aria-labelledby="level-media">
+       <div class="pop-content">
+        <ul class="apps" aria-label="Connection options vary by device and release">
+          <li><span class="app-symbol symbol-AppleMusic" aria-hidden="true"><svg viewBox="0 0 100 100" width="44" height="44"><defs><linearGradient id="musicTile" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#fa5071"/><stop offset="1" stop-color="#fa243c"/></linearGradient></defs><rect width="100" height="100" fill="url(#musicTile)"/><path fill="white" d="M35 34q0-5 4-6l35-8q5-1 5 4v39q0 11-13 12c-10 0-11-13-1-15l7-2q2 0 2-3V35l-34 8v28q0 11-13 12c-10 0-11-13-1-15l7-2q2 0 2-3Z"/></svg></span><span translate="no">Apple Music</span></li>
+          <li><span class="app-symbol symbol-ApplePodcasts" aria-hidden="true"><svg viewBox="0 0 100 100" width="44" height="44"><defs><linearGradient id="podTile" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#ce6cf7"/><stop offset="1" stop-color="#7d23bb"/></linearGradient></defs><rect width="100" height="100" fill="url(#podTile)"/><g fill="none" stroke="#fff" stroke-width="5.4" stroke-linecap="round"><path d="M35 77a35 35 0 1 1 30 0M35 62a21 21 0 1 1 30 0"/></g><circle cx="50" cy="41" r="9" fill="white"/><path fill="white" d="M40 60c0-10 20-10 20 0l-3 22c-1 8-13 8-14 0Z"/></svg></span><span translate="no">Apple Podcasts</span></li>
+          <li><span class="app-symbol symbol-YouTube" aria-hidden="true"><svg viewBox="0 0 100 100" width="44" height="44"><rect x="5" y="18" width="90" height="64" rx="17" fill="#f00"/><path fill="#fff" d="M41 36v28l25-14Z"/></svg></span><span translate="no">YouTube</span></li>
+          <li><span class="app-symbol symbol-Crunchyroll" aria-hidden="true"><svg viewBox="0 0 100 100" width="44" height="44"><g transform="translate(10 10) scale(.8)"><circle cx="49" cy="50" r="49" fill="#f58c21"/><circle cx="60" cy="52" r="43" fill="#fff"/><circle cx="60" cy="59" r="34.5" fill="#f58c21"/><circle cx="78" cy="41" r="13.5" fill="#fff"/></g></svg></span><span translate="no">Crunchyroll</span></li>
+          <li><span class="app-symbol symbol-PrimeVideo" aria-hidden="true"><img width="44" height="44" alt="" src="/assets/apps/primevideo.webp"></span><span translate="no">Prime Video</span></li>
+        </ul>
+       </div>
       </div>
-    </div>
-  </section>
-
-  <!-- ---------------------------------------------------------------- -->
-  <!-- Hiring                                                            -->
-  <!-- ---------------------------------------------------------------- -->
-  <section class="hiring" id="hiring">
-    <div class="wrap">
-      <h2>Work at Written</h2>
-      <p class="hiring-lede">
-        We're hiring! We are looking for engineers to help us refine Written.
-      </p>
-      <a class="btn-gold" href="/en-us/careers/">Join us</a>
-    </div>
-  </section>
-
-</main>
-
-<footer class="foot foot-home" data-banner="dark">
-  <div class="wrap foot-grid">
-    <div class="foot-top">
-      <span class="foot-word" role="img" aria-label="Written">
-        <span class="foot-mark" aria-hidden="true"></span><span class="foot-ritten" aria-hidden="true">ritten</span>
-      </span>
-      <nav class="foot-cols" aria-label="Footer">
-        <div class="foot-col">
-          <h3>Index</h3>
-          <a href="/en-us/ontology/">Thesis</a>
-          <a href="/en-us/careers/">Openings</a>
-          <a href="/en-us/support/">Contacts</a>
-        </div>
-        <div class="foot-col">
-          <h3>Resources</h3>
-        </div>
-        <div class="foot-col">
-          <h3>Legal</h3>
-          <a href="/en-us/terms/">Term</a>
-          <a href="/en-us/privacy/">Privacy</a>
-          <a href="/en-us/cookies/">Cookie Policy</a>
-          <a href="/en-us/privacy/">Privacy Policy</a>
-        </div>
-      </nav>
-    </div>
-    <div class="foot-bottom">
-      <p class="foot-copy">© <span id="year">2026</span> Written Inc.</p>
-    </div>
+     </li>
+     <li class="layer">
+      <button class="level" id="level-lifestyle" aria-expanded="false" aria-controls="apps-lifestyle">
+       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M11.9 20.8C9 18.3 2.2 13.3 2.2 8.6c0-5 5.7-7.9 9.7-2.8 4.4-5.1 9.9-2.1 9.9 2.8 0 4.8-6.6 9.7-9.9 12.2Z"/></svg>
+       <span>Lifestyle</span><svg class="caret" viewBox="0 0 12 12" aria-hidden="true"><path d="m2.5 4.5 3.5 3.6 3.5-3.6"/></svg>
+      </button>
+      <div class="app-pop amount-3" hidden id="apps-lifestyle" role="region" aria-labelledby="level-lifestyle">
+       <div class="pop-content">
+        <ul class="apps" aria-label="Connection options vary by device and release">
+          <li><span class="app-symbol symbol-AppleHealth" aria-hidden="true"><svg viewBox="0 0 100 100" width="44" height="44"><defs><linearGradient id="healthTile" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#ff2764"/><stop offset="1" stop-color="#ff4c35"/></linearGradient></defs><path fill="url(#healthTile)" d="M66 57 49 41C31 23 51 7 63 19L66 22 69 19C81 7 101 23 83 41Z"/></svg></span><span translate="no">Apple Health</span></li>
+          <li><span class="app-symbol symbol-ApplePhotos" aria-hidden="true"><svg viewBox="0 0 100 100" width="44" height="44"><g opacity=".91"><rect fill="#f5a416" x="38.5" y="6.5" width="23" height="37.5" rx="11.5" transform="rotate(0 50 50)" opacity=".87"/><rect fill="#f8d32b" x="38.5" y="6.5" width="23" height="37.5" rx="11.5" transform="rotate(45 50 50)" opacity=".87"/><rect fill="#93cc35" x="38.5" y="6.5" width="23" height="37.5" rx="11.5" transform="rotate(90 50 50)" opacity=".87"/><rect fill="#30bb86" x="38.5" y="6.5" width="23" height="37.5" rx="11.5" transform="rotate(135 50 50)" opacity=".87"/><rect fill="#418fe3" x="38.5" y="6.5" width="23" height="37.5" rx="11.5" transform="rotate(180 50 50)" opacity=".87"/><rect fill="#9254b9" x="38.5" y="6.5" width="23" height="37.5" rx="11.5" transform="rotate(225 50 50)" opacity=".87"/><rect fill="#f33f77" x="38.5" y="6.5" width="23" height="37.5" rx="11.5" transform="rotate(270 50 50)" opacity=".87"/><rect fill="#fd5d33" x="38.5" y="6.5" width="23" height="37.5" rx="11.5" transform="rotate(315 50 50)" opacity=".87"/></g></svg></span><span translate="no">Apple Photos</span></li>
+          <li><span class="app-symbol symbol-Amazon" aria-hidden="true"><img width="44" height="44" alt="" src="/assets/apps/amazon.webp"></span><span translate="no">Amazon</span></li>
+        </ul>
+       </div>
+      </div>
+     </li>
+     <li class="layer">
+      <button class="level" id="level-interests" aria-expanded="false" aria-controls="apps-interests">
+       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16c0-3-4-4-4-7.5a7 7 0 0 1 14 0C19 12 15 13.2 15 16zm.3 3h5.4M11 22h2m-1-6v-5m-2-2 2 2 2-2"/></svg>
+       <span>Interests</span><svg class="caret" viewBox="0 0 12 12" aria-hidden="true"><path d="m2.5 4.5 3.5 3.6 3.5-3.6"/></svg>
+      </button>
+      <div class="app-pop amount-2" hidden id="apps-interests" role="region" aria-labelledby="level-interests">
+       <div class="pop-content">
+        <ul class="apps" aria-label="Connection options vary by device and release">
+          <li><span class="app-symbol symbol-Duolingo" aria-hidden="true"><img width="44" height="44" alt="" src="/assets/apps/duolingo.webp"></span><span translate="no">Duolingo</span></li>
+          <li><span class="app-symbol symbol-X" aria-hidden="true"><img width="44" height="44" alt="" src="/assets/apps/x.webp"></span><span translate="no">X</span></li>
+        </ul>
+       </div>
+      </div>
+     </li>
+     <li class="layer">
+      <button class="level" id="level-games" aria-expanded="false" aria-controls="apps-games">
+       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 5.6c2 0 2.8.7 4.5.7s2.5-.7 4.5-.7c3.8 0 4.4 4.8 5.4 10.5.6 3.5-1.7 5.1-4.3 2.5l-2.7-3.1H9.1l-2.7 3.1c-2.6 2.6-4.9 1-4.3-2.5 1-5.7 1.6-10.5 5.4-10.5ZM5.6 10.8h4.2M7.7 8.7v4.2m7.2-1.2h.1m2.2-2.2h.1"/></svg>
+       <span>Games</span><svg class="caret" viewBox="0 0 12 12" aria-hidden="true"><path d="m2.5 4.5 3.5 3.6 3.5-3.6"/></svg>
+      </button>
+      <div class="app-pop amount-2" hidden id="apps-games" role="region" aria-labelledby="level-games">
+       <div class="pop-content">
+        <ul class="apps" aria-label="Connection options vary by device and release">
+          <li><span class="app-symbol symbol-Steam" aria-hidden="true"><img width="44" height="44" alt="" src="/assets/apps/steam.webp"></span><span translate="no">Steam</span></li>
+          <li><span class="app-symbol symbol-Twitch" aria-hidden="true"><img width="44" height="44" alt="" src="/assets/apps/twitch.webp"></span><span translate="no">Twitch</span></li>
+        </ul>
+       </div>
+      </div>
+     </li>
+     <li class="layer">
+      <button class="level" id="level-pets" aria-expanded="false" aria-controls="apps-pets">
+       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="8.7" cy="5.5" rx="2.1" ry="3" transform="rotate(-16 8.7 5.5)"/><ellipse cx="15.3" cy="5.5" rx="2.1" ry="3" transform="rotate(16 15.3 5.5)"/><ellipse cx="3.4" cy="10.3" rx="1.9" ry="2.6" transform="rotate(-24 3.4 10.3)"/><ellipse cx="20.6" cy="10.3" rx="1.9" ry="2.6" transform="rotate(24 20.6 10.3)"/><path d="M12 11c3.4 0 3.5 2.1 5.9 4.5 3.1 3.5.1 6.8-2.8 5.7-1.6-.6-2-.9-3.1-.9s-1.5.3-3.1.9c-2.9 1.1-5.9-2.2-2.8-5.7C8.5 13.1 8.6 11 12 11Z"/></svg>
+       <span>Pets</span><svg class="caret" viewBox="0 0 12 12" aria-hidden="true"><path d="m2.5 4.5 3.5 3.6 3.5-3.6"/></svg>
+      </button>
+      <div class="app-pop amount-2" hidden id="apps-pets" role="region" aria-labelledby="level-pets">
+       <div class="pop-content">
+        <ul class="apps" aria-label="Connection options vary by device and release">
+          <li><span class="app-symbol symbol-Chewy" aria-hidden="true"><img width="44" height="44" alt="" src="/assets/apps/chewy.webp"></span><span translate="no">Chewy</span></li>
+          <li><span class="app-symbol symbol-Petco" aria-hidden="true"><img width="44" height="44" alt="" src="/assets/apps/petco.webp"></span><span translate="no">Petco</span></li>
+        </ul>
+       </div>
+      </div>
+     </li>
+     <li class="layer">
+      <button class="level" id="level-personality" aria-expanded="false" aria-controls="apps-personality">
+       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.2 22v-4.6a8 8 0 1 1 12.7-7.3l2.7 4.1-3 1-.4 3.3q0 1.1-1.2 1.1h-3.2V22"/><path d="M11.2 6.2c0 1.7-1.4 3.2-3.3 3.4 1.9.2 3.2 1.5 3.3 3.4.2-1.9 1.6-3.2 3.4-3.4-1.8-.2-3.2-1.7-3.4-3.4Z"/></svg>
+       <span>Personality</span><svg class="caret" viewBox="0 0 12 12" aria-hidden="true"><path d="m2.5 4.5 3.5 3.6 3.5-3.6"/></svg>
+      </button>
+      <div class="app-pop amount-4" hidden id="apps-personality" role="region" aria-labelledby="level-personality">
+       <div class="pop-content">
+        <ul class="apps" aria-label="Connection options vary by device and release">
+          <li><span class="app-symbol symbol-ChatGPT" aria-hidden="true"><img width="44" height="44" alt="" src="/assets/apps/chatgpt.webp"></span><span translate="no">ChatGPT</span></li>
+          <li><span class="app-symbol symbol-Claude" aria-hidden="true"><img width="44" height="44" alt="" src="/assets/apps/claude.webp"></span><span translate="no">Claude</span></li>
+          <li><span class="app-symbol symbol-Gemini" aria-hidden="true"><img width="44" height="44" alt="" src="/assets/apps/gemini.webp"></span><span translate="no">Gemini</span></li>
+          <li><span class="app-symbol symbol-Muse" aria-hidden="true"><img alt="" width="438" height="438" src="/assets/apps/muse.png"></span><span translate="no">Muse</span></li>
+        </ul>
+       </div>
+      </div>
+     </li>
+    </ul>
+   </div>
+   <nav class="toc wrap" aria-label="On this page">
+    <span>Inside Written</span>
+    <a href="#why"><svg class="icon" aria-hidden="true"><use href="#heart"/></svg>Our idea</a>
+    <a href="#people"><svg class="icon" aria-hidden="true"><use href="#person"/></svg>Profiles</a>
+    <a href="#lab"><svg class="icon" aria-hidden="true"><use href="#flask"/></svg>Written Lab</a>
+    <a href="#stories"><svg class="icon" aria-hidden="true"><use href="#mail"/></svg>Stories</a>
+   </nav>
   </div>
+ </section>
+ <section class="chapter" id="why" aria-labelledby="idea-title">
+  <div class="spread wrap">
+   <div class="words">
+    <h2 id="idea-title">Why don’t dating apps work?</h2>
+    <p>Dating profiles are boring because they’re written for everyone. Imagine applying to 100 jobs. Would you send the exact same résumé to every position? In real life, we show different sides of ourselves to different people, depending on what we have in common. Online dating should work the same way.</p>
+   </div>
+   <figure class="film">
+    <div class="player">
+     <video id="demo" aria-label="If They Knew You, a Written product preview" width="1280" height="720"
+            playsinline controls preload="none" poster="/assets/demo/if-they-knew-you.jpg">
+      <source src="/assets/demo/if-they-knew-you.mp4" type="video/mp4">
+      <track kind="captions" src="/assets/demo/if-they-knew-you.vtt" srclang="en" label="English">
+      <a href="/assets/demo/if-they-knew-you.mp4">Watch If They Knew You</a>
+     </video>
+     <button class="play-film" hidden type="button" aria-label="Play Written demo, 1 minute 25 seconds">
+      <span><svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="currentColor"><path d="M6 4a1 1 0 0 1 1.5-.85l13 8a1 1 0 0 1 0 1.7l-13 8A1 1 0 0 1 6 20z"/></svg>Play demo</span>
+      <time datetime="PT1M25S">1:25</time>
+     </button>
+    </div>
+    <figcaption><i>If They Knew You</i> · Product preview. Connections vary by device and release.</figcaption>
+   </figure>
+  </div>
+ </section>
+ <section class="chapter" id="people" aria-labelledby="people-title">
+  <div class="spread wrap">
+   <div class="words">
+    <h2 id="people-title">Meet people, not profiles</h2>
+    <p>Written looks beyond a handful of random facts to uncover what you have in common with each potential match. You might be surprised by what you find.</p>
+    <a class="button primary" href="/en-us/ontology/">How we do it</a>
+   </div>
+   <figure><img src="/assets/couple-1280.webp" alt="A couple laughing together on a rooftop terrace." width="1280" height="853"></figure>
+  </div>
+ </section>
+ <section class="chapter" id="lab" aria-labelledby="lab-title">
+  <div class="spread wrap">
+   <div class="words">
+    <h2 id="lab-title">We are love scientists</h2>
+    <p>Written Lab is led by doctoral researchers studying intimate relationships and neuroscience. We’re dating app veterans ourselves. We know that science matters, but what matters even more is the spark.</p>
+   </div>
+   <figure>
+    <img src="/assets/hero-1600.webp" alt="Manet’s painting of Claude Monet at work aboard a small boat." width="1600" height="1295">
+    <figcaption>Édouard Manet, <i>Monet Painting on His Studio Boat</i>, 1874</figcaption>
+   </figure>
+  </div>
+ </section>
+ <section class="stories" id="stories" aria-labelledby="story-title">
+  <div class="stories-inner">
+   <div><p class="tag">Written stories</p><h2 id="story-title"><span>First dates,</span> <span>imagined.</span></h2></div>
+   <div class="carousel" role="region" aria-roledescription="carousel" aria-label="Five fictional testimonials">
+    <ol class="pages" id="postcards">
+     <li class="paper" style="--sheet:#f7e6c5" data-at="0" aria-hidden="false">
+      <div class="post">
+       <span class="place"><svg class="icon" aria-hidden="true"><use href="#pin"/></svg>Forest Park</span>
+       <div class="postmark" aria-hidden="true">
+        <span class="stamp"><i><svg class="wings perched" viewBox="0 0 160 118" aria-hidden="true"><use href="#butterfly"/></svg></i></span>
+        <svg viewBox="0 0 95 40" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 5q10-6 22 0t22 0t22 0t22 0"/><path d="M2 11q10-6 22 0t22 0t22 0t22 0"/><path d="M2 17q10-6 22 0t22 0t22 0t22 0"/><path d="M2 23q10-6 22 0t22 0t22 0t22 0"/><path d="M2 29q10-6 22 0t22 0t22 0t22 0"/></svg>
+       </div>
+      </div>
+      <blockquote>“He asked which bench I liked best in Forest Park. We spent our first date trying out seven of them. I still think mine won.”</blockquote>
+      <p class="by"><b>Maya</b><small>Fictional testimonial</small></p>
+     </li>
+     <li class="paper" style="--sheet:#e4ebdc" data-at="1" aria-hidden="true">
+      <div class="post">
+       <span class="place"><svg class="icon" aria-hidden="true"><use href="#pin"/></svg>The Loop</span>
+       <div class="postmark" aria-hidden="true">
+        <span class="stamp"><i><img alt="" src="/assets/garden/sprig.webp"></i></span>
+        <svg viewBox="0 0 95 40" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 5q10-6 22 0t22 0t22 0t22 0"/><path d="M2 11q10-6 22 0t22 0t22 0t22 0"/><path d="M2 17q10-6 22 0t22 0t22 0t22 0"/><path d="M2 23q10-6 22 0t22 0t22 0t22 0"/><path d="M2 29q10-6 22 0t22 0t22 0t22 0"/></svg>
+       </div>
+      </div>
+      <blockquote>“Her profile mentioned the same little record shop I go to on Sundays. Apparently I’d been getting there about an hour too early.”</blockquote>
+      <p class="by"><b>Eli</b><small>Fictional testimonial</small></p>
+     </li>
+     <li class="paper" style="--sheet:#f7dfd9" data-at="2" aria-hidden="true">
+      <div class="post">
+       <span class="place"><svg class="icon" aria-hidden="true"><use href="#pin"/></svg>Tower Grove</span>
+       <div class="postmark" aria-hidden="true">
+        <span class="stamp"><i><img alt="" src="/assets/garden/warm.webp"></i></span>
+        <svg viewBox="0 0 95 40" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 5q10-6 22 0t22 0t22 0t22 0"/><path d="M2 11q10-6 22 0t22 0t22 0t22 0"/><path d="M2 17q10-6 22 0t22 0t22 0t22 0"/><path d="M2 23q10-6 22 0t22 0t22 0t22 0"/><path d="M2 29q10-6 22 0t22 0t22 0t22 0"/></svg>
+       </div>
+      </div>
+      <blockquote>“We both had “bad at baking” on Written. Our first loaf was a brick. He brought it back on our second date as a doorstop.”</blockquote>
+      <p class="by"><b>June</b><small>Fictional testimonial</small></p>
+     </li>
+     <li class="paper" style="--sheet:#e1ebf2" data-at="-2" aria-hidden="true">
+      <div class="post">
+       <span class="place"><svg class="icon" aria-hidden="true"><use href="#pin"/></svg>Central West End</span>
+       <div class="postmark" aria-hidden="true">
+        <span class="stamp"><i><svg class="wings perched mirrored" viewBox="0 0 160 118" aria-hidden="true"><use href="#butterfly"/></svg></i></span>
+        <svg viewBox="0 0 95 40" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 5q10-6 22 0t22 0t22 0t22 0"/><path d="M2 11q10-6 22 0t22 0t22 0t22 0"/><path d="M2 17q10-6 22 0t22 0t22 0t22 0"/><path d="M2 23q10-6 22 0t22 0t22 0t22 0"/><path d="M2 29q10-6 22 0t22 0t22 0t22 0"/></svg>
+       </div>
+      </div>
+      <blockquote>“I highlighted a line in my favorite book for her. When we traded copies, she’d underlined the very next sentence.”</blockquote>
+      <p class="by"><b>Theo</b><small>Fictional testimonial</small></p>
+     </li>
+     <li class="paper" style="--sheet:#eee4f2" data-at="-1" aria-hidden="true">
+      <div class="post">
+       <span class="place"><svg class="icon" aria-hidden="true"><use href="#pin"/></svg>South City</span>
+       <div class="postmark" aria-hidden="true">
+        <span class="stamp"><i><img alt="" src="/assets/garden/leaf.webp"></i></span>
+        <svg viewBox="0 0 95 40" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 5q10-6 22 0t22 0t22 0t22 0"/><path d="M2 11q10-6 22 0t22 0t22 0t22 0"/><path d="M2 17q10-6 22 0t22 0t22 0t22 0"/><path d="M2 23q10-6 22 0t22 0t22 0t22 0"/><path d="M2 29q10-6 22 0t22 0t22 0t22 0"/></svg>
+       </div>
+      </div>
+      <blockquote>“I told her I’d never had Ted Drewes. She showed up with two spoons and a very strong opinion about what we should order.”</blockquote>
+      <p class="by"><b>Nina</b><small>Fictional testimonial</small></p>
+     </li>
+    </ol>
+    <button class="arrow prev" aria-label="Previous story" aria-controls="postcards"><svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></button>
+    <button class="arrow next" aria-label="Next story" aria-controls="postcards"><svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></button>
+    <div class="controls">
+     <span class="count" aria-hidden="true">1 / 5</span>
+     <button class="rotate" aria-label="Pause stories" aria-controls="postcards">
+      <svg class="play" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 2v12l10-6Z"/></svg>
+      <svg class="pause" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 2h3v12H4zM9 2h3v12H9z"/></svg>
+     </button>
+    </div>
+    <p class="sr announcement" aria-live="polite" aria-atomic="true"></p>
+   </div>
+  </div>
+ </section>
+ <section class="closing" id="hiring" aria-labelledby="closing-title">
+  <img alt="" src="/assets/garden/hanging.webp">
+  <h2 id="closing-title">Work at Written</h2>
+  <p>We’re hiring! We’re looking for engineers to help us refine Written.</p>
+  <a class="button primary" href="/en-us/careers/">Join us</a>
+  <img alt="" src="/assets/garden/sprout.webp">
+ </section>
+</main>
+<footer>
+ <div class="footer-logo">
+ <a href="#top" aria-label="Written home"><span aria-hidden="true" class="logo">ritten</span></a>
+ <button class="watch" aria-haspopup="dialog">Play intro <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></button>
+ </div>
+ <nav aria-label="Company"><h3>Company</h3>
+  <a href="/en-us/ontology/#thesis">Thesis</a>
+  <a href="/en-us/careers/">Openings</a>
+  <a href="/en-us/support/">Contact us</a>
+ </nav>
+ <nav aria-label="Resources"><h3>Resources</h3>
+  <a href="#lab">Written Lab</a>
+  <a href="#stories">Stories</a>
+  <a href="/en-us/support/#safety">Safety</a>
+ </nav>
+ <nav aria-label="Legal"><h3>Legal</h3>
+  <a href="/en-us/terms/">Terms</a>
+  <a href="/en-us/privacy/">Privacy Policy</a>
+  <a href="/en-us/cookies/">Cookie Policy</a>
+ </nav>
+ <p class="legal">© 2026 Written Inc.</p>
 </footer>
-
-<script src="/app.js"></script>
-<script src="/banner.js" defer></script>
+<dialog class="intro" aria-label="Written intro">
+ <form method="dialog"><button aria-label="Close intro" autofocus>×</button></form>
+ <img alt="Written — let your love story be Written" width="600" height="600" data-src="/assets/intro.webp">
+</dialog>
 </body>
 </html>

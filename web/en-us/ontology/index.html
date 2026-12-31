@@ -3,90 +3,129 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f7f8f4">
 <title>How we do it — Written</title>
-<meta name="description" content="How Written's ontology understands people beyond a handful of random facts.">
-<meta name="theme-color" content="#F3EFE9">
+<meta name="description" content="Explore how Written uses shared interests to introduce people. Read about our research into how a private interview can help describe you.">
 <link rel="canonical" href="https://written-stl.com/en-us/ontology/">
 <link rel="icon" href="/assets/w-logo.png" type="image/png">
-<link rel="preload" href="/assets/fonts/Quicksand-Regular.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/styles.css">
-<!-- draws the trail of dots from "more swipes" to the line beneath -->
-<script src="/thesis-dots.js" defer></script>
-<!-- turns the banner coal over the dark bands, as Hinge's header does -->
-<script src="/banner.js" defer></script>
-<!-- arranges the book's pages into a viewer; the pages read without it -->
-<script src="/book.js" defer></script>
-<script src="/methods-numbers.js" defer></script>
+<meta property="og:title" content="How we do it — Written">
+<meta property="og:description" content="Explore how Written uses shared interests to introduce people. Read about our research into how a private interview can help describe you.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://written-stl.com/en-us/ontology/">
+<meta property="og:image" content="https://written-stl.com/assets/painter-1440.webp">
+<link rel="preload" href="/assets/fonts/hepta-slab.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="preload" href="/assets/fonts/dm-sans.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="/garden.css">
+<link rel="stylesheet" href="/how.css">
+<script defer src="/garden.js"></script>
+<script defer src="/how.js"></script>
 </head>
-<body>
-
-<!-- ------------------------------------------------------------------ -->
-<!-- The ontology page: five sections, top to bottom. This file holds     -->
-<!-- section one; the other four are added beneath it as they are made.   -->
-<!-- No painting sits under the banner here, so the banner keeps its       -->
-<!-- ink-on-parchment default and app.js is not loaded; banner.js turns   -->
-<!-- it coal over the dark bands, as it does on the homepage.              -->
-<!-- ------------------------------------------------------------------ -->
-<header id="banner">
-  <nav class="banner-inner" aria-label="Primary">
-    <a class="banner-link" href="/en-us/">Home</a>
-    <a class="banner-logo" href="/en-us/" aria-label="Written — home">
-      <span class="banner-word" role="img" aria-label="Written">
-        <span class="banner-mark" aria-hidden="true"></span><span class="banner-ritten" aria-hidden="true">ritten</span>
-      </span>
-    </a>
-    <span></span>
-  </nav>
+<body id="top">
+<a class="skip" href="#main">Skip to content</a>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<filter id="clean-mark"><feComponentTransfer><feFuncA type="linear" slope="1.025" intercept="-.025"/></feComponentTransfer></filter>
+<symbol id="arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+<symbol id="chevron" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+<symbol id="shield" viewBox="0 0 24 24"><path d="m12 2 8.5 3v6c0 5-4.5 9-8.5 11-4-2-8.5-6-8.5-11V5Z"/><path d="m8.5 11.5 2.4 2.4 4.6-5"/></symbol>
+<symbol id="lock" viewBox="0 0 24 24"><rect x="4.5" y="10" width="15" height="11.5" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v2"/></symbol>
+<linearGradient id="petal" x1="0%" x2="80%" y1="100%" y2="0%"><stop stop-color="#9b3d32"/><stop offset=".48" stop-color="#d96554"/><stop offset="1" stop-color="#eba26d"/></linearGradient>
+<linearGradient id="back" x1="100%" x2="10%" y1="15%" y2="85%"><stop stop-color="#853748"/><stop offset="1" stop-color="#ce5e55"/></linearGradient>
+<filter id="grain" x="-12%" y="-12%" width="124%" height="124%" color-interpolation-filters="sRGB">
+<feTurbulence type="fractalNoise" baseFrequency=".68" numOctaves="3" seed="72" result="n"/><feColorMatrix in="n" type="saturate" values="0" result="noise"/>
+<feComposite operator="in" in="noise" in2="SourceGraphic" result="wash"/><feBlend mode="soft-light" in="wash" in2="SourceGraphic"/>
+</filter>
+<g id="wing" stroke="#5e3e32" stroke-linejoin="round" stroke-linecap="round">
+<path d="M80 57Q53 45 33 59T34 91Q39 97 44 97Q49 102 54 100Q61 106 66 99C76 101 79 77 80 57Z" fill="url(#back)" stroke-width="1.3"/>
+<path d="M78 58C58 66 36 66 23 60C15 57 19 50 13 44Q8 40 10 34Q6 30 7 24Q3 8 19 10C48 14 68 35 78 58Z" fill="url(#petal)" stroke-width="1.6"/>
+<path d="M76 57Q53 37 14 24M76 58Q48 49 18 50M76 58Q46 45 11 37M76 58Q57 54 30 61M42 34Q36 29 36 17M26 41Q23 34 21 26M45 38Q36 43 19 50M62 53Q54 43 48 25M78 62Q40 73 32 89M78 62Q39 68 23 75M78 62Q51 77 45 96M78 62Q61 80 58 101M78 62Q70 80 69 95" fill="none" opacity=".62" stroke-width="1"/>
+<path d="M9 36Q1 12 13 10Q23 8 39 17Q24 16 22 23Q16 32 9 36M13 44Q22 46 28 44Q25 50 18 51M24 84Q35 92 42 83Q42 94 50 88Q54 97 62 92Q65 98 71 94Q65 104 55 100Q47 101 38 95Q29 95 24 84" fill="#513a31" stroke="none"/>
+<g fill="#f8d6a2" stroke="none"><ellipse cx="13" cy="21" rx="2.7" ry="4"/><circle cx="19" cy="15.5" r="2"/><circle cx="12" cy="29" r="1.6"/><circle cx="37" cy="91" r="2.3"/><circle cx="46" cy="95" r="1.7"/><circle cx="56" cy="97" r="1.6"/></g>
+</g>
+<symbol id="butterfly" viewBox="0 0 160 118">
+<g filter="url(#grain)">
+<use href="#wing" transform="translate(18 4) scale(.77 .97)"/>
+<use href="#wing" transform="translate(160 -1) scale(-1 1.03)"/>
+<g fill="#3f392f"><path d="M79 43Q85 42 83 65L80 89Q75 75 76 57Q75 50 79 43Z"/><circle cx="79.7" cy="41" r="3.5"/></g>
+<path d="M79 44Q76 26 65 21M80 45Q81 24 89 16" fill="none" stroke="#392c21" stroke-width="1.2"/>
+<circle cx="65" cy="21" r="1.6"/><circle cx="89" cy="16" r="1.5"/>
+</g></symbol>
+<symbol id="heart" viewBox="0 0 24 24"><path d="M12 21 4 13C-2 7 6 0 12 6.5 18 0 26 7 20 13Z"/></symbol>
+<symbol id="person" viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M3 22a9 8 0 0 1 18 0"/></symbol>
+<symbol id="flask" viewBox="0 0 24 24"><path d="M8 3h8m-2 0v6l6 10q1 2-2 2H6q-3 0-2-2l6-10V3M7 14c4-2 6 2 10 0"/></symbol>
+<symbol id="mail" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="m3 6 9 8 9-8"/></symbol>
+<symbol id="pin" viewBox="0 0 24 24"><path d="M12 22C10 20 4.5 14 4.5 9.5a7.5 7.5 0 0 1 15 0C19.5 14 14 20 12 22Z"/><circle cx="12" cy="9.5" r="2.7"/></symbol>
+<symbol id="volume" viewBox="0 0 24 24"><path d="M12 5.5c-3-1.9-6-1.9-10-1.3v15c4-.6 7-.6 10 1.3 3-1.9 6-1.9 10-1.3v-15c-4-.6-7-.6-10 1.3v15"/></symbol>
+<symbol id="spark" viewBox="0 0 24 24"><path d="M11 4c0 4-3 8-9 9 6 1 9 4 9 9 1-5 4-8 9-9-5-1-8-4-9-9zm8-3q0 4-4 4 4 0 4 4 0-4 4-4-4 0-4-4z"/></symbol>
+<symbol id="bolt" viewBox="0 0 24 24"><path d="m14 2-11 12h8l-1 8 11-13h-8z"/></symbol>
+<symbol id="story" viewBox="0 0 24 24"><path d="M11 3c-5 0-9 3-9 8 0 2.8 1 4.5 3.2 6L4 21.5l5.1-2.6c6.8 1.3 12.7-2.4 12.7-7.9 0-4.6-4-8-10.8-8Z"/><path d="M8 11h.1m3.8 0h.1m3.8 0h.1" stroke-width="2.7"/></symbol>
+<symbol id="overlap" viewBox="0 0 24 24"><circle cx="8.4" cy="12" r="6.6"/><circle cx="15.6" cy="12" r="6.6"/></symbol>
+<symbol id="balance" viewBox="0 0 24 24"><path d="M4 6h16M12 2v19m-5 0h10M5 6l-4 9h8zm14 0-4 9h8zM1 15c1.5 3 6.5 3 8 0m6 0c1.5 3 6.5 3 8 0"/></symbol>
+<symbol id="grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+<symbol id="minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+<symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+<symbol id="full" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></symbol>
+<symbol id="small" viewBox="0 0 24 24"><path d="M9 3v6H3m12-6v6h6M9 21v-6H3m12 6v-6h6"/></symbol>
+<symbol id="close" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></symbol>
+</defs></svg>
+<aside class="notice">We’re hiring at Written<a href="/en-us/#hiring">View openings <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a></aside>
+<header class="header">
+ <a href="/en-us/" class="brand" aria-label="Written home"><span aria-hidden="true" class="logo">ritten</span></a>
+ <nav aria-label="Main" class="island wide"><a href="/en-us/">Home</a><a href="/en-us/#people">Profiles</a><a href="/en-us/#lab">Written Lab</a><a href="/en-us/#stories">Stories</a><a href="/en-us/#hiring">Careers</a></nav>
+ <div class="actions">
+  <div class="rightnav island"><a href="/en-us/support/">Support</a><a class="primary" href="mailto:hello@written-stl.com">Contact us</a></div>
+  <button class="toggle" aria-label="Menu" aria-controls="smallnav" aria-expanded="false"><svg viewBox="0 0 20 20" aria-hidden="true" fill="currentColor"><circle cx="5" cy="5" r="1.55"/><circle cx="15" cy="5" r="1.55"/><circle cx="5" cy="15" r="1.55"/><circle cx="15" cy="15" r="1.55"/></svg></button>
+ </div>
+ <nav aria-label="Mobile" id="smallnav" hidden><a href="/en-us/">Home</a><a href="/en-us/#people">Profiles</a><a href="/en-us/#lab">Written Lab</a><a href="/en-us/#stories">Stories</a><a href="/en-us/#hiring">Careers</a><a href="/en-us/support/">Support</a></nav>
 </header>
 
-<main id="top">
-
-  <!-- ---------------------------------------------------------------- -->
-  <!-- Section one: the photograph on the left, the line on the right.  -->
-  <!-- The line breaks where the owner put it - "be Written" is its own -->
-  <!-- line - so the break is a <br>, not something the measure decides. -->
-  <!-- ---------------------------------------------------------------- -->
-  <section class="ont-open" id="open">
-    <div class="ont-open-inner">
-      <figure class="ont-open-photo">
-        <img src="/assets/painter-720.webp"
-             srcset="/assets/painter-720.webp 720w, /assets/painter-1440.webp 1440w"
-             sizes="(max-width: 46rem) 92vw, 46rem"
-             width="1440" height="1403"
-             alt="A painter at an easel outdoors, brush touching a half-finished landscape"
-             fetchpriority="high" decoding="async">
-      </figure>
-      <!-- the space before the <br> is load-bearing: a phone hides the break
-           and the space is what keeps the two halves apart -->
-      <h1 class="ont-open-line">Don’t write, <br>be Written.</h1>
+<main id="main">
+ <section class="opening" id="open" aria-labelledby="headline">
+  <div class="stage">
+   <div class="art" aria-hidden="true">
+    <div class="wash"></div>
+    <img class="crown" alt="" src="/assets/garden/crown.webp">
+    <img class="corner" alt="" src="/assets/garden/corner.webp">
+    <img class="reach" alt="" src="/assets/garden/reach.webp">
+    <img class="bouquet" alt="" src="/assets/garden/bouquet.webp">
+    <img class="stalk" alt="" src="/assets/garden/stalk.webp">
+    <img class="shed" alt="" src="/assets/garden/warm.webp">
+   </div>
+   <div class="hero wrap">
+    <figure class="painter">
+     <img src="/assets/painter-1440.webp" width="1440" height="1403" alt="A painter at an easel outdoors, brush touching a half-finished landscape" fetchpriority="high">
+     <svg class="wings flight" viewBox="0 0 160 118" aria-hidden="true"><use href="#butterfly"/></svg>
+    </figure>
+    <div class="headline">
+     <svg class="wings friendly" viewBox="0 0 160 118" aria-hidden="true"><use href="#butterfly"/></svg>
+     <h1 id="headline">Don’t write, <br>be Written.</h1>
+     <div class="hero-actions">
+      <a class="button primary" href="#thesis">Our thesis <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a>
+      <a class="button" href="#book"><svg class="icon" aria-hidden="true"><use href="#volume"/></svg> Read the book</a>
+     </div>
     </div>
-  </section>
-
-  <!-- ---------------------------------------------------------------- -->
-  <!-- Section two: the thesis. The format is hinge.co/mission's "Our   -->
-  <!-- Values" block, read off its stylesheet on 2026-09-04: in the left -->
-  <!-- half of an 84rem container, a coloured label, a 3rem heading and  -->
-  <!-- 1.25rem paragraphs. Their aubergine label is our gold; their      -->
-  <!-- serif is our display face; their dark band stays parchment here.  -->
-  <!-- ---------------------------------------------------------------- -->
-  <section class="thesis" id="thesis">
-    <!-- Two ivy sprigs from the owner's mock of 2026-09-06: one hangs in
-         from under the banner at the top left, the other reaches in from
-         the right edge beside the second half. Decoration, so no alt. -->
-    <img class="thesis-ivy thesis-ivy-hang" src="/assets/ivy-hang.webp" alt="" width="1100" height="2000" loading="lazy" decoding="async">
-    <img class="thesis-ivy thesis-ivy-reach" src="/assets/ivy-reach.webp" alt="" width="1500" height="2700" loading="lazy" decoding="async">
-    <div class="thesis-inner">
-      <p class="thesis-label">Our Thesis</p>
-      <!-- Two halves of one sentence, staggered as hinge.co/mission's
-           "Hinge Today" heading is: the first in the left half, the second
-           in the right half on the row beneath (owner, 2026-09-04). -->
-      <!-- the break is the owner's (2026-09-05), not the measure's -->
-      <h2 class="thesis-lead">You don’t need <br>more swipes<span class="thesis-dots" aria-hidden="true"></span></h2>
-      <!-- on a phone the three words take three lines against the right
-           edge (owner, 2026-09-05); the breaks are hidden on a desktop, where
-           the line wraps as the column decides -->
-      <h2 class="thesis-turn"><span class="thesis-turn-first">you need</span> <br class="thesis-turn-br">better <br class="thesis-turn-br">representation.</h2>
-      <div class="thesis-body">
+   </div>
+   <nav class="toc wrap" aria-label="On this page">
+    <span>How we do it</span>
+    <a href="#thesis"><svg class="icon" aria-hidden="true"><use href="#heart"/></svg>Our thesis</a>
+    <a href="#methods"><svg class="icon" aria-hidden="true"><use href="#flask"/></svg>Our methods</a>
+    <a href="#standouts"><svg class="icon" aria-hidden="true"><use href="#spark"/></svg>Why Written?</a>
+    <a href="#book"><svg class="icon" aria-hidden="true"><use href="#volume"/></svg>The book</a>
+   </nav>
+  </div>
+ </section>
+<section id="thesis" class="chapter" aria-labelledby="thesis-title">
+ <div class="wrap">
+  <p class="label">Our Thesis</p>
+  <div class="argument">
+   <h2 id="thesis-title">You don’t need <br>more swipes</h2>
+   <div class="trail" aria-hidden="true">
+    <svg viewBox="0 0 320 122" preserveAspectRatio="none"><path d="M3 75 C52 117 114 99 134 52 S75 6 116 72 S225 121 310 14" pathLength="100" /></svg>
+    <svg class="wings dart" viewBox="0 0 160 118" aria-hidden="true"><use href="#butterfly"/></svg>
+   </div>
+   <h2>you need better <br>representation.</h2>
+  </div>
+  <div class="thesis-body">
         <p>
           When someone swipes left on your profile, they’re not saying no to
           you; they’re saying no to <em>the version of you they saw</em>.
@@ -97,23 +136,13 @@
         </p>
         <p>We believe the solution is ontology.</p>
       </div>
-    </div>
-  </section>
-
-  <!-- ---------------------------------------------------------------- -->
-  <!-- Section three: the methods, on hinge.co/mission's dark band. The  -->
-  <!-- intro is their "Our Values" block; the four numbered cards are    -->
-  <!-- their "values in action" slider, measured 2026-09-06. The numbers -->
-  <!-- are decoration for a screen reader, the list order says the same. -->
-  <!-- Each number is its Quicksand Light outline clipping a pen stroke, -->
-  <!-- written when the cards come into view, as Hinge's numbers are     -->
-  <!-- (methods-numbers.js adds `is-written`).                            -->
-  <!-- ---------------------------------------------------------------- -->
-  <section class="methods" id="methods" data-banner="dark">
-    <div class="methods-inner">
+ </div>
+</section>
+<section id="methods" class="chapter methods" aria-labelledby="methods-title">
+<div class="methods-inner wrap">
       <div class="methods-intro">
-        <p class="methods-label">Our Methods</p>
-        <h2 class="methods-lead">Discover through ontology.</h2>
+        <p class="label">Our Methods</p>
+        <h2 class="methods-lead" id="methods-title">Discover through ontology.</h2>
         <p class="methods-body">
           By mapping your interests and experiences, we show you exactly
           where connections could begin.
@@ -156,27 +185,21 @@
         </li>
       </ol>
     </div>
-  </section>
-
-  <!-- ---------------------------------------------------------------- -->
-  <!-- Section four: the standouts, in the format of hinge.co/mission's  -->
-  <!-- "Our Approach" band, measured 2026-09-06: a label and a heading,  -->
-  <!-- then a grid of items each under a hairline, a bold title over a   -->
-  <!-- paragraph. Theirs is dark; ours stays on the parchment (owner).   -->
-  <!-- ---------------------------------------------------------------- -->
-  <section class="standouts" id="standouts">
-    <div class="standouts-inner">
-      <p class="standouts-label">Our standouts</p>
-      <h2 class="standouts-lead">Why Written?</h2>
+</section>
+<section id="standouts" class="chapter standouts" aria-labelledby="why-title">
+<div class="standouts-inner wrap"><div class="why-label">
+      <p class="label">Our standouts</p>
+      <h2 id="why-title">Why Written?</h2>
+     <div class="why-art" aria-hidden="true"><img src="/assets/garden/sprout.webp" alt=""><svg class="wings rest" viewBox="0 0 160 118" aria-hidden="true"><use href="#butterfly"/></svg></div></div>
       <ul class="standouts-grid">
-        <li>
+        <li><svg class="icon" aria-hidden="true"><use href="#bolt"/></svg>
           <h3>Fast Onboarding</h3>
           <p>
             No more typing. Connect your apps to Written and sit back. We
             learn what you like to build your profile.
           </p>
         </li>
-        <li>
+        <li><svg class="icon" aria-hidden="true"><use href="#person"/></svg>
           <h3>Full representation</h3>
           <p>
             Written learns about you beyond a handful of random facts. The
@@ -184,7 +207,7 @@
             personality to life for your potential matches.
           </p>
         </li>
-        <li>
+        <li><svg class="icon" aria-hidden="true"><use href="#overlap"/></svg>
           <h3>Relatable profiles</h3>
           <p>
             Connection begins with common interests and experiences.
@@ -193,45 +216,62 @@
             knowing.
           </p>
         </li>
-        <li>
+        <li><svg class="icon" aria-hidden="true"><use href="#story"/></svg>
           <h3>Meaningful Icebreakers</h3>
           <p>
-            Our research found that the first three exchanges can make or
-            break a connection. Start with what you’re both passionate
-            about and skip the small talk.
+            A shared interest gives you somewhere to start. Written can suggest a detail to ask about. You choose what to say.
           </p>
         </li>
-        <li>
+        <li><svg class="icon" aria-hidden="true"><use href="#balance"/></svg>
           <h3>No Pay-to-Play</h3>
           <p>
-            Everyone deserves a fair chance at connection. Nobody should
-            pay to be seen. Subscription offers extra conversation hints,
-            not visibility.
+            We believe everyone deserves a fair chance at connection. What you have in common should matter more than what you spend.
           </p>
         </li>
-        <li>
-          <h3>Anti-Fraud Detection</h3>
+        <li><svg class="icon" aria-hidden="true"><use href="#shield"/></svg>
+          <h3>Dating safety</h3>
           <p>
-            Written is obsessed with safety. Our system analyzes signals
-            across connected apps to detect inconsistencies, flag malicious
-            accounts, and make fake profiles harder to create.
+            If something feels off, you can block someone or report a concern. <a href="/en-us/support/#safety">See how reporting and blocking work.</a>
           </p>
         </li>
       </ul>
     </div>
-  </section>
-
-  <!-- ---------------------------------------------------------------- -->
-  <!-- Section five: the book, in the manner of hinge.co/mission's       -->
-  <!-- "How We Do Things" - theirs is a Flipsnack player in an iframe on -->
-  <!-- a black band; ours is book.js over the pages below, which are     -->
-  <!-- ordinary HTML so the text is readable and indexable without it.   -->
-  <!-- The book is written for partners and investors: what the app     -->
-  <!-- does and how the machine behind it works, mechanism first.        -->
-  <!-- ---------------------------------------------------------------- -->
-  <section class="book" id="book" data-banner="dark">
-    <ol class="book-pages">
-
+</section>
+<section id="book" aria-label="How the machine works" class="book">
+ <div class="library" hidden>
+  <div aria-hidden="true" class="book-art">
+   <img src="/assets/garden/stalk.webp" alt=""><img src="/assets/garden/bouquet.webp" alt="">
+  </div>
+  <div class="reader">
+   <div class="stage-book">
+    <button class="turn previous" aria-label="Previous page" title="Previous page" type="button"><svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></button>
+    <div class="book-window" role="group" tabindex="0" aria-label="How the machine works. Use the arrow keys to turn pages.">
+     <div class="binding"></div>
+    </div>
+    <button class="turn next" aria-label="Next page" title="Next page" type="button"><svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></button>
+   </div>
+   <div class="tools" role="group" aria-label="Book controls">
+    <div><button class="overview" aria-label="All pages" title="All pages" type="button"><svg class="icon" aria-hidden="true"><use href="#grid"/></svg><span>All pages</span></button></div>
+    <div class="pagination">
+     <button class="previous" aria-label="Previous page" title="Previous page" type="button"><svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></button>
+     <span role="status" aria-live="polite" class="counter"></span>
+     <button class="next" aria-label="Next page" title="Next page" type="button"><svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></button>
+    </div>
+    <div class="magnify">
+     <button class="smaller" aria-label="Zoom out" title="Zoom out" type="button"><svg class="icon" aria-hidden="true"><use href="#minus"/></svg></button>
+     <button type="button" aria-label="Reset zoom" title="Reset zoom" class="zoom-display">100%</button>
+     <button class="bigger" aria-label="Zoom in" title="Zoom in" type="button"><svg class="icon" aria-hidden="true"><use href="#plus"/></svg></button>
+     <button class="expand" aria-label="Full screen" title="Full screen" type="button"><svg class="icon" aria-hidden="true"><use href="#full"/></svg><svg class="icon" aria-hidden="true"><use href="#small"/></svg></button>
+    </div>
+   </div>
+   <dialog class="directory" aria-labelledby="page-title">
+    <div class="grid-header"><h2 id="page-title">All pages</h2><button class="shut" aria-label="Close all pages" title="Close all pages" type="button"><svg class="icon" aria-hidden="true"><use href="#close"/></svg></button></div>
+    <div class="miniatures"></div>
+   </dialog>
+  </div>
+ </div>
+ <!-- Book content. Each direct list item is one page, in reading order. -->
+ <ol class="book-pages">
       <li class="book-cover">
         <span class="book-cover-mark" role="img" aria-label="Written"></span>
       </li>
@@ -239,192 +279,208 @@
       <li>
         <p class="pg-kicker">Written</p>
         <h2 class="pg-title">How the machine works</h2>
-        <p class="pg-lede">A working description of the product and the system behind it, written for the people who build companies and fund them.</p>
-        <p>It is deliberately plain. Every section names a mechanism, says what it takes in, what it refuses, and what comes out. Where a number appears it was measured on the system as it stands, not projected.</p>
-        <p class="pg-foot">Second draft, September 2026.</p>
+        <p class="pg-lede">What can a dating app learn from the things you do? When should it ask you instead?</p>
+        <p>We follow one example from a calendar entry to an opening line. Along the way, we look inside a private interview we’re testing separately from the dating app.</p>
+        <p class="pg-foot">December 2026 edition</p>
       </li>
 
       <li>
         <p class="pg-kicker">Contents</p>
         <ol class="pg-toc">
-          <li><span>What the app does</span><b>4</b></li>
-          <li><span>Distillation: the connectors</span><b>5</b></li>
-          <li><span>The record and the sync</span><b>6</b></li>
-          <li><span>The vault</span><b>7</b></li>
-          <li><span>Capture against promotion</span><b>8</b></li>
-          <li><span>The resolver</span><b>9</b></li>
-          <li><span>The model lane on A100s</span><b>10</b></li>
-          <li><span>The ontology grammar</span><b>11</b></li>
-          <li><span>Predicates and propagation</span><b>12</b></li>
-          <li><span>Where the dictionary came from</span><b>13</b></li>
-          <li><span>How a term is minted</span><b>14</b></li>
-          <li><span>Scoring and the revision</span><b>15</b></li>
-          <li><span>Reciprocal editing</span><b>16</b></li>
-          <li><span>Introductions</span><b>17</b></li>
-          <li><span>Icebreakers</span><b>18</b></li>
-          <li><span>Privacy as structure</span><b>19</b></li>
-          <li><span>What has been measured</span><b>20</b></li>
+          <li><span>The question at the table</span><b>4</b></li>
+          <li><span>What you connect</span><b>5</b></li>
+          <li><span>What a record can tell us</span><b>6</b></li>
+          <li><span>A name for the subject</span><b>7</b></li>
+          <li><span>How specific to be</span><b>8</b></li>
+          <li><span>Reading a photograph</span><b>9</b></li>
+          <li><span>What Sol looks for</span><b>10</b></li>
+          <li><span>Checking the evidence</span><b>11</b></li>
+          <li><span>When a question earns its place</span><b>12</b></li>
+          <li><span>Four ways to answer</span><b>13</b></li>
+          <li><span>A conversation with branches</span><b>14</b></li>
+          <li><span>The Personality review</span><b>15</b></li>
+          <li><span>Changing your mind</span><b>16</b></li>
+          <li><span>What stays private</span><b>17</b></li>
+          <li><span>Two readers, two profiles</span><b>18</b></li>
+          <li><span>The first message</span><b>19</b></li>
+          <li><span>What we tested</span><b>20</b></li>
         </ol>
       </li>
 
       <li>
         <p class="pg-kicker">1</p>
-        <h2 class="pg-head">What the app does</h2>
-        <p>Written is an iPhone dating app with one idea: a profile should be extracted, not typed. A person connects the apps they already use and the system builds a representation of them from what those apps hold.</p>
-        <p>Four tabs. <b>Explore</b> is the feed: a person appears repeatedly with different photographs and different lines, and the line is chosen for the reader. <b>Chat</b> holds invitations and conversations; every thread opens with an icebreaker built from what the two people share. <b>The garden</b> is where sources are connected, one tap each, and it grows a stage per source. <b>Memories</b> is the person's own page of terms, where each can be kept, edited or struck off.</p>
-        <p>Around those: a dynamic profile a match may read, bookmarks, and blocking that the blocked person is never told about.</p>
+        <h2 class="pg-head">The question at the table</h2>
+        <p>Imagine two people at a chess table in Forest Park. One spends every Saturday playing five-minute games. The other has followed the world championship for years and has never touched a tournament clock.</p>
+        <p>Both could put “chess” in a dating profile. A better introduction might ask which game they’d most like to watch again. Asking for a rematch would be a strange way to start.</p>
+        <p>Written’s design begins with that distinction. Finding a shared word is fairly easy. Understanding what it means to each person takes a little more work.</p>
       </li>
 
       <li>
         <p class="pg-kicker">2</p>
-        <h2 class="pg-head">Distillation: the connectors</h2>
-        <p>Every Apple source is one system sheet and no password: MusicKit for the library, EventKit for the calendar, HealthKit for activity, the media library for podcasts. YouTube is OAuth with PKCE and no client secret in the binary.</p>
-        <p>Each connector reads everything the granted permission reaches and nothing it does not. Apple Music yields library songs, albums, artists, playlists and their contents, recently played, heavy rotation, recommendations and ratings. YouTube yields subscriptions, liked videos and playlists; watch history is not reachable and is not claimed. Calendar yields five years either side, walked outward from today, so a ticket bought for November exists. Health yields workouts, daily activity and a 24-row profile of which hours a person is active.</p>
-        <p>Independent requests run concurrently, every pagination is capped, and a per-item fetch that cannot be capped is treated as a defect.</p>
+        <h2 class="pg-head">What you connect</h2>
+        <p>Grow is where you choose which parts of your life to bring into Written. A calendar can hold a class you signed up for. A music library can hold a recording you return to. Each connection gives the app a different kind of evidence.</p>
+        <p>The choices you see depend on your device and the version you’re using. You can leave a branch empty. An empty branch tells Written very little about how you spend your time.</p>
+        <p>The profile starts with the sources you choose. Optional AI analysis has its own permission step.</p>
       </li>
 
       <li>
         <p class="pg-kicker">3</p>
-        <h2 class="pg-head">The record and the sync</h2>
-        <p>Every source normalises into one row shape: source, data type, item id, name, creator, detail, a key=value string for platform quirks, and the time collected. The schema does not widen for a new source; the quirk string does.</p>
-        <p>The device replaces its copy per source on each run. The server appends. A second distillation of a 1,208-row music library appended 100 rows and no duplicates, because the append compares each item against its latest stored version, excluding the timestamps.</p>
-        <p>Transport is PostgREST over Postgres with row-level security as the authorisation layer: every table's policy is the account's own id, and reads go through views that return the latest row per item across runs, a union rather than a sum. The server is the source of truth; the phone keeps a cache and rehydrates from the server on a new device.</p>
+        <h2 class="pg-head">What a record can tell us</h2>
+        <p>A calendar entry called “Chess night” is evidence that someone scheduled an event. Did you go? Did you play? Would you go again?</p>
+        <p>Those questions have different answers, even for one person. Written keeps the observation separate from each idea it might support. That lets a reviewer trace a suggestion back to the detail that prompted it.</p>
+        <p>One evening can also leave several traces. An invitation, a reminder and a photo can all describe the same night. Treating them as three outings would turn a single visit into a habit.</p>
       </li>
 
       <li>
         <p class="pg-kicker">4</p>
-        <h2 class="pg-head">The vault</h2>
-        <p>Beside the legacy record, each connector run also writes a typed envelope to an encrypted vault. The write goes through one function that the ingestion identity may call and nothing else; that identity holds no table privileges at all, so leaked, it could put rows in and read none back.</p>
-        <p>Encryption is envelope encryption under AWS KMS: a data key generated per call, wrapped under a rotating key-encryption key, with a separately keyed HMAC for lineage. The ingestion role may generate keys and encrypt and cannot decrypt. The worker role may decrypt and cannot generate keys. Neither can schedule a key's deletion. The key and the rows travel in one statement so ciphertext never exists without the key that reads it.</p>
-        <p>Erasure in the vault redacts rather than deletes: state set to deleted, both payload columns nulled, the evidence chain intact. Crypto-erasure of a person deletes their wrapped-key row, never the master key.</p>
+        <h2 class="pg-head">A name for the subject</h2>
+        <p>Written uses an ontology, a way of keeping track of what a name refers to. One term names a subject. A claim describes a person’s relationship to that subject. Evidence records what happened.</p>
+        <p>“I play chess” and “I follow chess” refer to one activity. They make different claims. The musical <em>Chess</em> shares the name and belongs to a different entry.</p>
+        <p>Going the other way, two translations of a title can point to the same work. Keeping the original wording helps us check which meaning fits.</p>
       </li>
 
       <li>
         <p class="pg-kicker">5</p>
-        <h2 class="pg-head">Capture against promotion</h2>
-        <p>Capture broadly; promote narrowly. A run captures whatever a source returned. A scope is a triple of source, data type and action, and a row with no action belongs to no scope and is never promoted. Every capture is stamped partial, never complete, because every read is capped and a complete snapshot would let an item's absence be read as its removal.</p>
-        <p>Evidence is written by ingestion while the run is open; a trigger refuses an observation whose run has closed. Finalisation enqueues the worker after the run closes. The queue is Postgres itself: leased jobs claimed with skip-locked selects, lease tokens, attempt limits, and a fail-closed default that marks an unknown job dead rather than done.</p>
-        <p>The worker is a Lambda in the same region as the database. It reads ten tables and writes two, enumerated and asserted from the catalogue by migration, so a table added later gets nothing until its own migration grants it.</p>
+        <h2 class="pg-head">How specific to be</h2>
+        <p>Suppose you keep comparing English translations of the same poems. “Books” loses the very thing you might spend an hour discussing with someone else. “Poetry in translation” gets closer.</p>
+        <p>Now imagine the books all arrived on Tuesdays. That detail belongs with the orders. It would take a very different kind of evidence to propose Tuesdays as a personal interest.</p>
+        <p>The test we use is simple. If you could change a detail and still explain why the person chose something, that detail can usually stay in the background.</p>
       </li>
 
       <li>
         <p class="pg-kicker">6</p>
-        <h2 class="pg-head">The resolver</h2>
-        <p>Before any model runs, a deterministic resolver maps each observation against the catalogue: concept labels, aliases, stable identifiers such as a YouTube channel id, and authored imports. A match at this stage costs nothing and is reproducible, which is why the model is only asked what the resolver missed.</p>
-        <p>An ambiguous name resolves from its entry's context in identity-strength order. First, a relation stated in the entry itself: a member of a group, a performer of a song. Second, a catalogue join against the terms already resolved in that entry. Third, the shape of the source: a music row's title is a song and never a television series. Fourth, the person's own library ranks survivors and never decides. What is still ambiguous holds as a user-scoped provisional identity: evidence attaches, the person may keep or strike it, and nothing global is minted from it.</p>
-        <p>Within an entry the person anchors; failing a person, the franchise; failing that, the work.</p>
+        <h2 class="pg-head">Reading a photograph</h2>
+        <p>A photo of a chessboard might show a game, a shop display or a table you walked past on holiday. Even a very clear image leaves the photographer’s part in the scene open.</p>
+        <p>In our private research, an image model called Luna describes visible details in approved photos. We group related pictures and screen their descriptions before using them in an interview.</p>
+        <p>A board can give us a reason to explore chess. We still need evidence for who played, whose set it was and whether the game mattered to them.</p>
       </li>
 
       <li>
         <p class="pg-kicker">7</p>
-        <h2 class="pg-head">The model lane on A100s</h2>
-        <p>Open-vocabulary discovery runs on Qwen, served by vLLM on AWS A100 80GB GPUs behind an asynchronous SageMaker endpoint. Its only job is to recognise a meaningful term absent from every existing route. Extracting something the catalogue already knows is a regression, never the success criterion.</p>
-        <p>One request carries up to eight items and an allowlist of fields: title, channel label, a description excerpt, tags, performer, composer, album. It carries forty candidate parents as id and label pairs and nothing about whose request it is. Decoding is grammar-constrained by a JSON schema with no optional properties, no pattern and no null inside an enum; the shapes outside that set slowed generation to minutes per prompt and were removed.</p>
-        <p>The model may never emit an identifier, an authority state, SQL, a URL or a tool call. Its offsets are code points, repaired against the source text before validation. Measured: 7.3 to 8.0 items a second per card, 90 percent accepted.</p>
+        <h2 class="pg-head">What Sol looks for</h2>
+        <p>Sol is the model we’re testing to turn observations into possible statements about a person. We ask it to look broadly, even when there’s no reason to interrupt someone with a question.</p>
+        <p>A single record can suggest several possibilities. Following tournament coverage, learning an opening and playing in a club each need their own support. A general statement about an interest needs evidence of its own, too.</p>
+        <p>Sol returns a list of possibilities with references to their sources. Only a small selection becomes part of the interview.</p>
       </li>
 
       <li>
         <p class="pg-kicker">8</p>
-        <h2 class="pg-head">The ontology grammar</h2>
-        <p>Closed grammar, open nouns. The model invents strings and selects everything else from fixed vocabularies.</p>
-        <p>Eight cardinal roots, immutable by check, by trigger and by a migration that proves a ninth is refused: person, group, organization, work, franchise, activity, concept, event. Seventeen wire families the model may name, twenty-three the store may hold, and a pinned map between them; a family and a root that disagree are refused as one surface telling two stories. Fifteen mention roles. Twelve relation predicates on the wire and a thirteenth, broader, in the store. Five user predicates. Five reasons to abstain.</p>
-        <p>The grammar lives in four artifacts pinned to each other: the authoring workbook, the wire schema, the Python validator, and the database's check constraints. A build refuses unless they agree, which is what keeps the vocabulary from forking.</p>
+        <h2 class="pg-head">Checking the evidence</h2>
+        <p>If a suggestion names a recording and credits an artist, we want to find both details together. A title on one line and a familiar name on the next could easily belong to different songs.</p>
+        <p>Our research software checks the references Sol supplies. If it can’t recover a required detail from the cited record, it leaves that suggestion out. A credit alone says little about how much you like the artist.</p>
+        <p>Free-form descriptions still make mistakes. Checking the source of a name is one way we catch them.</p>
       </li>
 
       <li>
         <p class="pg-kicker">9</p>
-        <h2 class="pg-head">Predicates and propagation</h2>
-        <p>A relation is typed. The registry holds fifty-five predicates with subject and object families, the authority a relation must reach before it may be walked, and whether the model may propose it. The model may verify none of them.</p>
-        <p>Each predicate carries a propagation weight, λ. Evidence on a term conducts along promoted edges scaled by λ, so a person holding two films of one franchise trickles weight to the franchise from both at once; part-of-franchise conducts at 0.45. The registry is versioned and a change is a migration.</p>
-        <p>Source-action integrity is absolute: a like is not a watch, a library item is not a play, a subscription is not interest in every member of a channel, a booking is not attendance. A stated relation is grounded if its object appears in the source entry, corroborated if an external catalogue connects the two, and otherwise a candidate that conducts nothing. A model repeating itself twice is one witness, not two.</p>
+        <h2 class="pg-head">When a question earns its place</h2>
+        <p>Imagine a calendar full of club nights. You might be a regular player. You might also be the person who books the room.</p>
+        <p>“Do you play at the club?” can change what it makes sense to ask next. “Do you like games?” would leave much of the original uncertainty intact.</p>
+        <p>We’re testing short interviews with room for up to three answers per connection. If the evidence already gives a clear enough picture, or a question would add little, the interview can end without asking anything.</p>
       </li>
 
       <li>
         <p class="pg-kicker">10</p>
-        <h2 class="pg-head">Where the dictionary came from</h2>
-        <p>No vocabulary is typed in. Every term arrives from a rule, and named examples are acceptance tests for the rule rather than rows.</p>
-        <p>Whole domains are imported from Wikidata under CC0: a class is walked by instance-of and subclass-of, depth governed by a sitelink floor that states notability as a number the source itself gives. Identity fences keep a walk honest; countries as cultures need an ISO code or a literal instance statement, or a Roman province arrives as a culture. Official short names are read through statement nodes so "China" is not hidden behind a preferred-rank label.</p>
-        <p>Creators are minted from music libraries as they are met. Authored imports carry the decade-by-genre grid whole. YouTube channels enter as stable identities from their ids. Every term enters one dictionary with a family, an origin and, per hub, at most one placement, and any number of hubs: genre and a person's world, a work and a movement.</p>
+        <h2 class="pg-head">Four ways to answer</h2>
+        <p>Consider the statement “I play chess.” Each answer has a distinct effect on the interview.</p>
+        <p><b>Yes</b> confirms the statement. <b>Favourite</b> confirms it once and tells Written that it matters especially to you.</p>
+        <p><b>No</b> rejects this particular statement. You can still enjoy watching a match, collecting chess sets or following a player.</p>
+        <p><b>Skip</b> leaves it open. The interview moves on to another subject. Your silence carries no vote either way.</p>
       </li>
 
       <li>
         <p class="pg-kicker">11</p>
-        <h2 class="pg-head">How a term is minted</h2>
-        <p>The authority order is structural, never arithmetic: model-proposed provisional, displayable suggestion, the person's keep or edit, catalogue mint, confirmed mapping evidence, scorer, assertion.</p>
-        <p>A kept term enters the governed minting transaction. It is checked for collision against existing concepts and aliases, allocated one global identity, given redirects from the labels that reached it, and thereafter resolved deterministically. Future occurrences never make a second model call and never produce a duplicate concept.</p>
-        <p>When the system sees a work it asks first whether there is a franchise: registered, it links; clearly present and absent, it mints through the franchise lane. Most works have none and the answer is usually no; the ask is mandatory. Identity mints; weight measures. A term whose identity is still ambiguous is never minted globally and never merged across people.</p>
+        <h2 class="pg-head">A conversation with branches</h2>
+        <p>After a Yes, a follow-up about playing in person might become useful. After a No, it would be odd to ask about your favourite place to play.</p>
+        <p>Sol proposes the questions and the route each answer takes. The software checks every route before the deck opens. A question that depends on an earlier Yes must stay out of reach when you answer No.</p>
+        <p>The phone can then follow the selected route locally. An answer may change our confidence in another idea. That other idea still needs support of its own.</p>
       </li>
 
       <li>
         <p class="pg-kicker">12</p>
-        <h2 class="pg-head">Scoring and the revision</h2>
-        <p>The scorer computes, per person, an assertion per concept from accepted mapping evidence. Weights depend on source and action, and independence is counted by group, so two calendars agreeing is one diary reached twice, not two witnesses. Four confidence domains are kept apart and never collapsed into one number.</p>
-        <p>A run's identity is the person, the revision, the ontology version, the resolver and the scorer. Deploying code re-scores nothing; a new distillation, a new ontology version or a new model id does. The revision means which version of the inputs the scores were computed against. It moves when the inputs move, when a suppression redistributes weight, and not when a state changes. It is monotonic and never walked back, so a page goes blank rather than stale.</p>
-        <p>Inferred assertions retire on disconnect and revive on reconnection. What a person typed is a declared assertion and survives.</p>
+        <h2 class="pg-head">The Personality review</h2>
+        <p>Individual connections offer narrow views. In the final research stage, called Personality, Sol can consider eligible observations from different sources together with answers you’ve already given.</p>
+        <p>Imagine a language course on your calendar and a library of recordings in that language. Together they might suggest that music is part of how you learn. You could also have loved those songs for years before taking the class.</p>
+        <p>A new interpretation needs independent support across connections. This interview allows up to eight answers. Fitness information stays separate.</p>
       </li>
 
       <li>
         <p class="pg-kicker">13</p>
-        <h2 class="pg-head">Reciprocal editing</h2>
-        <p>Every term on a person's page can be kept, edited, or struck off with a reason. The tap is immediate: a strike suppresses the proposal for that person now. It is also an append-only event, and the event teaches the system.</p>
-        <p>A review is priced in log-odds across six supervision domains: the person's affinity, the identity route, the classification root and parent, the predicate route, and the source-action route. A keep is +2.00 on affinity and +1.20 on identity. A strike for wrong entity is −2.00 on identity and only −0.50 on affinity. An edit counts the original proposal as a negative and is never a model success. Restore re-pends and erases nothing.</p>
-        <p>Labels aggregate per stratum, most specific first, backing off until support is met, one vote per person per revision. A Beta(4,4) posterior becomes a multiplier clamped to 0.5–1.5, active only past five distinct people and ten labelled cards, and released as an immutable versioned calibration.</p>
+        <h2 class="pg-head">Changing your mind</h2>
+        <p>Perhaps you played every week last winter, and now you only watch. A photograph from January can still be accurate long after a sentence in your profile has gone stale.</p>
+        <p>In the private review tools, Memories groups statements by subject so you can look at the supporting details and correct the one that’s wrong. Rejecting “I play chess” leaves “I follow chess” available for separate review.</p>
+        <p>An explicit correction takes priority over an indirect clue while it applies. Undoing a correction can affect future analysis.</p>
       </li>
 
       <li>
         <p class="pg-kicker">14</p>
-        <h2 class="pg-head">Introductions</h2>
-        <p>Who a person sees is decided by a server-owned function, not the client. It filters on eligibility and on the viewer's own preferences, is rate-limited, and returns each card with the terms permitted on the matching surface. Any client holding the same anonymous key would get the same answer, which is the point.</p>
-        <p>The matching surface may use a term and may never name it; naming a person's term to another person is a separate surface with its own grant. A term inferred from one source alone never crosses to another person on that source's strength alone.</p>
-        <p>The dynamic profile is the same representation read against the reader: a person with many interests is shown to a violinist with the violin first. The line on a card, the profile a match reads and the icebreaker in a thread are three surfaces over one representation, each with its own gate. School and bio sit behind a function that returns nothing to anyone without a live invitation or a conversation.</p>
+        <h2 class="pg-head">What stays private</h2>
+        <p>Written makes separate decisions about what can inform a suggestion, what can be named and what can be explained to someone else. A private observation can help you recognize an interest without appearing on a dating card.</p>
+        <p>The interview described here runs in a separate research setting. It has no matching or profile publishing step. The next two chapters explain the dating app’s introduction design.</p>
+        <p>For details about optional AI assistance and what each connection can share, see <a href="/en-us/privacy/#optional-ai">Written’s Privacy Policy</a>.</p>
       </li>
 
       <li>
         <p class="pg-kicker">15</p>
-        <h2 class="pg-head">Icebreakers</h2>
-        <p>An icebreaker has three parts: a bridge, a specific, and a verb. The bridge is a concept both people reach. The specific is the partner's own term under that bridge. The verb is chosen by the app in the reader's language. You both like anime; she is the one who loves One Piece.</p>
-        <p>The bridge is computed as a dyad alignment between two people's assertions: for each shared parent, the viewer's term under it and the partner's, with graph distance, relation distance, embedding distance, transported mass, specificity and information value recorded alongside the path that reached it. Specificity and information value rank a named artist above a container, and stop a bridge so general that agreeing on it says nothing.</p>
-        <p>A dyad is computed only for an authorised pair. The sentence differs per reader and the version shown to one is never shown to the other. It is generated once at match time and never recomputed behind a conversation.</p>
+        <h2 class="pg-head">Two readers, two profiles</h2>
+        <p>Say you follow chess and love live jazz. One reader follows the same tournament. Another listens to a pianist you’ve seen three times. Either detail could be a natural place to begin.</p>
+        <p>The profile composer first looks for an exact interest in common, then a shared category. It can also draw on your own strongest eligible interests. It builds a pool of up to six lines, with room for different subjects.</p>
+        <p>The feed can rotate the lines it shows. That gives both readers a chance to see something familiar about the same person.</p>
       </li>
 
       <li>
         <p class="pg-kicker">16</p>
-        <h2 class="pg-head">Privacy as structure</h2>
-        <p>Rules live in Postgres, not in which buttons exist. The semantic schema has row-level security on and no policies; access is decided by role grants and security-definer functions. Only three tables are readable about another person, and each has an argument.</p>
-        <p>Health takes the same path as every source, but biological sex is refused at the wire by a per-row rule and never leaves the phone. Calendar titles are evidence and never appear in any projection another person can reach. Filed evidence expires at thirty days for every source, by a daily sweep. Blocking is enforced in triggers and functions rather than policies, because the blocked person must not be able to ask whether they are blocked.</p>
-        <p>A deletion names both schemas or it is not finished. Account deletion is verified by running it, not by inspection, because a guard that refuses a cascade is invisible until the day someone leaves.</p>
+        <h2 class="pg-head">The first message</h2>
+        <p>Back at the table in Forest Park, our two strangers have a subject in common. One remembers a game that ended with a second on the clock. The other watched it unfold over breakfast.</p>
+        <p>A conversation suggestion can draw on the shared subject and offer each person a different way in. It sits above the chat. You choose whether to use it and what, if anything, to send.</p>
+        <p>“Did you see that ending?” is a very small question. It works because both people have a story to tell.</p>
       </li>
 
       <li>
         <p class="pg-kicker">17</p>
-        <h2 class="pg-head">What has been measured</h2>
+        <h2 class="pg-head">What we tested</h2>
+        <p>In a December 2026 simulation, we ran the research interview on one approved set of records. We used simulated answers and replayed the possible routes on the phone software.</p>
         <dl class="pg-facts">
-          <dt>90%</dt><dd>of model extractions accepted after offset repair; 9% without it.</dd>
-          <dt>7.3–8.0</dt><dd>items a second per A100, prefix cached, one call per item.</dd>
-          <dt>14,501</dt><dd>mentions from 5,387 items in about three minutes per shard.</dd>
-          <dt>4.7% → 3.0%</dt><dd>misassignment on a 200-term authored holdout after cross-hub placement; anchor incongruence 8.2% → 2.2%.</dd>
-          <dt>100 of 1,208</dt><dd>rows appended on a real second distillation, zero duplicates.</dd>
-          <dt>629 of 649</dt><dd>mentions misfiled in the release that taught the family-root rule; zero after the map was pinned.</dd>
-          <dt>0.5–1.5</dt><dd>the bound on any calibration multiplier, so feedback alone cannot silence or amplify a stratum into a different product.</dd>
+          <dt>12</dt><dd>connections, followed by a separate Personality review</dd>
+          <dt>21</dt><dd>distinct questions across the interviews</dd>
+          <dt>280</dt><dd>answer paths checked in replay</dd>
+          <dt>850</dt><dd>simulated taps across those paths</dd>
         </dl>
+        <p>These checks tell us whether the interview works as designed. We still need people to tell us how well the descriptions fit them.</p>
       </li>
 
       <li class="book-back">
         <span class="book-cover-mark" role="img" aria-label="Written"></span>
         <p class="book-back-line">Don’t write, be Written.</p>
       </li>
-
     </ol>
-  </section>
-
+</section>
 </main>
-
-<footer class="foot" data-banner="dark">
-  <div class="wrap foot-inner">
-    <span class="foot-mark" role="img" aria-label="Written"></span>
-    <p class="foot-legal">© 2026 Written Inc.</p>
-  </div>
+<footer>
+ <div class="footer-logo">
+ <a href="/en-us/" aria-label="Written home"><span aria-hidden="true" class="logo">ritten</span></a>
+ <button class="watch" aria-haspopup="dialog">Play intro <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></button>
+ </div>
+ <nav aria-label="Company"><h3>Company</h3>
+  <a href="#thesis">Thesis</a>
+  <a href="/en-us/careers/">Openings</a>
+  <a href="/en-us/support/">Contact us</a>
+ </nav>
+ <nav aria-label="Resources"><h3>Resources</h3>
+  <a href="/en-us/#lab">Written Lab</a>
+  <a href="/en-us/#stories">Stories</a>
+  <a href="/en-us/support/#safety">Safety</a>
+ </nav>
+ <nav aria-label="Legal"><h3>Legal</h3>
+  <a href="/en-us/terms/">Terms</a>
+  <a href="/en-us/privacy/">Privacy Policy</a>
+  <a href="/en-us/cookies/">Cookie Policy</a>
+ </nav>
+ <p class="legal">© 2026 Written Inc.</p>
 </footer>
-
+<dialog class="intro" aria-label="Written intro">
+ <form method="dialog"><button aria-label="Close intro" autofocus>×</button></form>
+ <img alt="Written — let your love story be Written" width="600" height="600" data-src="/assets/intro.webp">
+</dialog>
 </body>
 </html>
