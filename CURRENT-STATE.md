@@ -1,10 +1,10 @@
 # Written — current state
 
-Updated 2027-01-01 17:39 UTC · Branch `main` · PetSmart website release based on `f1ec8628`.
+Updated 2027-01-01 22:48 UTC · Branch `main` · Homepage navigation update based on `d731dfba`.
 
 **[PetSmart](web/en-us/index.html#level-pets) · January 1.** The [privacy notice](web/en-us/privacy/index.html) and [technical book](web/en-us/ontology/index.html) describe one-time sign-in in supported student builds. The three-source picker passed Chrome and WebKit checks at 12 widths. The iPhone has the signed local student preview 1.0.2 (99) with this importer. App changes are uncommitted. WebKit fixtures, student review and worker tests passed. Live account import remains unverified. No TestFlight upload.
 
-**[Written website](web/README.md) · January 1.** Verified [Inside Written](https://written-stl.com/en-us/ontology/#book-2) at `75cfd2c1` on the live site. Chrome and WebKit passed all 49 pages at 12 widths each. Homepage v25 and the technical edition are unchanged by the careers release.
+**[Written website](web/README.md) · January 1.** Removed the homepage Written Lab section and links in the homepage, reader and careers navigation. Profiles now leads directly into Stories. Local Chrome and WebKit checks passed on all three pages at five widths, including the mobile Stories link. The v25 film, [Inside Written](web/en-us/ontology/index.html#book-2) and careers listing content are unchanged. Verify production after deployment.
 
 **[Careers](web/en-us/careers/index.html) · January 1.** Six color placeholders rotate every 4.35 seconds in a Stories postcard stack. Local Chrome and WebKit passed autoplay, controls, role filters and 17 widths. Verified the six application headings without submissions. The [application form](web/en-us/careers/apply/index.html) and its script remain unchanged. Verify the live listing and role links after deployment.
 
