@@ -3,102 +3,194 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f7f8f4">
 <title>Careers — Written</title>
-<meta name="description" content="Open roles at Written, across Engineering and Marketing.">
-<meta name="theme-color" content="#F3EFE9">
+<meta name="description" content="Explore open roles in engineering and marketing at Written.">
 <link rel="canonical" href="https://written-stl.com/en-us/careers/">
 <link rel="icon" href="/assets/w-logo.png" type="image/png">
-<link rel="preload" href="/assets/fonts/Quicksand-Regular.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/styles.css">
+<link rel="preload" href="/assets/fonts/hepta-slab.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="preload" href="/assets/fonts/dm-sans.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="/garden.css">
+<link rel="stylesheet" href="/openings.css">
+<script defer src="/garden.js"></script>
+<script defer src="/openings.js"></script>
 </head>
-<body>
+<body id="top">
+<a class="skip" href="#main">Skip to content</a>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<filter id="clean-mark"><feComponentTransfer><feFuncA type="linear" slope="1.025" intercept="-.025"/></feComponentTransfer></filter>
+<symbol id="arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+<symbol id="chevron" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+<symbol id="shield" viewBox="0 0 24 24"><path d="m12 2 8.5 3v6c0 5-4.5 9-8.5 11-4-2-8.5-6-8.5-11V5Z"/><path d="m8.5 11.5 2.4 2.4 4.6-5"/></symbol>
+<symbol id="lock" viewBox="0 0 24 24"><rect x="4.5" y="10" width="15" height="11.5" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v2"/></symbol>
+<linearGradient id="petal" x1="0%" x2="80%" y1="100%" y2="0%"><stop stop-color="#9b3d32"/><stop offset=".48" stop-color="#d96554"/><stop offset="1" stop-color="#eba26d"/></linearGradient>
+<linearGradient id="back" x1="100%" x2="10%" y1="15%" y2="85%"><stop stop-color="#853748"/><stop offset="1" stop-color="#ce5e55"/></linearGradient>
+<filter id="grain" x="-12%" y="-12%" width="124%" height="124%" color-interpolation-filters="sRGB">
+<feTurbulence type="fractalNoise" baseFrequency=".68" numOctaves="3" seed="72" result="n"/><feColorMatrix in="n" type="saturate" values="0" result="noise"/>
+<feComposite operator="in" in="noise" in2="SourceGraphic" result="wash"/><feBlend mode="soft-light" in="wash" in2="SourceGraphic"/>
+</filter>
+<g id="wing" stroke="#5e3e32" stroke-linejoin="round" stroke-linecap="round">
+<path d="M80 57Q53 45 33 59T34 91Q39 97 44 97Q49 102 54 100Q61 106 66 99C76 101 79 77 80 57Z" fill="url(#back)" stroke-width="1.3"/>
+<path d="M78 58C58 66 36 66 23 60C15 57 19 50 13 44Q8 40 10 34Q6 30 7 24Q3 8 19 10C48 14 68 35 78 58Z" fill="url(#petal)" stroke-width="1.6"/>
+<path d="M76 57Q53 37 14 24M76 58Q48 49 18 50M76 58Q46 45 11 37M76 58Q57 54 30 61M42 34Q36 29 36 17M26 41Q23 34 21 26M45 38Q36 43 19 50M62 53Q54 43 48 25M78 62Q40 73 32 89M78 62Q39 68 23 75M78 62Q51 77 45 96M78 62Q61 80 58 101M78 62Q70 80 69 95" fill="none" opacity=".62" stroke-width="1"/>
+<path d="M9 36Q1 12 13 10Q23 8 39 17Q24 16 22 23Q16 32 9 36M13 44Q22 46 28 44Q25 50 18 51M24 84Q35 92 42 83Q42 94 50 88Q54 97 62 92Q65 98 71 94Q65 104 55 100Q47 101 38 95Q29 95 24 84" fill="#513a31" stroke="none"/>
+<g fill="#f8d6a2" stroke="none"><ellipse cx="13" cy="21" rx="2.7" ry="4"/><circle cx="19" cy="15.5" r="2"/><circle cx="12" cy="29" r="1.6"/><circle cx="37" cy="91" r="2.3"/><circle cx="46" cy="95" r="1.7"/><circle cx="56" cy="97" r="1.6"/></g>
+</g>
+<symbol id="butterfly" viewBox="0 0 160 118">
+<g filter="url(#grain)">
+<use href="#wing" transform="translate(18 4) scale(.77 .97)"/>
+<use href="#wing" transform="translate(160 -1) scale(-1 1.03)"/>
+<g fill="#3f392f"><path d="M79 43Q85 42 83 65L80 89Q75 75 76 57Q75 50 79 43Z"/><circle cx="79.7" cy="41" r="3.5"/></g>
+<path d="M79 44Q76 26 65 21M80 45Q81 24 89 16" fill="none" stroke="#392c21" stroke-width="1.2"/>
+<circle cx="65" cy="21" r="1.6"/><circle cx="89" cy="16" r="1.5"/>
+</g></symbol>
+<symbol id="heart" viewBox="0 0 24 24"><path d="M12 21 4 13C-2 7 6 0 12 6.5 18 0 26 7 20 13Z"/></symbol>
+<symbol id="person" viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M3 22a9 8 0 0 1 18 0"/></symbol>
+<symbol id="flask" viewBox="0 0 24 24"><path d="M8 3h8m-2 0v6l6 10q1 2-2 2H6q-3 0-2-2l6-10V3M7 14c4-2 6 2 10 0"/></symbol>
+<symbol id="mail" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="m3 6 9 8 9-8"/></symbol>
+<symbol id="pin" viewBox="0 0 24 24"><path d="M12 22C10 20 4.5 14 4.5 9.5a7.5 7.5 0 0 1 15 0C19.5 14 14 20 12 22Z"/><circle cx="12" cy="9.5" r="2.7"/></symbol>
 
-<header id="banner">
-  <nav class="banner-inner" aria-label="Primary">
-    <a class="banner-link" href="/en-us/">Home</a>
-    <a class="banner-logo" href="/en-us/" aria-label="Written — home">
-      <span class="banner-mark" role="img" aria-label="Written"></span>
-    </a>
-    <a class="banner-link" href="/en-us/privacy/">Privacy</a>
-  </nav>
+<symbol id="roles" viewBox="0 0 24 24"><rect x="2" y="6.5" width="20" height="14.5" rx="2.5"/><path d="M8 6.5V5A2 2 0 0 1 10 3h4a2 2 0 0 1 2 2v1.5M2 11a24 24 0 0 0 20 0M12 12.9V15"/></symbol>
+<symbol id="engineering-icon" viewBox="0 0 24 24"><path d="m7 6.5-5.5 5.5L7 17.5M17 6.5l5.5 5.5-5.5 5.5M14 4l-4 16"/></symbol>
+<symbol id="marketing-icon" viewBox="0 0 24 24"><path d="M18 3C14 6.5 11.5 8 6 8H4a2 2 0 0 0-2 2v3a2 2 0 0 0 2 2h2c5.5 0 8 1.5 12 5ZM6 8v7l2 6h3l-1.7-5.6M21 9.5q2 2 0 4"/></symbol>
+<symbol id="out" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+</defs></svg>
+
+<aside class="notice">Let your love story be Written<a href="/en-us/#why">Watch the demo <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a></aside>
+<header class="header">
+ <a href="/en-us/" class="brand" aria-label="Written home"><span aria-hidden="true" class="logo">ritten</span></a>
+ <nav aria-label="Main" class="island wide"><a href="/en-us/">Home</a><a href="/en-us/#people">Profiles</a><a href="/en-us/#lab">Written Lab</a><a href="/en-us/#stories">Stories</a><a href="#openings" aria-current="page">Careers</a></nav>
+ <div class="actions">
+  <div class="rightnav island"><a href="/en-us/support/">Support</a><a class="primary" href="mailto:hello@written-stl.com">Contact us</a></div>
+  <button class="toggle" aria-label="Menu" aria-controls="smallnav" aria-expanded="false"><svg viewBox="0 0 20 20" aria-hidden="true" fill="currentColor"><circle cx="5" cy="5" r="1.55"/><circle cx="15" cy="5" r="1.55"/><circle cx="5" cy="15" r="1.55"/><circle cx="15" cy="15" r="1.55"/></svg></button>
+ </div>
+ <nav aria-label="Mobile" id="smallnav" hidden><a href="/en-us/">Home</a><a href="/en-us/#people">Profiles</a><a href="/en-us/#lab">Written Lab</a><a href="/en-us/#stories">Stories</a><a href="#openings" aria-current="page">Careers</a><a href="/en-us/support/">Support</a></nav>
 </header>
 
-<main class="careers">
-  <div class="wrap">
 
-    <div class="careers-head">
-      <p class="eyebrow">Openings</p>
-      <h1>We're hiring.</h1>
+<main id="main">
+ <section aria-labelledby="title" class="opening">
+  <div class="stage">
+   <div class="feature wrap">
+   <div class="hero">
+    <h1 id="title">Work at <span>Written</span></h1>
+    <p class="lede">Help us build a dating app that introduces you the way your best friend would.</p>
+    <div class="hero-actions">
+     <a class="button primary" href="#openings" id="view-all">View 6 openings <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a>
+     <a class="button" href="/en-us/ontology/">How we do it</a>
     </div>
-
-    <section class="team" id="engineering">
-      <div class="team-head">
-        <h2>Engineering</h2>
-        <p class="team-lede">
-          Be involved in building the next generation dating app and connect
-          millions.
-        </p>
-      </div>
-      <div class="roles">
-        <a class="role-row" href="/en-us/careers/apply/?role=android-engineer">
-          <span class="role-title">Android Engineer</span>
-          <span class="role-arrow" aria-hidden="true">&#8599;</span>
-        </a>
-        <a class="role-row" href="/en-us/careers/apply/?role=ios-engineer">
-          <span class="role-title">iOS Engineer</span>
-          <span class="role-arrow" aria-hidden="true">&#8599;</span>
-        </a>
-        <a class="role-row" href="/en-us/careers/apply/?role=backend-engineer">
-          <span class="role-title">Backend Engineer</span>
-          <span class="role-arrow" aria-hidden="true">&#8599;</span>
-        </a>
-        <a class="role-row" href="/en-us/careers/apply/?role=machine-learning-engineer">
-          <span class="role-title">Machine Learning Engineer</span>
-          <span class="role-arrow" aria-hidden="true">&#8599;</span>
-        </a>
-      </div>
-    </section>
-
-    <section class="team" id="marketing">
-      <div class="team-head">
-        <h2>Marketing</h2>
-        <p class="team-lede">
-          We are looking for motivated dreamers to lead and re-imagine online
-          dating.
-        </p>
-      </div>
-      <div class="roles">
-        <a class="role-row" href="/en-us/careers/apply/?role=brand-marketing">
-          <span class="role-title">Brand Marketing</span>
-          <span class="role-arrow" aria-hidden="true">&#8599;</span>
-        </a>
-        <a class="role-row" href="/en-us/careers/apply/?role=art-designer">
-          <span class="role-title">Art Designer</span>
-          <span class="role-arrow" aria-hidden="true">&#8599;</span>
-        </a>
-      </div>
-    </section>
-
-    <a class="doc-back" href="/en-us/">&larr; Back to Written</a>
-
+   </div>
+   <section class="carousel" id="album" aria-label="Team photo album" aria-roledescription="carousel">
+  <ol class="pages" id="postcards">
+    <li class="paper" style="--sheet:#a5bba6" data-at="0" aria-hidden="false">
+      <span class="sr" role="img" aria-label="Blank sage green photo."></span>
+      <div class="postmark" aria-hidden="true">
+        <span class="stamp"><i><svg class="wings perched" viewBox="0 0 160 118" aria-hidden="true"><use href="#butterfly"/></svg></i></span>
+        <svg viewBox="0 0 95 40" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 5q10-6 22 0t22 0t22 0t22 0"/><path d="M2 11q10-6 22 0t22 0t22 0t22 0"/><path d="M2 17q10-6 22 0t22 0t22 0t22 0"/><path d="M2 23q10-6 22 0t22 0t22 0t22 0"/><path d="M2 29q10-6 22 0t22 0t22 0t22 0"/></svg>
+       </div>
+    </li>
+    <li class="paper" style="--sheet:#ebbaa3" data-at="1" aria-hidden="true">
+      <span class="sr" role="img" aria-label="Blank peach photo."></span>
+      <div class="postmark" aria-hidden="true">
+        <span class="stamp"><i><img alt="" src="/assets/garden/sprig.webp"></i></span>
+        <svg viewBox="0 0 95 40" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 5q10-6 22 0t22 0t22 0t22 0"/><path d="M2 11q10-6 22 0t22 0t22 0t22 0"/><path d="M2 17q10-6 22 0t22 0t22 0t22 0"/><path d="M2 23q10-6 22 0t22 0t22 0t22 0"/><path d="M2 29q10-6 22 0t22 0t22 0t22 0"/></svg>
+       </div>
+    </li>
+    <li class="paper" style="--sheet:#a5bfd2" data-at="2" aria-hidden="true">
+      <span class="sr" role="img" aria-label="Blank sky blue photo."></span>
+      <div class="postmark" aria-hidden="true">
+        <span class="stamp"><i><img alt="" src="/assets/garden/warm.webp"></i></span>
+        <svg viewBox="0 0 95 40" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 5q10-6 22 0t22 0t22 0t22 0"/><path d="M2 11q10-6 22 0t22 0t22 0t22 0"/><path d="M2 17q10-6 22 0t22 0t22 0t22 0"/><path d="M2 23q10-6 22 0t22 0t22 0t22 0"/><path d="M2 29q10-6 22 0t22 0t22 0t22 0"/></svg>
+       </div>
+    </li>
+    <li class="paper" style="--sheet:#ebd18e" data-at="-3" aria-hidden="true">
+      <span class="sr" role="img" aria-label="Blank butter yellow photo."></span>
+      <div class="postmark" aria-hidden="true">
+        <span class="stamp"><i><svg class="wings perched mirrored" viewBox="0 0 160 118" aria-hidden="true"><use href="#butterfly"/></svg></i></span>
+        <svg viewBox="0 0 95 40" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 5q10-6 22 0t22 0t22 0t22 0"/><path d="M2 11q10-6 22 0t22 0t22 0t22 0"/><path d="M2 17q10-6 22 0t22 0t22 0t22 0"/><path d="M2 23q10-6 22 0t22 0t22 0t22 0"/><path d="M2 29q10-6 22 0t22 0t22 0t22 0"/></svg>
+       </div>
+    </li>
+    <li class="paper" style="--sheet:#c2b5d0" data-at="-2" aria-hidden="true">
+      <span class="sr" role="img" aria-label="Blank lavender photo."></span>
+      <div class="postmark" aria-hidden="true">
+        <span class="stamp"><i><img alt="" src="/assets/garden/leaf.webp"></i></span>
+        <svg viewBox="0 0 95 40" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 5q10-6 22 0t22 0t22 0t22 0"/><path d="M2 11q10-6 22 0t22 0t22 0t22 0"/><path d="M2 17q10-6 22 0t22 0t22 0t22 0"/><path d="M2 23q10-6 22 0t22 0t22 0t22 0"/><path d="M2 29q10-6 22 0t22 0t22 0t22 0"/></svg>
+       </div>
+    </li>
+    <li class="paper" style="--sheet:#dca1a6" data-at="-1" aria-hidden="true">
+      <span class="sr" role="img" aria-label="Blank rose photo."></span>
+      <div class="postmark" aria-hidden="true">
+        <span class="stamp"><i><svg class="wings perched" viewBox="0 0 160 118" aria-hidden="true"><use href="#butterfly"/></svg></i></span>
+        <svg viewBox="0 0 95 40" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 5q10-6 22 0t22 0t22 0t22 0"/><path d="M2 11q10-6 22 0t22 0t22 0t22 0"/><path d="M2 17q10-6 22 0t22 0t22 0t22 0"/><path d="M2 23q10-6 22 0t22 0t22 0t22 0"/><path d="M2 29q10-6 22 0t22 0t22 0t22 0"/></svg>
+       </div>
+    </li>
+  </ol>
+  <button class="arrow prev" type="button" aria-label="Previous photo" aria-controls="postcards"><svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></button>
+  <button class="arrow next" type="button" aria-label="Next photo" aria-controls="postcards"><svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></button>
+  <div class="controls">
+    <span class="count" aria-hidden="true">1 / 6</span>
+    <button class="rotate" type="button" aria-label="Pause photos" aria-controls="postcards">
+      <svg class="play" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 2v12l10-6Z"/></svg>
+      <svg class="pause" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 2h3v12H4zM9 2h3v12H9z"/></svg>
+    </button>
   </div>
+  <p class="sr announcement" aria-live="polite" aria-atomic="true"></p>
+  <noscript><style>#album button,#album .controls{display:none}</style></noscript>
+</section>
+
+   </div>
+   <nav class="teams wrap" id="openings" aria-label="Filter openings by team">
+    <a href="#openings" data-team="all" aria-current="true"><svg class="icon" aria-hidden="true"><use href="#roles"/></svg>All roles</a>
+    <a href="#engineering" data-team="engineering"><svg class="icon" aria-hidden="true"><use href="#engineering-icon"/></svg>Engineering</a>
+    <a href="#marketing" data-team="marketing"><svg class="icon" aria-hidden="true"><use href="#marketing-icon"/></svg>Marketing</a>
+   </nav>
+  </div>
+ </section>
+ <div class="listings wrap">
+  <p class="sr" role="status" aria-live="polite" id="role-count"></p>
+  <section class="team" id="engineering" aria-labelledby="engineering-title">
+      <div class="team-head"><h2 id="engineering-title">Engineering</h2><p>Build the apps and models that help two people discover a shared love of a band, a book or a weekend ritual.</p></div>
+      <ul class="roles" aria-label="Engineering roles"><li><a class="role" href="/en-us/careers/apply/?role=android-engineer"><span>Android Engineer</span><svg class="icon" aria-hidden="true"><use href="#out"/></svg></a></li>
+<li><a class="role" href="/en-us/careers/apply/?role=ios-engineer"><span>iOS Engineer</span><svg class="icon" aria-hidden="true"><use href="#out"/></svg></a></li>
+<li><a class="role" href="/en-us/careers/apply/?role=backend-engineer"><span>Backend Engineer</span><svg class="icon" aria-hidden="true"><use href="#out"/></svg></a></li>
+<li><a class="role" href="/en-us/careers/apply/?role=machine-learning-engineer"><span>Machine Learning Engineer</span><svg class="icon" aria-hidden="true"><use href="#out"/></svg></a></li>
+</ul>
+    </section>
+  <section class="team" id="marketing" aria-labelledby="marketing-title">
+      <div class="team-head"><h2 id="marketing-title">Marketing</h2><p>Shape how Written looks and sounds through illustrations, campaigns and stories about dating.</p></div>
+      <ul class="roles" aria-label="Marketing roles"><li><a class="role" href="/en-us/careers/apply/?role=brand-marketing"><span>Brand Marketing</span><svg class="icon" aria-hidden="true"><use href="#out"/></svg></a></li>
+<li><a class="role" href="/en-us/careers/apply/?role=art-designer"><span>Art Designer</span><svg class="icon" aria-hidden="true"><use href="#out"/></svg></a></li>
+</ul>
+    </section>
+ </div>
 </main>
-
-<footer class="foot">
-  <div class="wrap foot-inner">
-    <span class="foot-mark" role="img" aria-label="Written"></span>
-    <p class="foot-line">Let your love story be written</p>
-    <p class="foot-legal">
-      <a href="/en-us/privacy/">Privacy</a> ·
-      <a href="/en-us/terms/">Terms</a> ·
-      <a href="/en-us/cookies/">Cookies</a> ·
-      <a href="/en-us/support/">Support</a> ·
-      <a href="mailto:hello@written-stl.com">hello@written-stl.com</a> ·
-      <span>© <span id="year">2026</span> Written</span>
-    </p>
-  </div>
+<footer>
+ <div class="footer-logo">
+ <a href="/en-us/" aria-label="Written home"><span aria-hidden="true" class="logo">ritten</span></a>
+ <button class="watch" aria-haspopup="dialog">Play intro <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></button>
+ </div>
+ <nav aria-label="Company"><h3>Company</h3>
+  <a href="/en-us/ontology/#thesis">Thesis</a>
+  <a href="#openings">Openings</a>
+  <a href="/en-us/support/">Contact us</a>
+ </nav>
+ <nav aria-label="Resources"><h3>Resources</h3>
+  <a href="/en-us/#lab">Written Lab</a>
+  <a href="/en-us/#stories">Stories</a>
+  <a href="/en-us/support/#safety">Safety</a>
+ </nav>
+ <nav aria-label="Legal"><h3>Legal</h3>
+  <a href="/en-us/terms/">Terms</a>
+  <a href="/en-us/privacy/">Privacy Policy</a>
+  <a href="/en-us/cookies/">Cookie Policy</a>
+ </nav>
+ <p class="legal">© 2027 Written Inc.</p>
 </footer>
+<dialog class="intro" aria-label="Written intro">
+ <form method="dialog"><button aria-label="Close intro" autofocus>×</button></form>
+ <img alt="Written — let your love story be Written" width="600" height="600" data-src="/assets/intro.webp">
+</dialog>
 
-<script src="/app.js"></script>
 </body>
 </html>

@@ -1,8 +1,10 @@
 # Written — current state
 
-Updated 2027-01-01 17:10 UTC · Branch `main` · Technical edition based on `f65feee7`.
+Updated 2027-01-01 17:16 UTC · Branch `main` · Careers release based on `75cfd2c1`.
 
-**[Written website](web/README.md) · January 1.** [Inside Written](web/en-us/ontology/index.html#book) replaces the earlier story with 49 technical pages. It distinguishes the student review from Explore and identifies the [experiments](aws/campus/profile/CLAIM-REFERENCES.md#full-interview-results-for-refs-v1) using simulated answers. Local Chrome and WebKit passed all pages at 12 viewport sizes each, 10 chapter destinations, 9 reference targets, zoom, keyboard, deep links and the no-script fallback. Verified mobile page turns over local HTTPS in WebKit. Check the public copy after deployment. The [homepage](web/en-us/index.html#why) v25 demo remains unchanged. Physical iPhone testing remains open.
+**[Written website](web/README.md) · January 1.** Verified [Inside Written](https://written-stl.com/en-us/ontology/#book-2) at `75cfd2c1` on the live site. Chrome and WebKit passed all 49 pages at 12 widths each. Homepage v25 and the technical edition are unchanged by the careers release.
+
+**[Careers](web/en-us/careers/index.html) · January 1.** Six color placeholders rotate every 4.35 seconds in a Stories postcard stack. Local Chrome and WebKit passed autoplay, controls, role filters and 17 widths. Verified the six application headings without submissions. The [application form](web/en-us/careers/apply/index.html) and its script remain unchanged. Verify the live listing and role links after deployment.
 
 **[Student baseline](aws/campus/profile/CLAIM-REFERENCES.md) · [revision 5 live](aws/campus/profile/STUDENT-SOL.md#student-revision-5).** New student interviews use `refs-v1` with full inputs and the existing `breadth-v1` policy. The worker preserves prior answers, streams validated decks and can overlap four Luna requests. A clean export matched the AWS source package and passed 468 offline checks. CloudFormation completed the update. The dispatcher references revision 5 and its schedule is enabled. Keep the current image for rollback and set the generation selector to `0`. The shared $20 cap is unchanged. No pilot or database deployment.
 

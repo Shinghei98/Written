@@ -6,9 +6,14 @@ The public files live in `web/`. Run `wrangler dev` from the repo root to test
 the real routes and video seeking. No client build step is required. The
 Cloudflare project for main deploys the Worker named `written`.
 
-- The homepage and How we do it share `garden.css` and `garden.js`. Their own
-  styles and interactions live in `home.*` and `how.*`. Support, legal and
-  careers continue using `styles.css` and `app.js`.
+- The homepage, How we do it and careers listing share `garden.css` and
+  `garden.js`. Their page-specific files are `home.*`, `how.*` and `openings.*`.
+  Support, legal and the application form continue using `styles.css` and `app.js`.
+- The six color cards in `en-us/careers/index.html` rotate every 4.35 seconds.
+  Replace each placeholder span with an image of class `photo` and descriptive
+  alt text when team photos are approved. Keep the postmarks. Maintain role
+  links against the application form’s role list in `careers.js` and check the
+  opening count, filters and application headings whenever listings change.
 - Edit the ordered list in `en-us/ontology/index.html` for the book. Maintain
   the cover, contents numbers, chapter order and back cover together. *Inside
   Written* has 49 pages and 10 contents links. Keep the page references in
