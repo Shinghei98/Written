@@ -1,8 +1,8 @@
 # Written — current state
 
-Updated 2027-01-01 06:28 UTC · Branch `main` · Homepage film release on the student baseline at `73c987e7`.
+Updated 2027-01-01 06:40 UTC · Branch `main` · Homepage 1080p release based on `9b81a692`.
 
-**[Written website](web/README.md) · January 1.** The [homepage player](web/en-us/index.html#why) uses the *If They Knew You* v21 web export of `Written_Demo.mp4`, its own poster and the matching English subtitles. Local desktop and mobile Chrome checks passed playback, captions, forward and backward seeking, the updated three likes and the replay control. [Byte checks](tools/test_site_video.mjs) passed. Verify these on the public domain after deployment. The [book](web/en-us/ontology/index.html#book) and the five labeled fictional postcards are unchanged.
+**[Written website](web/README.md) · January 1.** The [homepage](web/en-us/index.html#why) uses a 1920×1080, 30 fps web export of `Written_Demo.mp4` v21 (22,967,991 bytes, 1.8% smaller than 720p). The line below the player is removed. The poster, on-demand playback and 35 English subtitle cues remain. Local desktop and mobile-sized Chrome checks confirmed no MP4 request before Play, 1080p playback, seeking and replay. [Range checks](tools/test_site_video.mjs) passed. Verify the production player after deployment.
 
 **[Student baseline](aws/campus/profile/CLAIM-REFERENCES.md) · [revision 5 live](aws/campus/profile/STUDENT-SOL.md#student-revision-5).** New student interviews use `refs-v1` with full inputs and the existing `breadth-v1` policy. The worker preserves prior answers, streams validated decks and can overlap four Luna requests. A clean export matched the AWS source package and passed 468 offline checks. CloudFormation completed the update. The dispatcher references revision 5 and its schedule is enabled. Keep the current image for rollback and set the generation selector to `0`. The shared $20 cap is unchanged. No pilot or database deployment.
 
