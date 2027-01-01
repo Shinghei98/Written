@@ -45,6 +45,13 @@
 .player video{display:block;width:100%;height:100%;object-fit:contain}
 .player video:focus-visible,.play-film:focus-visible{outline:3px solid var(--white);outline-offset:-5px}
 .play-film{position:absolute;inset:0;display:flex;align-items:flex-end;justify-content:space-between;color:white;gap:12px;padding:clamp(12px,1.5vw,22px);background:linear-gradient(transparent 64%,#0e0c0991);font-size:16px;font-weight:520}
+.play-film:disabled{cursor:progress}
+.film-help{position:absolute;inset:0;background:#15130ee8;color:#fff;display:flex;flex-wrap:wrap;align-content:center;align-items:center;justify-content:center;gap:8px 16px;padding:12px;text-align:center}
+.film-status{flex:100%;font-size:16px}
+.film-retry,.film-help a{display:inline-flex;align-items:center;min-height:44px;font-size:15px}
+.film-retry{background:#fff;color:var(--ink);padding:0 16px;border-radius:4px;font-weight:520}
+.film-help a{text-decoration:underline;text-underline-offset:4px}
+.film-help :focus-visible{outline:2px solid white;outline-offset:3px}
 .play-film span{min-height:44px;display:flex;gap:9px;align-items:center;justify-content:center;border:1px solid #fffc;background:var(--white);color:var(--ink);border-radius:4px;padding:8px 15px;transition:background .16s}
 .play-film:hover span{background:#e1eedf}
 .play-film time{margin:auto 0 10px;text-shadow:0 1px 5px #000;font-size:14px;font-variant-numeric:tabular-nums}

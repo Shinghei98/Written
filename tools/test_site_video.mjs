@@ -35,3 +35,26 @@ for (const [range, start, end] of [
     assert.ok(bytes.subarray(start, end+1).equals(actual), 'Video bytes differ');
   }
 }
+
+// Also verify each request used by native HLS playback against the packaged bytes.
+const html = await readFile(new URL('../web/en-us/index.html', import.meta.url), 'utf8');
+const stream = html.match(/data-stream="([^"]+)"/)[1];
+const manifest = new URL('../web' + stream, import.meta.url);
+const playlist = await readFile(manifest, 'utf8');
+const files = [
+  manifest.pathname.split('/').pop(),
+  playlist.match(/#EXT-X-MAP:URI="([^"]+)"/)[1],
+  ...playlist.split('\n').filter(line => line.endsWith('.m4s')),
+];
+assert.ok(files.length > 2 && playlist.includes('#EXT-X-ENDLIST'));
+const mediaURL = new URL(stream, url);
+for (let i = 0; i < files.length; i += 4) {
+  await Promise.all(files.slice(i, i + 4).map(async name => {
+    const res = await fetch(new URL(name, mediaURL), {signal: AbortSignal.timeout(30000)});
+    assert.equal(res.status, 200, name);
+    if (name.endsWith('.m3u8')) assert.match(res.headers.get('content-type'), /mpegurl/i);
+    const expected = await readFile(new URL(name, manifest));
+    assert.ok(expected.equals(Buffer.from(await res.arrayBuffer())), name + ' differs');
+  }));
+}
+console.log('HLS manifest, initialization file and', files.length - 2, 'segments match.');

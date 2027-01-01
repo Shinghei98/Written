@@ -1,24 +1,66 @@
 (() => {
  const get = selector => document.querySelector(selector);
  const header=get('.header');
- // Keep native controls as the fallback and load the movie on demand.
- const film=get('#demo'), startFilm=get('.play-film');
+ // Wait for the clock to move. A play event can fire while iOS is still at 0:00.
+ const film=get('#demo'), startFilm=get('.play-film'), retry=get('.film-retry');
+ const help=get('.film-help'), playStatus=get('.film-status');
+ const mp4=film.getAttribute('src');
+ const stream=film.canPlayType('application/vnd.apple.mpegurl') && film.dataset.stream;
+ let useStream=Boolean(stream), playTimer, attempt=0;
  film.controls=false;
  startFilm.hidden=false;
- function showControls(){
+
+ function offerRetry(message){
+   clearTimeout(playTimer);
+   startFilm.hidden=true;
+   help.hidden=false;
+   playStatus.textContent=message;
+ }
+ function failed(){
+   offerRetry('The video couldn’t play.');
+ }
+ function watchStartup(){
+   clearTimeout(playTimer);
+   playTimer=setTimeout(()=>offerRetry('The video is taking a while to load.'),8000);
+ }
+ function playFilm(){
+   const id=++attempt;
+   // Set the source and play within the same tap. No stream requests on page load.
+   const url=useStream ? stream : mp4;
+   if(film.getAttribute('src')!==url) film.src=url;
+   else if(id>1 || film.error) film.load();
+   help.hidden=true;
+   startFilm.disabled=true;
+   startFilm.hidden=false;
+   startFilm.querySelector('span').hidden=true;
+   startFilm.querySelector('.loading').hidden=false;
+   watchStartup();
+   film.play().catch(()=>{if(attempt===id) failed()});
+ }
+ startFilm.addEventListener('click',playFilm);
+ retry.addEventListener('click',()=>{
+   if(stream)useStream=!useStream;
+   playFilm();
+ });
+ film.addEventListener('error',failed);
+ film.addEventListener('waiting',()=>{if(!film.paused)watchStartup()});
+ film.addEventListener('timeupdate',()=>{
+   if(film.paused || film.seeking || film.currentTime<=0)return;
+   clearTimeout(playTimer);
+   if(startFilm.hidden && help.hidden)return;
    film.controls=true;
    startFilm.hidden=true;
- }
- film.addEventListener('play',showControls);
- startFilm.addEventListener('click',()=>{
-   showControls();
-   film.focus({preventScroll:true});
-   film.play().catch(()=>{ film.controls=true; });
+   help.hidden=true;
+   if(document.activeElement===document.body)film.focus({preventScroll:true});
  });
  film.addEventListener('ended',()=>{
+   clearTimeout(playTimer);
    if(!document.fullscreenElement && !film.webkitDisplayingFullscreen){
      film.controls=false;
+     startFilm.disabled=false;
      startFilm.hidden=false;
+     startFilm.querySelector('span').hidden=false;
+     startFilm.querySelector('.loading').hidden=true;
    }
  });
 

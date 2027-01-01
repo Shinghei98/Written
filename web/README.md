@@ -18,6 +18,16 @@ Cloudflare project for main deploys the Worker named `written`.
   to support seeking. Only the MP4 is routed first to [site-video.mjs](../site-video.mjs).
   For a replacement film, refresh the export, captions, poster, duration and
   the fallback byte length there. Keep individual assets under 25 MiB.
+- The player requests native HLS on Play where available. It offers an MP4
+  retry if playback fails or the clock stalls for eight seconds. Package a
+  new export with `sh tools/package_site_video.sh v22-hls` from the repo
+  root, using a fresh directory each time. Set the homepage's `data-stream`
+  to its `stream.m3u8` path. The packager uses FFmpeg with stream copy.
+  Commit the new segments alongside the MP4. The previous folder can be
+  retired once clients using the previous HTML have aged out.
+- With Playwright and its WebKit and Chromium browsers installed, run
+  `node tools/test_site_player.cjs http://127.0.0.1:8787` to check normal
+  startup, an unresolved play request, rejection, and recovery.
 - Run `node tools/test_site_video.mjs http://127.0.0.1:8787` against the local
   server, then repeat with `https://written-stl.com` after deployment. Check
   `/en-us/#why` and `/en-us/ontology/#book` on phone and desktop.
