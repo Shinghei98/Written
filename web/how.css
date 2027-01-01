@@ -102,7 +102,6 @@ footer a:hover{text-decoration:underline;text-underline-offset:3px}
 .folio{position:relative;flex:none;width:var(--leaf);aspect-ratio:5/7;container-type:inline-size;isolation:isolate;color:#272520;background:#fffef8;border-radius:3px;overflow:hidden}
 .leaf-text{position:absolute;inset:0;background:transparent;font-size:3.19cqw;line-height:1.4;padding:7.6cqw 7.5cqw 7.9cqw;text-align:left;overflow-wrap:anywhere;overflow:auto;scrollbar-width:thin}
 .leaf-text a,.book-pages a,.standouts-grid a{color:var(--garden);text-decoration:underline;text-underline-offset:.14em}
-.pg-facts+p{margin-top:.9em}
 .leaf-text>p{margin:0 0 .85em;text-wrap:wrap}
 .leaf-text>p:last-child{margin:0}
 .leaf-text .pg-kicker,.pg-kicker{font:570 1em/1.35 var(--sans);color:var(--garden);margin:0 0 .96em}
@@ -115,9 +114,14 @@ footer a:hover{text-decoration:underline;text-underline-offset:3px}
 .pg-toc button:focus-visible{outline-offset:0}
 .pg-toc button:hover,.pg-toc button:focus-visible{background:#e7efe1;color:#274334}
 .pg-toc b{font-weight:600;color:var(--garden)}
-.pg-facts{display:grid;grid-template-columns:auto 1fr;gap:.78em 1.15em;margin:0;font-size:.99em}
+.pg-facts{display:grid;grid-template-columns:auto 1fr;gap:.78em 1.15em;margin:0 0 .9em;font-size:.99em}
 .pg-facts dt{font-weight:640;color:var(--garden);font-variant-numeric:tabular-nums}
 .pg-facts dd{margin:0}
+.pg-answers dt{white-space:nowrap}
+.pg-quote{font:430 1.26em/1.28 var(--slab);letter-spacing:-.02em;color:var(--garden);text-wrap:pretty}
+.pg-entry{padding:.65em 0 .75em;border-block:1px solid var(--line)}
+.leaf-text>.pg-entry:has(+.pg-entry){margin-bottom:0;border-bottom:0}
+.pg-entry b{display:block;color:var(--garden);font-size:.82em;letter-spacing:.04em;font-weight:620;margin-bottom:.3em}
 .folio:after{content:attr(data-page);color:var(--secondary);position:absolute;bottom:2.5cqw;left:0;right:0;font-size:2.44cqw;line-height:1;text-align:center;pointer-events:none}
 .folio:before{content:"";position:absolute;inset:0;pointer-events:none;z-index:2}
 .binding.two>.folio:first-child{border-radius:4px 0 0 4px}

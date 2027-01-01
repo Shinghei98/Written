@@ -1,8 +1,8 @@
 # Written — current state
 
-Updated 2027-01-01 09:10 UTC · Branch `main` · How we do it copy based on `9da6a70f`.
+Updated 2027-01-01 09:18 UTC · Branch `main` · January book edition based on `26a10ede`.
 
-**[Written website](web/README.md) · January 1.** The [How we do it](web/en-us/ontology/index.html#book) headline and back cover read “Stop writing, be Written.” Chrome and WebKit passed all 21 pages, contents links and the headline at 12 viewport sizes. Verify the public copy after deployment. The [homepage](web/en-us/index.html#why) v25 demo was verified at `9da6a70f` with HLS and MP4. Physical iPhone playback remains unverified.
+**[Written website](web/README.md) · January 1.** The [How we do it](web/en-us/ontology/index.html#book) headline and back cover read “Stop writing, be Written.” The January edition follows one fictional example through Grow, the student interview and Memories. Explore remains separate from the student review. The [804-path replay](aws/campus/profile/CLAIM-REFERENCES.md#full-interview-results-for-refs-v1) used simulated answers. Chrome and WebKit passed all 21 pages, contents links and the headline at 12 viewport sizes. The portable HTML, mobile zoom controls and text fallback were checked locally. Verify the public copy after deployment. The [homepage](web/en-us/index.html#why) v25 demo was verified at `9da6a70f` with HLS and MP4. Physical iPhone playback remains unverified.
 
 **[Student baseline](aws/campus/profile/CLAIM-REFERENCES.md) · [revision 5 live](aws/campus/profile/STUDENT-SOL.md#student-revision-5).** New student interviews use `refs-v1` with full inputs and the existing `breadth-v1` policy. The worker preserves prior answers, streams validated decks and can overlap four Luna requests. A clean export matched the AWS source package and passed 468 offline checks. CloudFormation completed the update. The dispatcher references revision 5 and its schedule is enabled. Keep the current image for rollback and set the generation selector to `0`. The shared $20 cap is unchanged. No pilot or database deployment.
 

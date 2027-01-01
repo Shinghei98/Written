@@ -10,9 +10,13 @@ Cloudflare project for main deploys the Worker named `written`.
   styles and interactions live in `home.*` and `how.*`. Support, legal and
   careers continue using `styles.css` and `app.js`.
 - Edit the ordered list in `en-us/ontology/index.html` for the book. Maintain
-  the cover, contents numbers, chapter order and back cover together. Check
-  the [research baseline](../aws/private_sol/BREADTH.md) separately from
-  deployed features. The five homepage cards are explicitly fictional.
+  the cover, contents numbers, chapter order and back cover together. Jane’s
+  story is fictional. Check [Grow and Memories](../aws/campus/profile/STUDENT-SOL.md),
+  the [ontology](../docs/WRITTEN-ONTOLOGY.md) and the
+  [student replay results](../aws/campus/profile/CLAIM-REFERENCES.md#full-interview-results-for-refs-v1)
+  before updating the interview. The student review does not publish a
+  discovery card. Check [Explore](../Written/Services/BioComposer.swift) and
+  [line rotation](../Written/Services/DiscoveryFeed.swift) separately.
 - `assets/demo/` contains the web export of *If They Knew You*, its poster
   and English captions. The host needs [byte ranges](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/#range-requests)
   to support seeking. Only the MP4 is routed first to [site-video.mjs](../site-video.mjs).
