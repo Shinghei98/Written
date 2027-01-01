@@ -1,8 +1,8 @@
 # Written — current state
 
-Updated 2027-01-01 08:23 UTC · Branch `main` · Homepage v24 release based on `9b15182b`.
+Updated 2027-01-01 08:39 UTC · Branch `main` · Homepage v25 release based on `b9c33d8c`.
 
-**[Written website](web/README.md) · January 1.** The [homepage](web/en-us/index.html#why) serves v24 of `Written_Demo.mp4` at 1080p30 with its new birthday scene and 34 retimed captions. Apple browsers with native HLS use the new stream. Others use the MP4, since Chrome failed a reverse seek with HLS in v21 and v24. Local [media checks](tools/test_site_video.mjs) and [player checks](tools/test_site_player.cjs) passed startup, backward seeking and simulated recovery in WebKit and Chrome. Verify production and the affected iPhone.
+**[Written website](web/README.md) · January 1.** The [homepage](web/en-us/index.html#why) uses v25 at 1080p30. The birthday scene keeps the handheld movement without the added blur. All 34 captions and the poster are unchanged. Native Apple playback uses the v25 HLS stream. Other browsers use the MP4. Local [media checks](tools/test_site_video.mjs) matched the MP4 and all 43 segments. [Player checks](tools/test_site_player.cjs) passed playback, recovery and backward seeking in WebKit and Chrome. Verify the live assets and playback on a physical iPhone.
 
 **[Student baseline](aws/campus/profile/CLAIM-REFERENCES.md) · [revision 5 live](aws/campus/profile/STUDENT-SOL.md#student-revision-5).** New student interviews use `refs-v1` with full inputs and the existing `breadth-v1` policy. The worker preserves prior answers, streams validated decks and can overlap four Luna requests. A clean export matched the AWS source package and passed 468 offline checks. CloudFormation completed the update. The dispatcher references revision 5 and its schedule is enabled. Keep the current image for rollback and set the generation selector to `0`. The shared $20 cap is unchanged. No pilot or database deployment.
 
