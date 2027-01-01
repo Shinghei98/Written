@@ -10,8 +10,9 @@ Cloudflare project for main deploys the Worker named `written`.
   styles and interactions live in `home.*` and `how.*`. Support, legal and
   careers continue using `styles.css` and `app.js`.
 - Edit the ordered list in `en-us/ontology/index.html` for the book. Maintain
-  the cover, contents numbers, chapter order and back cover together. Jane’s
-  story is fictional. Check [Grow and Memories](../aws/campus/profile/STUDENT-SOL.md),
+  the cover, contents numbers, chapter order and back cover together. *Inside
+  Written* has 49 pages and 10 contents links. Keep the page references in
+  the reading guide current. Examples use synthetic data. Check [Grow and Memories](../aws/campus/profile/STUDENT-SOL.md),
   the [ontology](../docs/WRITTEN-ONTOLOGY.md) and the
   [student replay results](../aws/campus/profile/CLAIM-REFERENCES.md#full-interview-results-for-refs-v1)
   before updating the interview. The student review does not publish a

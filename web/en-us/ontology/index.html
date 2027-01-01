@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f7f8f4">
 <title>How we do it — Written</title>
-<meta name="description" content="Follow Jane through Grow and Personality. See how Written weighs clues from different apps, asks better questions and finds common ground for an introduction.">
+<meta name="description" content="Read Inside Written, a technical guide to our profile engine. Explore how we connect apps, check evidence, ask questions and choose introductions.">
 <link rel="canonical" href="https://written-stl.com/en-us/ontology/">
 <link rel="icon" href="/assets/w-logo.png" type="image/png">
 <meta property="og:title" content="How we do it — Written">
-<meta property="og:description" content="Follow Jane through Grow and Personality. See how Written weighs clues from different apps, asks better questions and finds common ground for an introduction.">
+<meta property="og:description" content="Read Inside Written, a technical guide to our profile engine. Explore how we connect apps, check evidence, ask questions and choose introductions.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://written-stl.com/en-us/ontology/">
 <meta property="og:image" content="https://written-stl.com/assets/painter-1440.webp">
@@ -237,7 +237,7 @@
       </ul>
     </div>
 </section>
-<section id="book" aria-label="How Written gets to know you" class="book">
+<section id="book" aria-label="Inside Written" class="book">
  <div class="library" hidden>
   <div aria-hidden="true" class="book-art">
    <img src="/assets/garden/stalk.webp" alt=""><img src="/assets/garden/bouquet.webp" alt="">
@@ -245,7 +245,7 @@
   <div class="reader">
    <div class="stage-book">
     <button class="turn previous" aria-label="Previous page" title="Previous page" type="button"><svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></button>
-    <div class="book-window" role="group" tabindex="0" aria-label="How Written gets to know you. Use the arrow keys to turn pages.">
+    <div class="book-window" role="group" tabindex="0" aria-label="Inside Written. Use the arrow keys to turn pages.">
      <div class="binding"></div>
     </div>
     <button class="turn next" aria-label="Next page" title="Next page" type="button"><svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></button>
@@ -272,200 +272,567 @@
  </div>
  <!-- Book content. Each direct list item is one page, in reading order. -->
  <ol class="book-pages">
-      <li class="book-cover">
-        <span class="book-cover-mark" role="img" aria-label="Written"></span>
-      </li>
+<li class="book-cover">
+  <span class="book-cover-mark" role="img" aria-label="Written"></span>
+  <p class="cover-title">Inside Written</p>
+</li>
+<li>
+  <p class="pg-kicker">Engineering · January 2027</p>
+  <h2 class="pg-title">Inside Written</h2>
+  <p class="pg-lede">How do you build a dating profile from someone’s activity when the same record can support several explanations?</p>
+  <p>A calendar entry for tennis could belong to a player, a coach or the parent who booked the court. Written has to preserve that uncertainty through import, questioning and correction.</p>
+  <p>Written turns model proposals into a short, branching interview. Every answer can change which claims survive. Each surviving claim carries the evidence behind it.</p>
+  <p class="pg-foot">The profile engine · Technical edition 01</p>
+</li>
+<li>
+  <p class="pg-kicker">Contents</p>
+  <ol class="pg-toc"><li><span>System architecture</span><b>4</b></li>
+<li><span>Connectors and API use</span><b>6</b></li>
+<li><span>Storage, consent and deletion</span><b>14</b></li>
+<li><span>The evidence model</span><b>18</b></li>
+<li><span>Model calls and execution</span><b>22</b></li>
+<li><span>The interview compiler</span><b>26</b></li>
+<li><span>Joint inference and correction</span><b>30</b></li>
+<li><span>Reader-specific introductions</span><b>34</b></li>
+<li><span>Performance and evaluation</span><b>40</b></li>
+<li><span>Engineering priorities</span><b>46</b></li></ol>
+  <p class="endnote">For an API review, start on page 6 and follow the data through page 17. For an engineering walkthrough, follow one claim from page 18. For technical diligence, pair the system map on page 4 with the measurements on page 40.</p>
+</li>
+<li data-section="System architecture">
+  <p class="pg-kicker"><b>01</b> System architecture</p>
+  <h2 class="section-title">Where the profile takes shape</h2>
+  <div class="flow" role="group" aria-label="Student interview data flow">
+    <div><b>iPhone · SwiftUI</b><span>Ask for access, read a source and prepare records under the signed-in account.</span></div>
+    <div><b>Supabase · Postgres and Storage</b><span>Keep structured rows and files separately. Bind a review to its owner and input version.</span></div>
+    <div><b>AWS Fargate · Python</b><span>Screen evidence, call OpenAI and validate the proposed interview.</span></div>
+    <div><b>iPhone · local traversal</b><span>Follow each answer to the next question. Submit one complete path.</span></div>
+    <div><b>Postgres · private Memories</b><span>Verify the path and save findings with the evidence behind each one.</span></div>
+  </div>
+</li>
+<li>
+  <p class="pg-kicker"><b>01</b> Deployment boundary</p>
+  <h2>Which system is running?</h2>
+  <table class="matrix">
+    <tbody>
+      <tr><th>Deployed</th><td>Student worker revision 5 uses the <code>breadth-v1</code> question policy and <code>refs-v1</code> claim format.</td></tr>
+      <tr><th>Internal</th><td>Written 1.0.2 (99) reached internal TestFlight. A local build with the same number adds queue and warm-up changes.</td></tr>
+      <tr><th>Separate</th><td>Explore can select introductions for a particular reader. The student build compiles out automatic discovery-card publication.</td></tr>
+      <tr><th>Research</th><td>Compressed inputs and a separate semantic matching algorithm remain experiments.</td></tr>
+    </tbody>
+  </table>
+  <p>Finishing the student interview updates the owner’s Memories. It does not put that person into another user’s feed.</p>
+  <p class="endnote">Scope as of 1 January 2027. Examples use synthetic records. Measurements identify the version tested.</p>
+</li>
+<li data-section="Connectors and API use">
+  <p class="pg-kicker"><b>02</b> Connectors and API use</p>
+  <h2 class="section-title">What crosses each boundary?</h2>
+  <p>Written’s student pipeline recognizes 22 source identifiers. Some represent provider APIs, others a device library, an imported file or a connection restored from an earlier build.</p>
+  <table class="matrix">
+    <tbody>
+      <tr><th>Read</th><td>A source adapter requests a defined set of records after the user chooses a connection.</td></tr>
+      <tr><th>Save</th><td>The app creates summary rows. Some adapters also archive paginated provider responses.</td></tr>
+      <tr><th>Review</th><td>The worker selects eligible records and screens individual fields for a private interview.</td></tr>
+    </tbody>
+  </table>
+  <p>A provider review needs all three inventories. Inspecting the model input alone understates collection.</p>
+</li>
+<li>
+  <p class="pg-kicker"><b>02</b> YouTube Data API v3</p>
+  <h2>What did the user choose?</h2>
+  <p>The iOS connector requests <code>youtube.readonly</code> through OAuth with PKCE. It reads subscriptions, liked videos, the user’s playlists and their items, plus channel metadata.</p>
+  <pre>subscriptions.list   mine=true
+videos.list          myRating=like
+playlists.list       mine=true</pre>
+  <p>These calls provide no watch history. A liked tutorial records a reaction. It cannot tell us whether the viewer tried the activity.</p>
+  <p>For a liked video, the worker can pair a screened title with its channel. A missing title stays missing. A playlist owner’s name cannot fill that field.</p>
+  <p class="endnote">Google API references · <a href="https://developers.google.com/youtube/data/reference/rest/v3/subscriptions/list">Subscriptions</a> and <a href="https://developers.google.com/youtube/data/reference/rest/v3/videos/list">rated videos</a>.</p>
+</li>
+<li>
+  <p class="pg-kicker"><b>02</b> Google Calendar</p>
+  <h2>Calendar access in two steps</h2>
+  <p><strong>1. List calendars.</strong> The app requests <code>calendar.calendarlist.readonly</code>. It can see metadata for shared calendars, including access role and time zone.</p>
+  <p><strong>2. Read events.</strong> With <code>calendar.events.owned.readonly</code>, it queries owned calendars after filtering generated calendars. The window extends 1,825 days in each direction. Recurring series stay unexpanded.</p>
+  <p>The response can include title, time, location, organizer, link, status and recurrence. The field selection omits descriptions and attendee lists. The interview receives selected terms and qualifiers.</p>
+  <p class="endnote">Google API references · <a href="https://developers.google.com/workspace/calendar/api/v3/reference/calendarList/list">Calendar list</a> and <a href="https://developers.google.com/workspace/calendar/api/v3/reference/events/list">event list</a>.</p>
+</li>
+<li>
+  <p class="pg-kicker"><b>02</b> Calendar · field trace</p>
+  <h2>An invitation survives as an invitation</h2>
+  <p>This synthetic worker test supplies both a title and an invitation flag. It supplies no RSVP. The Google connector described on the previous page does not request attendee responses.</p>
+  <div class="flow">
+    <div><b>Imported title</b><span>Studio for Ceramics</span></div>
+    <div><b>Screened context</b><span>ceramics studio · Invitation, acceptance unknown</span></div>
+    <div><b>Unresolved question</b><span>Did the calendar owner attend?</span></div>
+  </div>
+  <p>The filter removes cancelled events. It can retain a destination when a structured airport or address field supports it. A venue name by itself cannot establish a city or a visit.</p>
+</li>
+<li>
+  <p class="pg-kicker"><b>02</b> Apple Music</p>
+  <h2>Two libraries, one review</h2>
+  <p>With media authorization, the app can read the device library through MediaPlayer. Its MusicKit cloud import also requires an Apple Music subscription.</p>
+  <table class="matrix">
+    <tbody>
+      <tr><th>Device</th><td>Tracks can include play and skip counts, ratings and dates.</td></tr>
+      <tr><th>Cloud</th><td>Library items, playlists, recent plays, heavy rotation, recommendations and ratings.</td></tr>
+      <tr><th>Interview</th><td>Screened titles, credits, album, genre, resource type and validated activity fields can enter the same review.</td></tr>
+    </tbody>
+  </table>
+  <p>Recommendations can appear in the archive. The student review omits them. A provider’s suggestion alone says little about the listener’s taste.</p>
+  <p class="endnote">Apple developer reference · <a href="https://developer.apple.com/musickit/">MusicKit</a>.</p>
+</li>
+<li>
+  <p class="pg-kicker"><b>02</b> Device and user inputs</p>
+  <h2>Three different kinds of permission</h2>
+  <p><strong>Photos.</strong> A quick review counts labels on the phone for up to 30 seconds. Counts can overlap because one photo can contain several subjects. Full review can use separately approved, re-encoded stills.</p>
+  <p><strong>Assistant reply.</strong> A person can supply a reply from ChatGPT, Claude, Gemini or Muse. These share one slot. The worker removes the hometown field and reduces the reply to at most 500 characters of indirect terms for the model.</p>
+  <p><strong>Fitness.</strong> The worker isolates this review. Its records, claims, answers and corrections stay out of the cross-source stage called Personality.</p>
+  <p class="endnote">These are implementation boundaries. Each additional use still needs review against the applicable permissions and disclosures.</p>
+</li>
+<li>
+  <p class="pg-kicker"><b>02</b> Source index</p>
+  <h2>What the 22 identifiers cover</h2>
+  <table class="matrix">
+    <tbody>
+      <tr><th>Events · 3</th><td>Apple, Google and Outlook calendars</td></tr>
+      <tr><th>Media · 7</th><td>Apple Music, device music library, Apple Podcasts, YouTube, Crunchyroll, Prime Video, Netflix</td></tr>
+      <tr><th>Interests · 4</th><td>Duolingo, Steam, Twitch, X</td></tr>
+      <tr><th>Orders · 4</th><td>Amazon, Chewy, Petco, PetSmart</td></tr>
+      <tr><th>Device · 3</th><td>Photos, Health, Location</td></tr>
+      <tr><th>Reply · 1</th><td>One user-supplied assistant reply</td></tr>
+    </tbody>
+  </table>
+  <p>Netflix and PetSmart can occur in restored data. A source identifier describes what the worker recognizes. Availability varies by device, build and grant.</p>
+  <p class="endnote">An order can come from a saved account page. A reply can be pasted. Neither implies an API partnership.</p>
+</li>
+<li>
+  <p class="pg-kicker"><b>02</b> Steam · server-side import</p>
+  <h2>Owning a game and playing it</h2>
+  <p>Steam OpenID verifies the account identifier. A Supabase Edge Function reads player details, level, owned games and recent play through the Web API. The API key stays on the server.</p>
+  <p>The app distinguishes private game details from an empty library. For an eligible game, the worker can retain a screened title and a numeric playtime field.</p>
+  <pre>input    playtime_forever=327
+         unstructured note
 
-      <li>
-        <p class="pg-kicker">Written</p>
-        <h2 class="pg-title">How Written gets to know you</h2>
-        <p class="pg-lede">What would your best friend put on your dating profile?</p>
-        <p>Follow Jane from a Friday night with friends to a first message. See how Written connects clues across apps, decides which questions to ask and learns from her answers.</p>
-        <p>Jane and her friends are fictional. We’ll explore the student app first, then the dating feed.</p>
-        <p class="pg-foot">January 2027 edition</p>
-      </li>
+keep     playtime_forever=327
+omit     unstructured note</pre>
+  <p>Ownership alone leaves play unresolved. Recorded play still leaves enjoyment unresolved.</p>
+  <p class="endnote">Steamworks · <a href="https://partner.steamgames.com/doc/features/auth">OpenID</a> and <a href="https://partner.steamgames.com/doc/webapi/IPlayerService">player service</a>.</p>
+</li>
+<li data-section="Storage, consent and deletion">
+  <p class="pg-kicker"><b>03</b> Storage, consent and deletion</p>
+  <h2 class="section-title">After the first read</h2>
+  <p>The iOS app can save two representations of an import under the account. They have different jobs and different deletion paths.</p>
+  <table class="matrix">
+    <tbody>
+      <tr><th>Rows</th><td>Source, record type, item identity and selected fields support queries and version checks in Postgres.</td></tr>
+      <tr><th>Files</th><td>For paginated Google imports, compressed archives can include request URLs and provider response bodies in Supabase Storage.</td></tr>
+    </tbody>
+  </table>
+  <p>Written limits the YouTube rows it uses for the profile while the importer can read further pages for the archive. A failed page leaves a recorded gap. Any audit of collection must account for those files, even if a title never reaches an interview.</p>
+</li>
+<li>
+  <p class="pg-kicker"><b>03</b> Authorization</p>
+  <h2>Who can start a review?</h2>
+  <p>The app authenticates the user with Supabase. For a student review, an explicit connection or analysis action can create a ticket tied to the account, source and evidence revision. Restoring a pending ticket resumes existing work.</p>
+  <p>The unfinished source grant lasts at most two hours. A settled answer can inform a later authorized review while its owner, evidence revision and earlier answer chain still match.</p>
+  <p>Google OAuth establishes which API calls the connector can make. Written must separately establish permission for the transfer to a model provider. The notice allows internal testers to record their choice directly with the team.</p>
+  <p class="endnote">The grant limits processing time. Stored records have separate lifetimes.</p>
+</li>
+<li>
+  <p class="pg-kicker"><b>03</b> Withdrawal</p>
+  <h2>What happens on disconnect?</h2>
+  <div class="flow">
+    <div><b>1 · Stop access</b><span>The phone initiates Google revocation. Local completion can precede confirmation from Google.</span></div>
+    <div><b>2 · Retire the active data</b><span>The server checks ownership, clears the relevant inputs and student state, rotates the storage location and queues old files for removal.</span></div>
+    <div><b>3 · Reject stale work</b><span>A withdrawn grant or changed evidence revision prevents a late result from becoming a current Memory.</span></div>
+  </div>
+  <p>These checks cannot recall an already transmitted request. An audit must verify processor retention and completion of queued deletion separately.</p>
+  <p class="endnote">User action · <strong>Disconnect all</strong> in Settings.</p>
+</li>
+<li>
+  <p class="pg-kicker"><b>03</b> Provider review</p>
+  <h2>What remains to verify</h2>
+  <p><strong>Google.</strong> The earlier submission covered a Supabase-only flow. The review record does not establish additional authorization for the current AI use. Review the exact fields, processor terms and decline path before wider use.</p>
+  <p><strong>YouTube.</strong> The notice sets a 30-day limit for titles and channel names. An eligibility check screens dated rows but permits undated rows. Verify deletion across archives and derived copies, including undated inputs.</p>
+  <p><strong>Apple Music.</strong> The import appears in the notice, but the optional AI source list omits it. Reconcile that list, the in-app choice and any separate tester agreement.</p>
+  <p class="endnote">Published references · <a href="https://written-stl.com/en-us/privacy/">Privacy notice</a> and <a href="https://written-stl.com/en-us/privacy/#optional-ai">optional AI processing</a>.</p>
+</li>
+<li data-section="The evidence model">
+  <p class="pg-kicker"><b>04</b> The evidence model</p>
+  <h2 class="section-title">One record can raise several questions</h2>
+  <p>Written separates an observation, the subject it names and the person’s relationship to that subject. A fourth object records what the person said about a specific claim.</p>
+  <table class="matrix wide">
+    <tbody>
+      <tr><th>Observation</th><td>A calendar entry reads “Tennis court.”</td></tr>
+      <tr><th>Typed subject</th><td>Activity · tennis</td></tr>
+      <tr><th>Candidate claim</th><td>The owner has played tennis.</td></tr>
+      <tr><th>Testimony</th><td>The owner answers No to having played.</td></tr>
+    </tbody>
+  </table>
+  <p>The calendar entry can be perfectly accurate. The inference about who played can still be wrong.</p>
+</li>
+<li>
+  <p class="pg-kicker"><b>04</b> Identity</p>
+  <h2>What makes two claims the same?</h2>
+  <p>Written gives each subject a form, such as an activity, place, person or work. A proposition adds a relationship. The keys below omit the version tag and digest.</p>
+  <pre>subject = (form, normalized label)
+claim   = (form, relation,
+           normalized label)
 
-      <li>
-        <p class="pg-kicker">Contents</p>
-        <ol class="pg-toc">
-          <li><span>Wait outside</span><b>4</b></li>
-          <li><span>Where would you start?</span><b>5</b></li>
-          <li><span>The missing verb</span><b>6</b></li>
-          <li><span>What did she choose?</span><b>7</b></li>
-          <li><span>Six photos, one night</span><b>8</b></li>
-          <li><span>Back to the source</span><b>9</b></li>
-          <li><span>Is it worth asking?</span><b>10</b></li>
-          <li><span>Four ways to answer</span><b>11</b></li>
-          <li><span>The Personality step</span><b>12</b></li>
-          <li><span>When the clues meet</span><b>13</b></li>
-          <li><span>A little more like Jane</span><b>14</b></li>
-          <li><span>Inside Memories</span><b>15</b></li>
-          <li><span>Room to change</span><b>16</b></li>
-          <li><span>What we can test</span><b>17</b></li>
-          <li><span>Who sees what?</span><b>18</b></li>
-          <li><span>Two ways in</span><b>19</b></li>
-          <li><span>The first message</span><b>20</b></li>
-        </ol>
-      </li>
+activity   experience   tennis
+activity   interest     tennis
+activity   habit        tennis</pre>
+  <p>Repeated support for the same proposition can merge. Having played, enjoying the sport and playing regularly remain separate questions. A denial about one relationship must address that particular proposition.</p>
+  <p class="endnote">Labels use Unicode NFKC, lowercase and collapsed whitespace. Two works with identical titles can still collide.</p>
+</li>
+<li>
+  <p class="pg-kicker"><b>04</b> Grounding</p>
+  <h2>A credit belongs to a recording</h2>
+  <p>Consider two synthetic music rows. The app has an artist for one recording and only a title for the other.</p>
+  <pre>row 17   title  North Window
+         artist Cedar Room
 
-      <li>
-        <p class="pg-kicker">1</p>
-        <h2 class="pg-head">Wait outside</h2>
-        <p>Five minutes before tipoff, Jane texts the friend coming up the stairs.</p>
-        <p class="pg-quote">“Wait. Don’t open the door yet.”</p>
-        <p>Inside, she’s looking for the right spot in a song. She hits play, swings the door open and announces her friend like the last player in the starting lineup.</p>
-        <p>Everyone coming over to watch the game gets their own entrance music. Jane spent most of Thursday picking it out.</p>
-        <p>On her dating profile she wrote, “I like basketball and music.”</p>
-      </li>
+row 18   title  Half Light
+         artist —</pre>
+  <p>A proposal can cite Cedar Room as the artist on row 17. It cannot borrow that credit for row 18. Both songs appearing on one playlist changes nothing about the missing field.</p>
+  <p>Written checks structured credits against the cited row. A plausible label supplied by the model still has to resolve to evidence of the right kind.</p>
+</li>
+<li>
+  <p class="pg-kicker"><b>04</b> Support and uncertainty</p>
+  <h2>Why a review can end with no questions</h2>
+  <p>The model can return context, propose something to ask or abstain. The worker checks supporting and opposing evidence separately. A single row cannot count on both sides of the same proposition.</p>
+  <p>A question about a current habit needs affirmative testimony about the underlying experience. A reservation and a liked video still leave open whether the person has ever played.</p>
+  <p>Context can help interpret a later answer without becoming a standalone Memory. An empty interview is a valid result. It avoids asking someone to resolve a distinction that the available records cannot support.</p>
+</li>
+<li data-section="Model calls and execution">
+  <p class="pg-kicker"><b>05</b> Model calls and execution</p>
+  <h2 class="section-title">Who sees the images?</h2>
+  <p>The worker calls the US endpoint of the OpenAI Responses API. Its configuration assigns each model a distinct role.</p>
+  <table class="matrix">
+    <tbody>
+      <tr><th>Luna</th><td><code>gpt-6-luna</code><br>Reads batches of up to 25 approved stills. The worker screens the returned observations again.</td></tr>
+      <tr><th>Sol</th><td><code>gpt-6.2-sol</code><br>Reads screened text, eligible prior claims and answers. Returns a question plan and a larger inventory of proposed claims.</td></tr>
+    </tbody>
+  </table>
+  <p>The worker requests a strict JSON schema and sets <code>store: false</code>. The schema constrains the shape of the reply. The storage setting alone cannot establish the processor’s retention period.</p>
+</li>
+<li>
+  <p class="pg-kicker"><b>05</b> Request accounting</p>
+  <h2>Parallel image work, ordered decisions</h2>
+  <p>For 500 approved images, batches of 25 produce 20 image calls. Up to four can be in flight at once. The worker reserves each call in order and associates its usage with that reservation, even when responses finish out of order.</p>
+  <pre>reserve     1   2   3   4
+complete    3   1   4   2
+charge      3   1   4   2
+            ↑ original reservation</pre>
+  <p>The text stage waits for the required image results. It sends at most one Sol request per source stage and one for Personality. Empty eligible input can finish without a call.</p>
+  <p class="endnote">Illustrative completion order. Image processing is separate from the on-device label tally.</p>
+</li>
+<li>
+  <p class="pg-kicker"><b>05</b> Output format · refs-v1</p>
+  <h2>Copy a reference instead of a title</h2>
+  <p>Sol still reads the full screened input. When several proposed claims share a relation, form and basis, the inventory can use one header and point to literal segments of an observation.</p>
+  <pre>1   Orienteering · Trail club
+2   Field recording · Audio club</pre>
+  <pre>{"r":"interest", "f":"activity",
+ "b":"focus",
+ "items":["7:2|@1", "8:1|@1"]}</pre>
+  <p>Claim 7 cites row 2 and takes its first segment, “Field recording.” Claim 8 points back to “Orienteering.” They share the header and keep separate evidence. The decoder expands only claims the model actually proposed.</p>
+</li>
+<li>
+  <p class="pg-kicker"><b>05</b> Validation and replay</p>
+  <h2>Recover the same decision</h2>
+  <p>The resolver uses the first cited row. A bad reference excludes that item. Duplicate inventory IDs are excluded together. Later IDs keep their positions so a missing item cannot redirect evidence or an answer.</p>
+  <p>For each generated source review, the worker saves the format, response, checksum, prompt and schema fingerprints, and a digest of the graph. The joint stage discards the raw reply.</p>
+  <p>Replay loads the saved response under the original rules and follows the accepted path without another model call. That constrains rollback. An older generator can resume writing the old format only if the running software can still read newer receipts.</p>
+  <p class="endnote">Revision 4 cannot replay revision 5 references. A rollback must keep a compatible reader.</p>
+</li>
+<li data-section="The interview compiler">
+  <p class="pg-kicker"><b>06</b> The interview compiler</p>
+  <h2 class="section-title">One request, many possible interviews</h2>
+  <p>Sol proposes questions and their possible continuations. Python follows each permitted answer, checks the prerequisites and compiles the result into a directed acyclic graph for the phone.</p>
+  <pre>Q1    Have you played tennis?
+      Yes        → Q2
+      Favourite  → Q2
+      No         → end
+      Skip       → end
 
-      <li>
-        <p class="pg-kicker">2</p>
-        <h2 class="pg-head">Where would you start?</h2>
-        <p>A friend telling you about Jane would probably start at the door. Where can a dating app begin?</p>
-        <p>In <b>Grow</b>, she chooses which apps to connect. She starts with Apple Music. Later she adds her calendar, YouTube and some photos. She can skip a branch and come back to it.</p>
-        <p>As she connects more, the plant grows. An empty branch means we have less to go on. Jane might be a terrific cook and have no wish to share a single grocery order.</p>
-      </li>
+Q2    Do you play tennis regularly?</pre>
+  <p>This simplified branch makes the dependency visible. A positive answer unlocks the habit question. A denial and a skip end this branch for different reasons.</p>
+  <p class="endnote">Each path allows up to three questions per source and eight in Personality. A stage can also abstain.</p>
+</li>
+<li>
+  <p class="pg-kicker"><b>06</b> Question selection</p>
+  <h2>What is worth asking next?</h2>
+  <p>The model grades candidates on seven ordered scales. Two measure the separate consequences of a positive and a negative answer.</p>
+  <pre>strength         weak → strong
+distinctiveness  incidental → diagnostic
+uncertainty      settled → open
+reach            single → organizing
+significance     detail → central
+yes impact       none → broad
+no impact        none → broad</pre>
+  <p>If A equals or beats B on every scale and wins at least one, the worker normally favors A. It can ask B first when every answer to B preserves A, but asking A first could lose B. The model ranks trade-offs.</p>
+  <p class="endnote">These grades express order. They have no calibrated probability or monetary value.</p>
+</li>
+<li>
+  <p class="pg-kicker"><b>06</b> Streaming</p>
+  <h2>Show the first question before the work finishes</h2>
+  <p>The model writes the plan first. Once the worker validates every reachable route, the phone can start the interview while the inventory continues to arrive.</p>
+  <div class="flow">
+    <div><b>Early result</b><span>Save the visible graph and trace the evidence and effects behind each route.</span></div>
+    <div><b>Complete result</b><span>Compile again. Compare both the graph and the hidden effects, including terminal answers.</span></div>
+    <div><b>Mismatch or interruption</b><span>Hold dependent work. The early graph alone cannot authorize a completed Memory.</span></div>
+  </div>
+  <p>Two identical questions on screen could update different claims. Comparing the wording alone would miss that failure.</p>
+</li>
+<li>
+  <p class="pg-kicker"><b>06</b> Client and server checks</p>
+  <h2>One tap costs zero model calls</h2>
+  <p>Swift verifies the ticket, source and revision, then checks every path for four valid choices, reachable nodes, repeated questions, cycles and depth. A shared child must pass on every incoming path.</p>
+  <p>The phone advances a local cursor. At the end it submits the ordered answers. The server walks its own graph under the signed-in account.</p>
+  <table class="matrix wide">
+    <tbody>
+      <tr><th>Exact retry</th><td>Accept the same terminal path again without a second effect.</td></tr>
+      <tr><th>Partial or extra</th><td>Reject an early stop or an answer beyond the end.</td></tr>
+      <tr><th>Conflict</th><td>Reject a second, different path for that completed review.</td></tr>
+    </tbody>
+  </table>
+  <p class="endnote">Unsubmitted choices live in memory. Relaunching a pending interview restarts it at the first question.</p>
+</li>
+<li data-section="Joint inference and correction">
+  <p class="pg-kicker"><b>07</b> Joint inference and correction</p>
+  <h2 class="section-title">When two sources count as one</h2>
+  <p>An event can sync from Google Calendar to Apple Calendar. Two rows may have different IDs. When their normalized titles and start times match, the worker can assign them the same event identity.</p>
+  <pre>Google   row 14   event A
+Apple    row 87   event A
 
-      <li>
-        <p class="pg-kicker">3</p>
-        <h2 class="pg-head">The missing verb</h2>
-        <p>Open Jane’s calendar and you’ll find a very short entry.</p>
-        <p class="pg-entry"><b>Friday · 7 pm</b>Basketball</p>
-        <p>Does she play? Follow a team? Want to learn? Each verb tells a different story.</p>
-        <p>“Basketball” is the <b>term</b>. “Jane plays basketball” is a <b>claim</b>. The calendar entry is <b>evidence</b> of a plan. It leaves Jane’s part in it wide open.</p>
-        <p>Our <b>ontology</b> keeps those pieces separate so Jane can correct one without losing the others.</p>
-      </li>
+rows              2
+distinct events   <b>1</b></pre>
+  <p>At the joint stage, the worker assembles eligible source records, previous answers, earlier claims and the screened assistant reply. Earlier claims guide the search. Counting them again as evidence would let a model corroborate itself.</p>
+  <p class="endnote">Personality is the name of this joint review. Its output is a set of propositions the owner can inspect.</p>
+</li>
+<li>
+  <p class="pg-kicker"><b>07</b> Independence check</p>
+  <h2>Each side must add evidence</h2>
+  <p>For a new joint claim, group its citations by source family. Use the event identifier when available and the row otherwise. Ignore assistant rows. At least one pair of sets must pass both tests.</p>
+  <pre>unique to A   A − B ≠ ∅
+unique to B   B − A ≠ ∅</pre>
+  <table class="timing">
+    <thead><tr><th>Source A</th><th>Source B</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><th>{1}</th><td>{1}</td><td>Reject</td></tr>
+      <tr><th>{1, 2}</th><td>{1}</td><td>Reject</td></tr>
+      <tr><th>{1, 2}</th><td>{1, 3}</td><td>Pass</td></tr>
+    </tbody>
+  </table>
+  <p>The worker repeats the check before saving. Passing shows each source contributed a distinct unit. It cannot prove statistical independence or that the conclusion is true.</p>
+</li>
+<li>
+  <p class="pg-kicker"><b>07</b> Testimony</p>
+  <h2>What the four answers change</h2>
+  <table class="matrix">
+    <tbody>
+      <tr><th>Yes</th><td>Directly confirms the proposition. Can unlock a question that requires that premise.</td></tr>
+      <tr><th>Favourite</th><td>Confirms it and records extra importance. Counts as one answer.</td></tr>
+      <tr><th>No</th><td>Denies the premise. The validator checks which further inferences depended on it.</td></tr>
+      <tr><th>Skip</th><td>Leaves the proposition unconfirmed. The planner can move to a different subject.</td></tr>
+    </tbody>
+  </table>
+  <p>Only direct positive testimony earns the status <code>supported</code>. Other eligible private findings can remain <code>tentative</code>. More citations alone cannot change one status into the other.</p>
+</li>
+<li>
+  <p class="pg-kicker"><b>07</b> Retraction</p>
+  <h2>Correcting a premise without losing a fact</h2>
+  <p>Suppose the owner corrects “I have played tennis.” A proposed habit depended on that experience. A separate interest in watching tennis has its own support.</p>
+  <pre>played tennis         <b>denied</b>
+  ↳ regular player    <b>retract</b>
 
-      <li>
-        <p class="pg-kicker">4</p>
-        <h2 class="pg-head">What did she choose?</h2>
-        <p>Jane likes videos that break down the last play of a close game. Different teams, different seasons, always the same fascination with how someone got open.</p>
-        <p>“Sports” misses the part she’d stay up late talking about. “Basketball strategy” gets closer.</p>
-        <p>Suppose she liked every clip on a Tuesday. Would Wednesday have changed what drew her in?</p>
-        <p>That’s how we decide which details belong in the name of an interest and which can stay in the evidence.</p>
-      </li>
+follows tennis        retain
+  ↳ separate support</pre>
+  <p>The worker removes instances that rely on a denied premise. If all instances of a proposition fail, it adds that proposition to the denied set and repeats until nothing changes.</p>
+  <p>Independent support can preserve another instance of a dependent claim. It cannot override a direct denial of the claim itself. The read path also respects subsequent edits by the owner.</p>
+</li>
+<li data-section="Reader-specific introductions">
+  <p class="pg-kicker"><b>08</b> Reader-specific introductions</p>
+  <h2 class="section-title">Who appears, then what to say</h2>
+  <p>Explore has two separate decisions. In its server-backed path, Postgres first checks reciprocal preferences, blocks, photos and earlier outgoing likes. It omits the viewer’s own card.</p>
+  <p>The server pages through candidates by update time and identifier, returning eligible profile terms. On the phone, Swift shuffles the people and selects lines for each card using the viewer’s interests.</p>
+  <p>Scoring a line changes what someone may read. It does not set the order of people or estimate their chances of a relationship.</p>
+  <p class="endnote">This chapter covers Explore’s separate code path. The student interview stops at private Memories.</p>
+</li>
+<li>
+  <p class="pg-kicker"><b>08</b> The Swift composer</p>
+  <h2>Scoring a possible line</h2>
+  <p>For each eligible term, let <strong>s</strong> be its weight on the profile. Let <strong>v</strong> be the viewer’s weight for the same normalized label, and <strong>b</strong> their highest weight in the same topic group. Use the first applicable rule.</p>
+  <pre>same label    min(s, v)
+same group    0.50 × min(s, b)
+otherwise     0.25 × s</pre>
+  <p>The viewer lookup lowercases labels and removes a trailing parenthetical qualifier or an artist prefix in the expected format. This makes differently formatted labels comparable, but can collapse distinct titles.</p>
+  <p>The profile term also needs a supported sentence template. If there is none, the composer leaves it out.</p>
+</li>
+<li>
+  <p class="pg-kicker"><b>08</b> Numerical example</p>
+  <h2>Why an exact match can lose</h2>
+  <p>Three terms from one synthetic profile compete for space. The first has an exact match, but the viewer’s own weight for it is low.</p>
+  <table class="timing">
+    <thead><tr><th>Rule</th><th>Owner</th><th>Viewer</th><th>Score</th></tr></thead>
+    <tbody>
+      <tr><th>Label</th><td>0.80</td><td>0.12</td><td>0.12</td></tr>
+      <tr><th>Group</th><td>0.90</td><td>0.70</td><td>0.35</td></tr>
+      <tr><th>Fallback</th><td>0.64</td><td>—</td><td>0.16</td></tr>
+    </tbody>
+  </table>
+  <p>The shared group wins at half of 0.70. For a second reader with a weight of 0.60 on the first label, that line would lead at 0.60 if the other inputs stayed fixed.</p>
+  <p>Changing the reader can change the introduction without changing any fact about the profile owner.</p>
+</li>
+<li>
+  <p class="pg-kicker"><b>08</b> Selection and display</p>
+  <h2>From six candidates to two lines</h2>
+  <p>The composer first chooses at most one line from each broad topic, called a hub. A second pass allows two per hub. It caps each sentence category at two and the pool at six.</p>
+  <p>For example, the game template inserts one eligible game title into an invitation.</p>
+  <pre>category    game
+label       Animal Crossing
 
-      <li>
-        <p class="pg-kicker">5</p>
-        <h2 class="pg-head">Six photos, one night</h2>
-        <p>There are six photos of the game in Jane’s camera roll. In the last one, somebody has finally moved their head out of the way of the score.</p>
-        <p>For a quick review, Jane’s phone counts how many pictures have each label it recognizes. With Shuffle, she can send those counts and leave photo uploads off.</p>
-        <p>For the full review, Jane can choose to upload pictures. Written’s image model, <b>Luna</b>, describes what’s visible in those photos. Six pictures of a game still leave us with one evening and little idea who played.</p>
-      </li>
+Swipe right to play Animal
+Crossing together.</pre>
+  <p>The feed draws up to two lines and two photos independently. It prefers lines from different hubs. If the composer has no lines, saved interest templates provide a fallback. Free-form captions remain a proposal.</p>
+</li>
+<li>
+  <p class="pg-kicker"><b>08</b> Feed ordering</p>
+  <h2>Why the app shuffles only once</h2>
+  <p>Suppose a fixed feed contains <strong>n</strong> people. Someone appears in position <strong>p</strong> this round and position <strong>q</strong> next round. How many other profiles appear between those two visits?</p>
+  <pre>gap = (n − p) + (q − 1)
 
-      <li>
-        <p class="pg-kicker">6</p>
-        <h2 class="pg-head">Back to the source</h2>
-        <p><b>Sol</b> is the AI model that considers what each connection might tell us. It can suggest several things about Jane from a single choice. Each suggestion needs its own support.</p>
-        <p>Take a song she saved. The title and the artist have to belong to the same recording. Written checks the references Sol gives against the original entry and drops a suggestion if a required reference fails.</p>
-        <p>Even a perfect credit leaves a question. Did Jane save that track for herself or for the friend on the stairs?</p>
-      </li>
+gap ≥ n − 1  requires  q ≥ p</pre>
+  <p>To give everyone the full gap, no one can move earlier. The positions sum to the same number, so no one can move later either. Repeating one permutation achieves that bound for everyone.</p>
+  <p>The feed keeps that order while the photo and sentence pools cycle independently. Each visit can show different material without bringing the same person straight back.</p>
+</li>
+<li>
+  <p class="pg-kicker"><b>08</b> Research · Python prototype</p>
+  <h2>Similarity with missing data</h2>
+  <p>Two people can share one strong interest while most of their profiles remain incomparable. A separate prototype tracks both quantities using unbalanced optimal transport.</p>
+  <p>It assigns weight to eligible assertions. A graph supplies pair costs. Sinkhorn iterations allocate weight between pairs, then a capacity check prevents any assertion from contributing more weight than it owns.</p>
+  <pre>left weight     1.0
+right weight    1.0
+paired weight   0.2
+paired share    2 × 0.2 / 2 = 20%</pre>
+  <p>Proximity measures similarity within paired weight. Comparability combines the paired share with coverage of the expected sources. The Swift composer runs independently of this experiment.</p>
+</li>
+<li data-section="Performance and evaluation">
+  <p class="pg-kicker"><b>09</b> Performance and evaluation</p>
+  <h2 class="section-title">Two clocks for one interview</h2>
+  <p>In an early delivery experiment, the Music interview was ready almost four minutes sooner. The full job finished 9.8 seconds sooner.</p>
+  <figure class="figure">
+    <div class="key"><b>Earlier</b><span>323.4 s total</span></div>
+    <div class="rail" aria-hidden="true"><i class="wait" style="width:99.97%"></i><i class="tail" style="width:.03%"></i></div>
+    <div class="key"><span class="legend">323.3 s to play</span><span>0.1 s left</span></div>
+    <br>
+    <div class="key"><b>Early delivery</b><span>313.6 s total</span></div>
+    <div class="rail" aria-hidden="true"><i class="wait" style="width:27.03%"></i><i class="tail" style="width:69.94%"></i></div>
+    <div class="key"><span class="legend">87.4 s to play</span><span>226.2 s left</span></div>
+    <figcaption>Time until the first question in rust. Work remaining after that point in green. Both bars use the same scale.</figcaption>
+  </figure>
+  <p>Across four comparable sources with questions, median time to play fell from 178.7 to 75.5 seconds.</p>
+  <p class="endnote">Isolated worker comparison before revision 5. Simulated answers. Excludes phone import and cloud startup.</p>
+</li>
+<li>
+  <p class="pg-kicker"><b>09</b> Experimental design</p>
+  <h2>Can a shorter response preserve meaning?</h2>
+  <p>We tested the reference format in two ways. Only the first holds the proposed claims fixed.</p>
+  <p><strong>Frozen replay.</strong> Re-encode 1,394 existing inventory proposals. The representation shrank from 46,396 to 39,335 tokens. The question graphs, simulated paths and 1,134 private findings with citations matched.</p>
+  <p><strong>Fresh generation.</strong> Run the same 12 sources in order, then Personality. Reuse 20 image responses covering 500 photos. Let each generation follow its own simulated answers. Compare the resulting claims and questions.</p>
+  <p>Replay tests whether the encoding loses information. A fresh run also measures variation in what the model decides to propose.</p>
+</li>
+<li>
+  <p class="pg-kicker"><b>09</b> Fresh generation · 13 stages</p>
+  <h2>The cost of writing claims</h2>
+  <table class="timing">
+    <thead><tr><th>Measure</th><th>Earlier</th><th>Refs</th></tr></thead>
+    <tbody>
+      <tr><th>Sol requests, total time</th><td>1,170.5 s</td><td>1,045.7 s</td></tr>
+      <tr><th>Sol cost estimate</th><td>$1.740</td><td>$1.624</td></tr>
+      <tr><th>Joint questions ready</th><td>107.4 s</td><td>109.7 s</td></tr>
+      <tr><th>Private findings</th><td>1,134</td><td>1,324</td></tr>
+      <tr><th>Answer-dependent nodes</th><td>10</td><td>5</td></tr>
+    </tbody>
+  </table>
+  <p>The inventory used 29.8% fewer tokens. Total Sol request time fell 10.7%. The joint interview was ready slightly later and fewer questions led to different destinations based on the answer.</p>
+  <p class="endnote">One paired run on a single ordered input. Standard-rate estimates cover Sol only. They exclude image inference, infrastructure, upload and user time. They cannot establish cost per active user.</p>
+</li>
+<li>
+  <p class="pg-kicker"><b>09</b> Quality and variance</p>
+  <h2>How stable were the claims?</h2>
+  <p>The fresh runs shared 433 exact findings. An independent AI reviewer compared meanings for a sample of earlier source claims and all 50 earlier joint claims.</p>
+  <table class="timing">
+    <thead><tr><th>Judgment</th><th>Source</th><th>Joint</th></tr></thead>
+    <tbody>
+      <tr><th>Equivalent</th><td>68 / 100</td><td>12 / 50</td></tr>
+      <tr><th>Related</th><td>24 / 100</td><td>28 / 50</td></tr>
+      <tr><th>Missing</th><td>8 / 100</td><td>10 / 50</td></tr>
+    </tbody>
+  </table>
+  <p>Joint claims varied even though both final requests had the same 2,711 evidence rows. Their earlier leads and simulated testimony differed. A reviewer can compare meanings, but only the owner can confirm whether an inference describes them.</p>
+  <p class="endnote">The source sample favors large inventories. No population accuracy estimate follows from this comparison.</p>
+</li>
+<li>
+  <p class="pg-kicker"><b>09</b> Interview checks</p>
+  <h2>What 804 paths tell us</h2>
+  <p>The Swift reader checked all 804 terminal answer paths from the reference run and 993 from the earlier run. A path is one possible sequence of choices. One person takes only one path per interview.</p>
+  <p>Two AI reviewers compared randomized question sets without seeing which system produced them. Both preferred the newer questions in five stages, the earlier questions in one and tied one. Six other stages returned no questions in either run.</p>
+  <p>The path checks establish that a client can traverse the plans. The preferences tell us how two reviewers judged the questions. Neither test measures how often real users finish, correct or value an interview.</p>
+</li>
+<li>
+  <p class="pg-kicker"><b>09</b> A rejected optimization</p>
+  <h2>Why we kept the full input</h2>
+  <p>In a later experiment, we grouped repeated input fields and added explicit cache controls. The same instructions and evidence were available in a different layout.</p>
+  <table class="timing">
+    <thead><tr><th>Measure</th><th>Refs</th><th>Layout</th></tr></thead>
+    <tbody>
+      <tr><th>Input tokens</th><td>280,795</td><td>247,164</td></tr>
+      <tr><th>Sol request time</th><td>1,045.7 s</td><td>1,064.6 s</td></tr>
+      <tr><th>Experience claims</th><td>295</td><td>58</td></tr>
+    </tbody>
+  </table>
+  <p>One source produced 203 episode proposals without a required evidence cue. The validator rejected those proposals. Fewer input tokens coincided with slower execution and a much thinner experience history.</p>
+  <p class="endnote">A single comparison cannot isolate the cause. Input compression remains opt-in. Revision 5 shortens output references only.</p>
+</li>
+<li data-section="Engineering priorities">
+  <p class="pg-kicker"><b>10</b> Engineering priorities</p>
+  <h2 class="section-title">How much work can the system sustain?</h2>
+  <p>The scheduled dispatcher checks for work once a minute. A cold request can wait for the next check and a container launch. At the other end, the joint worker can hold a slot while a person decides how to answer.</p>
+  <pre>slot time = compute + occupied wait
 
-      <li>
-        <p class="pg-kicker">7</p>
-        <h2 class="pg-head">Is it worth asking?</h2>
-        <p>Imagine stopping Jane to ask about every song she’s saved. She’d be there all night.</p>
-        <p>Sol looks for the question that would clear up the most uncertainty. A useful answer can settle one idea and change which others are worth exploring.</p>
-        <p class="pg-quote">“Have you ever played basketball?”</p>
-        <p>A connection can lead to as many as three questions or none at all. Sol plans the routes in advance. Written checks each one before the cards appear, so Jane’s phone can respond to a swipe without waiting for the model.</p>
-      </li>
-
-      <li>
-        <p class="pg-kicker">8</p>
-        <h2 class="pg-head">Four ways to answer</h2>
-        <p>Jane can swipe or tap. Each choice applies to the question on the card.</p>
-        <dl class="pg-facts pg-answers">
-          <dt>→ True</dt><dd>Yes, she’s played. Once is enough for this question.</dd>
-          <dt>← False</dt><dd>She hasn’t played. She could still follow every game.</dd>
-          <dt>↑ Favourite</dt><dd>A strong yes. This matters to her. It counts as one answer.</dd>
-          <dt>↓ I don’t care</dt><dd>Move on. Written leaves the question open.</dd>
-        </dl>
-        <p>Jane swipes left. Her phone skips the follow-up about how often she plays. It can still ask if she follows the game.</p>
-      </li>
-
-      <li>
-        <p class="pg-kicker">9</p>
-        <h2 class="pg-head">The Personality step</h2>
-        <p>In Grow, Jane opens <b>Personality</b> and chooses ChatGPT, Claude, Gemini or Muse. She sends a prompt Written prepared, reads the reply and brings it back with <b>Paste &amp; analyze</b>.</p>
-        <p>Suppose the reply describes Jane as “the one who brings people together.” It’s a tempting line for a bio. It could also be a flattering guess.</p>
-        <p>Sol looks at clues from the reply alongside Jane’s connections and earlier answers. The reply can suggest an idea. Only Jane can confirm it. Her fitness records and answers stay out of this review.</p>
-      </li>
-
-      <li>
-        <p class="pg-kicker">10</p>
-        <h2 class="pg-head">When the clues meet</h2>
-        <p>Jane has party playlists in Apple Music. Months earlier, she liked YouTube tutorials on picking songs for a crowd. Together they suggest a new question.</p>
-        <p class="pg-quote">“Do you enjoy making playlists for other people?”</p>
-        <p>For a new idea in this review, Sol needs independent evidence from at least two connected sources. A reminder and an invitation to the same party count as one occasion. The assistant’s reply can’t fill in for a second source.</p>
-        <p>Jane swipes up. <b>Favourite.</b></p>
-      </li>
-
-      <li>
-        <p class="pg-kicker">11</p>
-        <h2 class="pg-head">A little more like Jane</h2>
-        <p>You know Jane likes music. Now you know she enjoys choosing it for someone else. You’re starting to get a sense of how she connects with people.</p>
-        <p>Ask Jane if she’d like an entrance song of her own. She’ll tell you she’d much rather be the one pressing play.</p>
-        <p>The Personality review can ask up to eight questions across her apps. We want to find the small choices that show how someone thinks, expresses themselves and connects with others. A label like “outgoing” would have missed the best part.</p>
-      </li>
-
-      <li>
-        <p class="pg-kicker">12</p>
-        <h2 class="pg-head">Inside Memories</h2>
-        <p>In <b>Memories</b>, Jane can open a subject and see what led Written to a suggestion. When two sources support the same claim, the evidence stays together.</p>
-        <p>She can see which clues support an idea and which point the other way. She can edit the wording of a suggestion or hide it and restore it later.</p>
-        <p>An idea she skipped can still appear as tentative. It takes her direct confirmation to settle it. Jane’s Favourite stays attached to making playlists for people, even if she’s sick of a particular track.</p>
-      </li>
-
-      <li>
-        <p class="pg-kicker">13</p>
-        <h2 class="pg-head">Room to change</h2>
-        <p>In February, Jane plays her first game. Her answer in January was accurate. It’s also out of date.</p>
-        <p>Her <b>False</b> still rules out “Jane has played basketball” and any conclusions that depend on it. More photos of a court can’t overrule her.</p>
-        <p>Jane can undo the correction. That lets Written consider the question again in a future profile. Her current one stays as it was.</p>
-      </li>
-
-      <li>
-        <p class="pg-kicker">14</p>
-        <h2 class="pg-head">What we can test</h2>
-        <p>When Jane says she’s never played, can she still end up on a card asking how often she plays? We can check every possible turn for mistakes like that.</p>
-        <dl class="pg-facts">
-          <dt>12</dt><dd>connections in one test with simulated answers, followed by Personality</dd>
-          <dt>804</dt><dd>possible paths checked across the interviews by the app’s card reader</dd>
-        </dl>
-        <p>Those checks tell us whether the phone can follow the routes. To find out whether we understood Jane, we’d have to show her the result and ask what we missed.</p>
-      </li>
-
-      <li>
-        <p class="pg-kicker">15</p>
-        <h2 class="pg-head">Who sees what?</h2>
-        <p>The student review ends with private Memories. Finishing it doesn’t put Jane in Explore. Even a Favourite leaves her answer private.</p>
-        <p>Explore, the dating feed, has separate rules for what can appear on a profile. Two people can discover they like the same music without either seeing the other’s listening history.</p>
-        <p>Read more about <a href="/en-us/privacy/#optional-ai">what you choose to share</a>.</p>
-      </li>
-
-      <li>
-        <p class="pg-kicker">16</p>
-        <h2 class="pg-head">Two ways in</h2>
-        <p>Imagine Jane on Explore. For Sam, who follows basketball, her love of the game might stand out. Alex might notice a band they both love.</p>
-        <p>Written gives more weight to an exact interest in common, then to a shared category. Jane’s own strongest interests can help when there’s little overlap.</p>
-        <p>The feed can draw two lines at a time from a pool of up to six. What a reader loves can change which part of Jane’s story comes first. The facts about Jane stay hers.</p>
-      </li>
-
-      <li>
-        <p class="pg-kicker">17</p>
-        <h2 class="pg-head">The first message</h2>
-        <p>Sam sees basketball and music on Jane’s card. They match. Written can suggest a topic in chat. Sam decides what to send.</p>
-        <p class="pg-entry"><b>Sam</b>Okay, you’re in the starting lineup. What’s your entrance song?</p>
-        <p class="pg-entry"><b>Jane</b>Hang on. I know exactly what I’d play for you.</p>
-        <p>Ten minutes later, Jane is telling Sam about the friend on the stairs.</p>
-        <p>That’s the part we wanted to leave for her.</p>
-      </li>
-
-      <li class="book-back">
-        <span class="book-cover-mark" role="img" aria-label="Written"></span>
-        <p class="book-back-line">Stop writing, be Written.</p>
-      </li>
-    </ol>
+capacity ceiling ≈ active slots
+                   ÷ mean slot time</pre>
+  <p>That estimate assumes continuously available work. Dispatch, account ordering and provider limits can reduce throughput further.</p>
+  <p><strong>Next test.</strong> Run overlapping accounts with fast, slow and abandoned interviews. Separate queue delay, compute, idle lease time and cost per completed profile.</p>
+</li>
+<li>
+  <p class="pg-kicker"><b>10</b> Evaluation plan</p>
+  <h2>Measure what owners correct</h2>
+  <p>A useful benchmark must distinguish an accurate detail from a helpful introduction. The next evaluation should keep those outcomes separate.</p>
+  <table class="matrix">
+    <tbody>
+      <tr><th>Grounding</th><td>Sample claims by source and relationship. Have reviewers trace each one to its cited fields, including conflicting evidence.</td></tr>
+      <tr><th>Validity</th><td>Ask owners which claims are true, false or unclear. Report skips and missing experiences separately.</td></tr>
+      <tr><th>Usefulness</th><td>With separate permission, compare introductions for the same profile. Ask whether each line is accurate and gives the reader a reason to respond.</td></tr>
+    </tbody>
+  </table>
+  <p class="endnote">Proposed study. Repeated runs on fixed records would help distinguish generation variance from a change in format.</p>
+</li>
+<li>
+  <p class="pg-kicker"><b>10</b> Verification protocol</p>
+  <h2>Trace a claim in both directions</h2>
+  <p>Start with a synthetic invitation. Copy it into a second calendar. In a separate test case, seed a correctable experience claim.</p>
+  <p><strong>Follow the record forward.</strong> Compare the authorized request, response fields, archived files and screened model input. Verify that the duplicate event contributes one unit of evidence.</p>
+  <p><strong>Follow a correction backward.</strong> Deny the proposed experience. Retry the same terminal path, then reopen Memories. Verify that the denial still applies to every dependent claim.</p>
+  <p><strong>Then withdraw.</strong> Try to complete an old request after disconnecting. Verify rejection and independently check file deletion, provider revocation and processor retention.</p>
+  <p class="endnote">The final check extends beyond the interview service. It needs evidence from every system that held a copy.</p>
+</li>
+<li class="book-back">
+  <span class="book-cover-mark" role="img" aria-label="Written"></span>
+  <p class="book-back-line">Stop writing, be Written.</p>
+</li>
+ </ol>
 </section>
 </main>
 <footer>
