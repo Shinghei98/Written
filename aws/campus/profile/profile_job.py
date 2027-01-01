@@ -40,11 +40,19 @@ class Snapshot(export.Supabase):
         self.current = UUID(data["import"])
         self.revision = data["revision"]
         require(self.owner.int and self.current.int and swipe_receipts._hash(self.revision))
+        self.sources = set(data["sources"])
+        require(len(self.sources) == len(data["sources"]))
+        anchor_review.check_scope(data, self.sources)
         self.links = data["links"]
         self.pages = data["pages"]
+        if "twitter" in self.sources and data.get("pipeline") in ("campus-us-nova-pro", anchor_review.SOL_PIPELINE):
+            link, = [c for c in self.links if c["source"] == "twitter"]
+            self.pages = anchor_review.x_archive(self.owner, link, self.pages)
+        require(not self.pages or "twitter" in self.sources)
         self.rows = defaultdict(list)
         for row in data["records"]:
             self._owner(row["user_id"])
+            require(row["source"] in self.sources and row["source"] != "twitter")
             self.rows[row["source"]].append(row)
         self.archive, self.scratch = storage, scratch
         self.photo_cutoff = any(link["source"] == "photos" for link in self.links)
@@ -56,7 +64,6 @@ class Snapshot(export.Supabase):
                     for name, (v, n) in self.inventory.items() if name != "manifest.json"))
         require(sum(n for v, n in self.inventory.values()) <= 4 * 1024**3)
         self.marker = self._download(export.IMPORT)
-        self.sources = set(data["sources"])
         raw, links, routes, _ = export._state(self, self.owner, None, private_sol=True)
         require(json.loads(raw)["schema"] == prep.IMPORT_SCHEMA and
                 routes.get("chatgpt", {}).get("route") == "model" and

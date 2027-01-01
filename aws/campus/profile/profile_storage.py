@@ -13,6 +13,7 @@ from uuid import UUID
 from private_storage import OBJECT_LIMIT, PrivateStorage, StorageFailure, _delay
 
 _ENDPOINT = "/functions/v1/profile-archive"
+_STUDENT_ENDPOINT = "/functions/v1/student-profile-archive"
 _CONTROLS = {"internal-import.json", "recall-consent.json"}
 
 
@@ -37,11 +38,15 @@ def _hash(value):
 class ProfileStorage(PrivateStorage):
     """Share thread-local TLS sockets and folder checks, never local login discovery."""
 
-    def __init__(self, ref: str, owner: UUID, ticket: UUID, anon_key: str):
+    def __init__(self, ref: str, owner: UUID, ticket: UUID, anon_key: str, *, student: bool = False):
         super().__init__(ref, owner)
-        if not isinstance(ticket, UUID) or not ticket.int:
+        if type(student) is not bool or not isinstance(ticket, UUID) or not ticket.int:
             raise StorageFailure("lease-scope")
-        self._headers = {**_public_headers(ref, anon_key), "x-written-ticket": str(ticket),
+        credentials = _public_headers(ref, anon_key)
+        if student and "Authorization" in credentials:
+            raise StorageFailure("publishable-key-required")
+        self._endpoint = _STUDENT_ENDPOINT if student else _ENDPOINT
+        self._headers = {**credentials, "x-written-ticket": str(ticket),
                          "Cache-Control": "no-store", "Accept-Encoding": "identity"}
 
     def _auth(self):
@@ -60,6 +65,8 @@ class ProfileStorage(PrivateStorage):
     def read(self, name: str, version: str | None = None) -> bytes:
         if not isinstance(name, str) or (name not in _CONTROLS and not re.fullmatch(r"[a-f0-9]{32}\.jpg", name)):
             raise StorageFailure("object-scope")
+        if self._endpoint == _STUDENT_ENDPOINT and (version is None or name == "recall-consent.json"):
+            raise StorageFailure("student-object-scope")
         if version is not None and (not isinstance(version, str) or not version):
             raise StorageFailure("object-version")
         with self._lock:
@@ -80,7 +87,7 @@ class ProfileStorage(PrivateStorage):
             retry = None
             try:
                 conn = self._connection()
-                conn.request("POST", _ENDPOINT, body=b"", headers=headers)
+                conn.request("POST", self._endpoint, body=b"", headers=headers)
                 with conn.getresponse() as reply:
                     if reply.status == 200:
                         size = reply.length

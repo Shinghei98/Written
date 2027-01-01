@@ -210,6 +210,8 @@ class DiscoveryPlan(deck.Plan):
     The existing four-way interpreter is shared. Internal claims never have
     an offer, cannot be voted on, and can receive only support changes.
     """
+    _identity = staticmethod(_claim_key)
+
     def __init__(self, state, result, authorize, *, revision=selection.Revision.DISCOVERY,
                  examples=False):
         self._authorize = authorize
@@ -263,7 +265,7 @@ class DiscoveryPlan(deck.Plan):
             if gap:
                 self.exclusions[n] = gap
                 continue
-            concept = _claim_key(c)
+            concept = self._identity(c)
             if concept in seen:
                 self.exclusions[n] = "duplicate proposition"
                 continue
@@ -272,7 +274,7 @@ class DiscoveryPlan(deck.Plan):
             # Only the joint pass has the remapped earlier support rows.
             if any(a["answer"]!="skip" and
                    (core._same(c,a) if c["relation"]=="context"
-                    else _claim_key(a)==concept) for a in history):
+                    else self._identity(a)==concept) for a in history):
                 self.exclusions[n] = "already addressed"
                 continue
             seen.add(concept)

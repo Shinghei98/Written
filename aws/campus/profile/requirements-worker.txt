@@ -4,3 +4,4 @@
 -r requirements.txt
 psycopg-binary==3.3.10
 six==1.17.0
+geonamescache==3.0.0

@@ -19,7 +19,7 @@ finally:
     sys.path.pop(0)
 
 
-def template(account, digest, count):
+def template(account, digest, count, *, student_sol=False):
     if not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest):
         raise ValueError("Expected the ZIP SHA-256")
     if type(count) is not int or not 1 <= count <= 32:
@@ -50,10 +50,28 @@ def template(account, digest, count):
         f"aws ecr get-login-password --region {stacks.REGION} | docker login --username AWS --password-stdin {registry}",
         f"docker push {image}",
     ]
+    if student_sol:
+        # Docker Hub can rate-limit the shared CodeBuild egress address. Use
+        # the same official Python digest on ECR Public. Keep the original
+        # archive bytes and Dockerfile-specific ignore list intact.
+        commands[start + 1:start + 2] = [
+            "test \"$(grep -Ec '^FROM python:[^ ]+@sha256:[0-9a-f]{64} AS ' aws/campus/profile/Dockerfile)\" = 2",
+            "sed 's|^FROM python:|FROM public.ecr.aws/docker/library/python:|' "
+            'aws/campus/profile/Dockerfile > "$tmp/Student.Dockerfile"',
+            'cp aws/campus/profile/Dockerfile.dockerignore "$tmp/Student.Dockerfile.dockerignore"',
+            f'docker build --platform linux/amd64 -f "$tmp/Student.Dockerfile" -t {image} .',
+        ]
     source["BuildSpec"] = json.dumps(spec)
     doc["Description"] = "Written temporary staging profile worker image build."
     resources["Project"]["Metadata"]["com.aws.cloudformation.Context"]["why"] = "Build one staging profile worker"
     doc["Outputs"]["Image"] = {"Value": image}
+    if student_sol:
+        # Dedicated build project, log group, trust policy and repository.
+        # The ZIP is the only build input, no credentials or account records.
+        doc = json.loads(json.dumps(doc).replace(stacks.PREFIX + "/inference", "written-campus-student/profile")
+                         .replace(stacks.PREFIX+"-build-", "written-campus-student-build-"))
+        doc["Description"] = "Written temporary student Sol profile worker image build."
+        doc["Resources"]["Project"]["Metadata"]["com.aws.cloudformation.Context"]["why"] = "Build one student Sol worker"
     return doc
 
 
@@ -62,5 +80,6 @@ if __name__ == "__main__":
     parser.add_argument("--account", required=True)
     parser.add_argument("--digest", required=True)
     parser.add_argument("--count", type=int, required=True)
+    parser.add_argument("--student-sol",action="store_true")
     args = parser.parse_args()
-    print(json.dumps(template(args.account, args.digest, args.count), separators=(",", ":")))
+    print(json.dumps(template(args.account, args.digest, args.count,student_sol=args.student_sol), separators=(",", ":")))

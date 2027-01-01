@@ -13,6 +13,8 @@ REGION = "us-east-1"
 STARTED_BY = "written-profile"
 PILOT_PROJECT = "fwnezkbesjoazlpaflbq"
 PILOT_FAMILY = "written-campus-pilot-profile"
+STUDENT_FAMILY = "written-campus-student-profile"
+REPLAY_PROJECT = "cijwovvfnudkphjhlvxs"
 
 
 def limits(active, minutes, pool_id=None):
@@ -42,7 +44,13 @@ def settings(env):
     group, subnets = env["GROUP"], env["SUBNETS"].split(",")
     target = re.fullmatch(r"arn:aws:ecs:us-east-1:([0-9]{12}):cluster/[a-zA-Z0-9_-]+", cluster)
     pilot = project == PILOT_PROJECT
-    if pilot:
+    student = env.get("PROFILE_TARGET") == "armed-student-sol"
+    if student:
+        if (not pilot or env.get("AWS_REGION") != REGION
+                or not cluster.endswith(":cluster/" + STUDENT_FAMILY) or not env.get("PROFILE_POOL_ID")):
+            raise ValueError("invalid-student-scope")
+        limits(int(env["MAX_ACTIVE"]), int(env["MAX_MINUTES"]), env["PROFILE_POOL_ID"])
+    elif pilot:
         if (env.get("PROFILE_TARGET") != "armed-pilot" or env.get("AWS_REGION") != REGION
                 or not cluster.endswith(":cluster/" + PILOT_FAMILY)):
             raise ValueError("pilot-not-armed")
@@ -51,6 +59,8 @@ def settings(env):
         raise ValueError("wrong-project")
     path = "pilot/profile/dispatch" if pilot else r"staging/profile/dispatch(?:-[0-9a-f]{8})?"
     family = PILOT_FAMILY if pilot else r"[a-zA-Z0-9_-]+"
+    if student:
+        path, family = "student/profile/dispatch", STUDENT_FAMILY
     if (not target or not re.fullmatch("[a-z0-9]{20}", project)
             or not re.fullmatch(f"arn:aws:secretsmanager:{REGION}:{target[1]}:secret:written/"
                                 + path + r"-[a-zA-Z0-9]{6}", secret)
@@ -88,6 +98,8 @@ def demand(project, secret, *, heartbeat=False, pool_id=None, active=0, capacity
         params = {"p_token": cfg["token"]}
         if pool_id is not None:
             route = "/rest/v1/rpc/written_profile_pool_dispatch"
+            if os.environ.get("PROFILE_TARGET") == "armed-student-sol":
+                route = "/rest/v1/rpc/student_written_profile_pool_dispatch"
             params.update(p_event=pool_id, p_active=active, p_capacity=capacity)
         conn.request("POST", route,
                      body=json.dumps(params).encode(),
@@ -107,7 +119,7 @@ def demand(project, secret, *, heartbeat=False, pool_id=None, active=0, capacity
         return due
 
 
-def pilot_full(ecs, listing, cluster, task, active, minutes):
+def pilot_full(ecs, listing, cluster, task, active, minutes, *, family=PILOT_FAMILY):
     """Refuse incomplete inventory. Stop at most one verified stale task, then alarm."""
     arns = listing["taskArns"]
     prefix = cluster.replace(":cluster/", ":task/") + "/"
@@ -124,7 +136,7 @@ def pilot_full(ecs, listing, cluster, task, active, minutes):
     for t in tasks:
         created = t["createdAt"]
         if (t["clusterArn"] != cluster or t["taskDefinitionArn"] != task
-                or t["startedBy"] != PILOT_FAMILY or t["launchType"] != "FARGATE"
+                or t["startedBy"] != family or t["launchType"] != "FARGATE"
                 or not isinstance(created, datetime) or created.tzinfo is None):
             raise ValueError("unexpected-worker")
     oldest = min(tasks, key=lambda t: t["createdAt"])
@@ -142,16 +154,17 @@ def pilot_full(ecs, listing, cluster, task, active, minutes):
 def dispatch(project, secret, cluster, task, network):
     ecs = client("ecs")
     pilot = project == PILOT_PROJECT
-    started_by = PILOT_FAMILY if pilot else STARTED_BY
+    student = os.environ.get("PROFILE_TARGET") == "armed-student-sol"
+    started_by = STUDENT_FAMILY if student else PILOT_FAMILY if pilot else STARTED_BY
     # Default desiredStatus includes provisioning. Conserve the single slot
     # on an incomplete listing. The database lease remains authoritative.
     listing = ecs.list_tasks(cluster=cluster, startedBy=started_by)
     if not isinstance(listing["taskArns"], list):
         raise ValueError("invalid-list")
-    event_id = os.environ.get("PROFILE_POOL_ID") if pilot else None
-    if pilot:
+    event_id = os.environ.get("PROFILE_POOL_ID") if pilot or student else None
+    if pilot or student:
         limit = int(os.environ["MAX_ACTIVE"])
-        full = pilot_full(ecs, listing, cluster, task, limit, int(os.environ["MAX_MINUTES"]))
+        full = pilot_full(ecs, listing, cluster, task, limit, int(os.environ["MAX_MINUTES"]),family=started_by)
         if full and event_id is None:
             demand(project, secret, heartbeat=True)
             return "active"

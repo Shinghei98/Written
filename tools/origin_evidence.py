@@ -54,7 +54,7 @@ _EDUCATION = re.compile(r"\b(?:diploma|degree certificate|graduation certificate
                         r"school yearbook)\b|毕业证|畢業證|學位證|学位证", re.I)
 _LOCAL = re.compile(r"\b(?:driving (?:test|school|lesson|exam)|driver['’]?s licen[cs]e|library card)\b", re.I)
 _SKIP = re.compile(r"\b(?:medical|patient|hospital|clinic|diagnosis|prescription|bank|passport|"
-                   r"chatgpt|claude|gemini|AI report|assistant reply)\b|hometown\s*:", re.I)
+                   r"chatgpt|claude|gemini|muse|AI report|assistant reply)\b|hometown\s*:", re.I)
 _SCENES = {"domestic setting", "indoor pet"}
 
 

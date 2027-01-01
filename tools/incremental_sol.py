@@ -323,7 +323,7 @@ class Session:
                 else:
                     images[digest] = card
         jobs = []
-        for group in sol._chunks(images.values(), limit=25):
+        for group in sol._chunks(images.values(), limit=20 if sol.MODEL == sol.recall.NOVA_MODEL else 25):
             paths = [root/"vision"/scans[c["id"]]["image"] for c in group]
             jobs.append(visual_job(group, scans, paths))
         notes = {}

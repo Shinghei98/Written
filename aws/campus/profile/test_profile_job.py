@@ -19,6 +19,7 @@ import sol_wire
 
 
 LUNA, SOL = {
+    "us.amazon.nova-pro-v1:0": ("us.amazon.nova-pro-v1:0",) * 2,
     "gpt-6.2-sol": ("openai.gpt-6-luna", "openai.gpt-6.2-sol"),
     "gpt-6.1-sol": ("us.openai.gpt-6-luna", "us.openai.gpt-6.1-sol"),
 }[job.sol.MODEL]

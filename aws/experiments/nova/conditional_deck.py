@@ -287,6 +287,12 @@ def build(state, records, reader, authorize, *, comparative=False):
     check(state.owner and state.grounded and not state.queue and not state.claims)
     if comparative:
         from comparative_selection import Revision
+        if comparative is Revision.HYBRID:
+            from hybrid_plan import generate
+            return generate(state,records,reader,authorize)
+        if comparative is Revision.PIVOTAL:
+            from pivotal_plan import generate
+            return generate(state,records,reader,authorize)
         if comparative is Revision.BREADTH:
             from breadth_plan import generate
             return generate(state,records,reader,authorize)

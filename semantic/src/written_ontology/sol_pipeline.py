@@ -6,10 +6,11 @@ import os
 from .sol_evidence import CALENDARS, PERSONAL, SOURCES
 
 # Select once before the readers, request keys and signed evidence import MODEL.
-# Only the isolated US staging task opts into the earlier Sol release.
-MODEL = ("gpt-6.1-sol" if os.environ.get("WRITTEN_PROFILE_MODE") == "campus-us-sol61"
-         and os.environ.get("AWS_EXECUTION_ENV") == "AWS_ECS_FARGATE"
-         and os.environ.get("AWS_REGION") == "us-east-1" else "gpt-6.2-sol")
+NOVA_MODEL = "us.amazon.nova-pro-v1:0"
+MODEL = "gpt-6.2-sol"
+if os.environ.get("AWS_EXECUTION_ENV") == "AWS_ECS_FARGATE" and os.environ.get("AWS_REGION") == "us-east-1":
+    MODEL = {"campus-us-sol61": "gpt-6.1-sol", "campus-us-nova-pro": NOVA_MODEL}.get(
+        os.environ.get("WRITTEN_PROFILE_MODE"), MODEL)
 
 
 def _json(obj):

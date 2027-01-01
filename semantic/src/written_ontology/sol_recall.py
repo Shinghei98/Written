@@ -10,7 +10,7 @@ import shutil
 
 from .sol_contract import DISCOVERY_POLICY, validate_claims
 from .observation_rows import has_photo_facts
-from .sol_pipeline import MODEL, _json, _sha
+from .sol_pipeline import MODEL, NOVA_MODEL, _json, _sha
 from .sol_standalone import document, load, ranking
 
 # Only earlier standalone exports have text partitions. They cannot issue cards.
@@ -25,7 +25,7 @@ SHEET_SIZE = 25
 KEYS = ("kind","confidence","label","reason","ids")
 DIRECT = DISCOVERY_POLICY
 INTERNAL_SCHEMA = "written-internal-recall-v1"
-OBSERVATION_MODELS = ("gpt-6-luna", "gpt-5.6-luna")
+OBSERVATION_MODELS = (NOVA_MODEL,) if MODEL == NOVA_MODEL else ("gpt-6-luna", "gpt-5.6-luna")
 
 
 def photo_number(key):

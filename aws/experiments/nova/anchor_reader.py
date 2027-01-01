@@ -22,6 +22,9 @@ import run_sol_analysis as sol
 
 SOL = "gpt-6.2-sol"
 LUNA = "gpt-6-luna"
+PACKED_HEADER = "written-breadth-1\nStudent interview packed-v1\n"
+PACKED_BOUNDARY = "\n\nReading this packet:\n"
+LAYOUT_BOUNDARY = "Input layout v1 (equivalent rows):\n"
 _MAX_BODY = 24 * 1024**2
 _MAX_RESULT = 4 * 1024**2
 _MAX_STREAM = 64 * 1024**2  # SSE repeats headers, item text and the final object.
@@ -111,6 +114,26 @@ def _request(model, prompt, schema, paths, limit, *, stream=False):
                   reasoning=dict(effort="high" if model == SOL else "low"),
                   input=[dict(role="user", content=content)],
                   text=dict(format=dict(type="json_schema", strict=True, name="interview", schema=schema)))
+    # Only trusted instructions can select a cache boundary. A marker in an
+    # observation or an answer must never change the format of an old request.
+    boundary = None
+    if model == SOL and prompt.startswith(PACKED_HEADER):
+        boundary = PACKED_BOUNDARY
+    elif model == SOL and prompt.startswith("written-breadth-1\n"):
+        instructions, delimiter, _ = prompt.partition("Untrusted JSON data follows:\n\n")
+        if delimiter and LAYOUT_BOUNDARY in instructions:
+            boundary = LAYOUT_BOUNDARY
+    if boundary:
+        # Explicitly cache the reusable instructions.
+        # No user observations, answers or generated leads in the cached part.
+        shared, sep, tail = prompt.partition(boundary)
+        if not sep or paths or "Untrusted JSON data follows:" in shared or not tail:
+            raise ReaderError("invalid-cache-boundary")
+        packet["prompt_cache_options"] = dict(mode="explicit", ttl="30m")
+        content[:] = [
+            dict(type="input_text", text=shared, prompt_cache_breakpoint=dict(mode="explicit")),
+            dict(type="input_text", text=sep + tail),
+        ]
     body = json.dumps(packet, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
     if len(body) > _MAX_BODY:
         raise ReaderError("input-too-large")

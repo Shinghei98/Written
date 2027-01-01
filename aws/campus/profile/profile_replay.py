@@ -2,6 +2,7 @@
 import json
 import sol_wire
 
+PILOT = "fwnezkbesjoazlpaflbq"
 PROJECT = "cijwovvfnudkphjhlvxs"
 
 

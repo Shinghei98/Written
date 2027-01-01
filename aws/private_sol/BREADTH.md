@@ -1,8 +1,8 @@
 # Full discovery and a selective interview
 
-**Accepted development baseline · December 30, 2026.** Use `breadth-v1` as the reference for the next interview experiment. Compare claim recovery, evidence coverage, question usefulness, all four answer paths, deck readiness, full response time and metered usage on the same authorized inputs. Keep source and Personality results separate.
+**Student baseline · January 1, 2027.** Use [refs-v1](../campus/profile/CLAIM-REFERENCES.md) for new student comparisons. The underlying `breadth-v1` policy and private benchmark remain available. Compare claim recovery, evidence coverage, question usefulness, all four answer paths, deck readiness, full response time and metered usage on the same authorized inputs. Keep source and Personality results separate.
 
-Select `breadth=True` when [provisioning](provision.py) a new private benchmark. Existing sessions retain their original policy. This revision uses the version 1 deck protocol already supported by [build 97](../../Written/Services/PrivateSolDeck.swift). A phone trial requires a private worker rollout and fresh pairing. No deployment, consent, pilot access or worker budget changes are included here.
+Select `breadth=True` when [provisioning](provision.py) a new private benchmark. Existing sessions retain their original policy. The [private backend rollout](README.md) uses the version 1 protocol already supported by [build 97](../../Written/Services/PrivateSolDeck.swift). The original research results below are separate from this rollout.
 
 ## From a connection to a playable deck
 
@@ -67,6 +67,6 @@ For source conversations, the blind AI reviews both favored the new run on six c
 
 The final stage received 1,224 eligible claims and 14 prior simulated answers. Three fitness context proposals stayed isolated. There were 1,274 retained claims, 102 overlapping consolidated propositions and 21 reachable questions. The separate diagnostic recovered 41 possible listening episodes with exact field references and playback counts. None were counted as live results. Native replay verified 280 paths and 850 taps. Offline browser tests exercised all 84 choices in the current player and 264 across the three-way comparison at both tested widths. All 316 Python checks passed. The package verified without publishing.
 
-The ordinary worker would decline the joint request at a cumulative reservation of $3.0453 against its $2 maximum. Its conservative byte-based input bound and maximum output allowance differ from the research reservation and metered usage. Reconcile that reservation without weakening the guard, verify delivery timing in the actual handler, and improve joint recovery and total response time before release. This test changed no phone, pilot, distribution or deployed service.
+The original worker declined the joint request in offline preflight at a cumulative reservation of $3.0453 against its $2 maximum. Replaying the recorded input counts under the updated reservation preserves the full 32,000 output allowance on all connections and allows 17,459 output tokens for Personality. The captured response used 11,092. Future input counts and output lengths will vary. Improving joint recovery and total preparation time remains open.
 
 Independent synthetic review found a remaining attribution risk. A generated free-text credit can name the wrong artist when its separate cue matches a cited title. Direct artist and title field references require both on the same row. Treat free-text attribution as unverified until it has an independent check.

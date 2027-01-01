@@ -230,7 +230,7 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(notes, personality_reply.WritingGuide(
             "casual chats", "Short questions in Chinese.", "比我想像中好！", "下次一起？"))
         self.assertEqual(personality_reply.split_voice(report), (report, None))
-        for provider in ("chatgpt", "claude", "gemini"):
+        for provider in ("chatgpt", "claude", "gemini", "muse"):
             def project(content):
                 row = dict(provider=provider, extra=dict(import_id=OTHER, provider=provider, format="ai_report_v1"),
                            detail=json.dumps(["e01", None, None, None, "ai_report", content]))
@@ -312,7 +312,7 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(proof["chatgpt_detail_sha256"], sha256(detail.encode()).hexdigest())
 
     def test_optional_hometown_reaches_sol_only_as_unverified_context(self):
-        for provider in ("chatgpt", "claude", "gemini"):
+        for provider in ("chatgpt", "claude", "gemini", "muse"):
             for hometown in ("", "Hometown: 仙台市", "Hometown: [Sendai | JP | stated]",
                              "Hometown: [São João del-Rei | BR | educated guess]"):
                 with self.subTest(provider=provider, hometown=hometown):
@@ -355,7 +355,7 @@ class ExportTests(unittest.TestCase):
             row = dict(provider=provider, extra=dict(import_id=OTHER, provider=provider, format="ai_report_v1"),
                        detail=json.dumps(["e01", None, None, None, "ai_report", "AI report\n"+content]))
             return list(_personality(row, b"synthetic"))
-        for provider in ("chatgpt", "claude", "gemini"):
+        for provider in ("chatgpt", "claude", "gemini", "muse"):
             for value in (legacy, current.upper(), legacy+"\n"+current, current[:120],
                           "> You said:\r\n**"+legacy+"**\n\nChatGPT said:"):
                 with self.assertRaisesRegex(ValueError, "paste the assistant"):
@@ -418,6 +418,9 @@ class ExportTests(unittest.TestCase):
 
     def test_gemini_personality_completion(self):
         self.verify_personality_completion("gemini")
+
+    def test_muse_personality_completion(self):
+        self.verify_personality_completion("muse")
 
     def test_upgraded_personality_completion_binds_prior_version(self):
         self.verify_personality_completion("chatgpt", upgraded=True)

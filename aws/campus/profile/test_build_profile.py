@@ -19,6 +19,26 @@ DIGEST = "abcde123" * 8
 
 
 class ProfileBuild(unittest.TestCase):
+    def test_isolated_student_build(self):
+        doc = build_profile.template(ACCOUNT,DIGEST,1,student_sol=True)
+        self.assertIn("written-campus-student/profile:profile-"+DIGEST, doc["Outputs"]["Image"]["Value"])
+        self.assertNotRegex(json.dumps(doc), r"written-campus-(staging|pilot)|bedrock:|secretsmanager:|ecs:RunTask")
+        commands = json.loads(doc["Resources"]["Project"]["Properties"]["Source"]["BuildSpec"])["phases"]["build"]["commands"]
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "aws/campus/profile"
+            path.mkdir(parents=True)
+            digest = "sha256:" + "a"*64
+            recipe = ("FROM python:pinned@" + digest + " AS stage\n")*2 + "FROM scratch\n"
+            (path / "Dockerfile").write_text(recipe)
+            (path / "Dockerfile.dockerignore").write_text("**")
+            steps = commands[commands.index("export DOCKER_BUILDKIT=1")+1:-4]
+            subprocess.run(["bash","-ec","\n".join(steps)],cwd=root,env=dict(tmp=tmp, PATH=os.defpath),check=True)
+            self.assertEqual((root / "Student.Dockerfile").read_text(), recipe.replace(
+                "FROM python:", "FROM public.ecr.aws/docker/library/python:"))
+            self.assertEqual((root / "Student.Dockerfile.dockerignore").read_text(),"**")
+            self.assertEqual((path / "Dockerfile").read_text(), recipe)
+
     def test_restrict_target_and_source(self):
         doc = build_profile.template(ACCOUNT, DIGEST, 3)
         resources = doc["Resources"]

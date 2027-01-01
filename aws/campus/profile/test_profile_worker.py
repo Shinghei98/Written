@@ -68,6 +68,26 @@ class JobRuntime(TestCase):
         self.store.guard.assert_called_with(self.ticket, "hold")
         self.store.complete.assert_not_called()
 
+    def test_source_failure_requires_confirmed_quarantine_before_next_job(self):
+        mode = "campus-us-nova-pro"
+        self.store.take.return_value["data"].update(kind="source", pipeline=mode)
+        for reason, hold, recover in [("timeout", True, True), ("anchors-format", True, True),
+                                     ("timeout", False, False), ("quota", True, False)]:
+            with self.subTest(reason=reason, hold=hold), patch.object(worker, "PIPELINE", mode), \
+                    patch.object(worker.anchor_review, "generate_source",
+                                 side_effect=worker.BedrockError(reason, ambiguous=True)) as run:
+                self.store.guard.side_effect = lambda _, action, *args: hold if action == "hold" else True
+                if recover:
+                    outcome = self.run_task()
+                    self.assertIs(outcome["hold_confirmed"], True)
+                    self.assertEqual(outcome["status"], "held")
+                else:
+                    with self.assertRaises(worker.BedrockError):
+                        self.run_task()
+                run.assert_called_once()
+                self.store.guard.assert_called_with(self.ticket, "hold")
+                self.store.complete.assert_not_called()
+
     def test_stop_or_empty_does_no_work(self):
         stop = Event()
         stop.set()
@@ -246,6 +266,17 @@ class EventRuntime(TestCase):
         with patch.object(worker, "PIPELINE", "campus-v1"), self.assertRaises(ValueError):
             worker.event_settings(self.env, self.project)
 
+    def test_student_scope_on_existing_auth_project_requires_independent_worker_path(self):
+        from profile_dispatch import PILOT_PROJECT
+        bindings = dict(self.env, WRITTEN_PROFILE_STUDENT_PROJECT=PILOT_PROJECT,
+                        WRITTEN_PROFILE_STUDENT_SCHEMA="student_private")
+        with patch.object(worker, "PIPELINE", "campus-us-sol-breadth"):
+            self.assertEqual(worker.event_settings(bindings, PILOT_PROJECT), (self.event, 45))
+            for change in [dict(WRITTEN_PROFILE_STUDENT_PROJECT="x"*20),
+                           dict(WRITTEN_PROFILE_STUDENT_SCHEMA="private")]:
+                with self.assertRaises(ValueError):
+                    worker.event_settings(dict(bindings, **change), PILOT_PROJECT)
+
     def test_idle_window_polling_and_stop(self):
         store, stop = Mock(), Mock()
         stop.is_set.return_value = False
@@ -261,6 +292,12 @@ class EventRuntime(TestCase):
             self.assertIsNone(worker.await_job(store, self.event, 10, stop))
             self.assertEqual(store.pool_take.call_count, 4)
             store.take.assert_not_called()
+
+    def test_confirmed_source_hold_keeps_warm_slot_without_counting_success(self):
+        with patch.object(worker, "isolated_turn", side_effect=[11, 10, 0]) as turn:
+            result = worker.run_pool(Mock(), worker.monotonic()+60, Event())
+            self.assertEqual(result, dict(status="idle", completed=1))
+            self.assertEqual(turn.call_count, 3)
 
     def test_never_relaunch_after_failure_drain_or_stop(self):
         stop = Event()

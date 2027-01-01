@@ -30,7 +30,7 @@ def _earlier(states):
     return tuple(answers)
 
 
-def _summary(s):
+def _summary(s, *, typed=False):
     # Preserve uncertainty, including answers that have been skipped. Detailed
     # raw observations return only at the independently authorized joint stage.
     claims = []
@@ -38,6 +38,8 @@ def _summary(s):
         claims.append(dict(subject=c["subject"], relation=c["relation"],
                            question=c["question"], assessment=s.status.get(c["id"], "unresolved"),
                            explanation=c["logic"], alternative=c["alternative"]))
+        if typed:
+            claims[-1]["form"]=c["form"]
         if "consolidation" in c:
             claims[-1]["consolidation"]=deepcopy(c["consolidation"])
     summary = dict(source=_source(s), actions=dict(Counter(c["action"] for c in s.cards)),
@@ -55,7 +57,8 @@ class Background:
     checks the owner, order, exact revisions, destination, use and withdrawal
     against live state. No client flags or inferred grants. No fitness reuse.
     """
-    def __init__(self, previous, *, owner, destination, authorize, personality=None):
+    def __init__(self, previous, *, owner, destination, authorize, personality=None, typed=False):
+        self._typed=typed
         check(type(owner) is str and UUID(owner).int and str(UUID(owner)) == owner)
         check(callable(authorize) and type(destination) is str and destination
               and destination != "health")
@@ -73,9 +76,14 @@ class Background:
                 check(s.prefix_revision == _revision(owner, source, states),
                       "The prefix used to generate this connection has changed")
             check(s.earlier == _earlier(states), "Prior answers were replaced or reordered")
-            check(s.leads == [_summary(past) for past in states], "Previous understanding changed")
+            check(s.leads == [_summary(past,typed=typed) for past in states], "Previous understanding changed")
             for i, a in enumerate(s.history, 1):
-                c, = [c for c in s.claims if core._same(c, a)]
+                if typed:
+                    # Resolve the signed answer against exactly one proposition,
+                    # even when two names share the same unordered terms.
+                    c, = [c for c in s.claims if core._testimony(c, a["answer"], i) == a]
+                else:
+                    c, = [c for c in s.claims if core._same(c, a)]
                 check(a == core._testimony(c, a["answer"], i) and a["answer"] in core.CHOICES)
             seen.add(source)
             states.append(s)
@@ -103,7 +111,7 @@ class Background:
     def for_source(self, owner, cards):
         dest, = {core._group(c["source"]) for c in cards}
         check(self.permits(owner, dest) and dest != PERSONALITY)
-        return [_summary(s) for s in self._states], _earlier(self._states)
+        return [_summary(s,typed=self._typed) for s in self._states], _earlier(self._states)
 
     def combined(self, personality, reader, *, limit=8, one_call=False, comparative=False):
         """Reindex the original permitted records and actual answers once."""

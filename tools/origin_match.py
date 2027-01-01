@@ -47,7 +47,7 @@ def agreed_city(evidence, before_send, *, reader=None) -> Origin | None:
     Both stated and guessed fields come from another assistant. Neither is a
     user confirmation. Do not send its city, country, prose or any other hint to Sol.
     """
-    reports = [r for r in evidence if r.get("source") in {"chatgpt", "claude", "gemini"}
+    reports = [r for r in evidence if r.get("source") in {"chatgpt", "claude", "gemini", "muse"}
                and r.get("action") == "Unverified AI interpretation"]
     if len(reports) != 1:
         return None
@@ -55,7 +55,7 @@ def agreed_city(evidence, before_send, *, reader=None) -> Origin | None:
         candidate = assistant_pick(reports[0]["context"])
         if not candidate:
             return None
-        inputs = [r for r in evidence if r.get("source") not in {"chatgpt", "claude", "gemini"}
+        inputs = [r for r in evidence if r.get("source") not in {"chatgpt", "claude", "gemini", "muse"}
                   and r.get("action") != "Unverified AI interpretation"]
         request = origin_evidence.prepare(inputs, set())
         if request is None:

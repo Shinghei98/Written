@@ -34,7 +34,7 @@ class IndependentOrigin(unittest.TestCase):
     def test_report_and_feedback_cannot_change_prompt(self):
         data = self.base + self.other
         rows = [dict(id=s, source=s, action="Unverified AI interpretation",
-                     context="My hometown is Decoy") for s in ("chatgpt", "claude", "gemini", "user", "feedback")]
+                     context="My hometown is Decoy") for s in ("chatgpt", "claude", "gemini", "muse", "user", "feedback")]
         rows += [calendar("My hometown is Excluded"), calendar("I grew up in Paris · Shared calendar"),
                  calendar("Flight · Journey terminal=Unrelated", action="Scheduled flight leg", date="2026-08")]
         request = origin.prepare(rows + data, {"My hometown is Excluded"})

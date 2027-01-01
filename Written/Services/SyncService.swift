@@ -1,5 +1,13 @@
 import Foundation
 
+private enum SyncServiceRoute {
+    #if WRITTEN_STUDENT_SOL
+    static let forgetSource = "student_forget_source"
+    #else
+    static let forgetSource = "forget_source"
+    #endif
+}
+
 /// Pushes a distillation to Postgres.
 ///
 /// **The device replaces; the server appends.** `replaceRecords(from:with:)`
@@ -661,7 +669,7 @@ actor SyncService {
         if let vaultSource = SemanticSource.forAppSource(source)?.rawValue {
             do {
                 _ = try await PostgREST.callFunction(
-                    "forget_source", arguments: ["p_source": vaultSource]
+                    SyncServiceRoute.forgetSource, arguments: ["p_source": vaultSource]
                 )
             } catch {
                 lastError = "Removed from your library, but the semantic copy "

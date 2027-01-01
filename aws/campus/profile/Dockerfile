@@ -114,6 +114,11 @@ apt_worker -o APT::Update::Error-Mode=any update
 apt_worker -y --no-install-recommends --no-remove --with-new-pkgs upgrade
 apt_worker -y --no-install-recommends --no-remove install libjpeg62-turbo libpng16-16t64 libstdc++6 tesseract-ocr-eng
 test -x /usr/bin/timeout
+# Read the signed snapshot's word list in the builder. The worker needs both
+# common words and capitalized exclusions, without a spelling service.
+cd /tmp
+apt_worker download wamerican
+dpkg-deb --extract wamerican_*.deb /tmp/words
 rm -rf /var/lib/apt/lists/* /tmp/worker.list
 SH
 RUN --network=none --mount=type=bind,from=ocr-builder,source=/build/ocr.deb,target=/tmp/ocr.deb \
@@ -125,7 +130,37 @@ COPY aws/campus/profile/requirements.txt aws/campus/profile/requirements-worker.
 RUN python -m pip install --no-cache-dir --only-binary=:all: --no-deps -r aws/campus/profile/requirements-worker.txt \
     && python -m pip check
 
+# Only the hash-checked native encoder and public data enter the worker.
+# Do not install tiktoken's registry, download helpers or credential lookup.
+RUN python -m pip download --no-cache-dir --only-binary=:all: --no-deps --dest /tmp/encoder tiktoken==0.14.0
+ADD --checksum=sha256:446a9538cb6c348e3516120d7c08b09f57c36495e2acfffe59a5bf8b0cfb1a2d \
+    https://openaipublic.blob.core.windows.net/encodings/o200k_base.tiktoken /tmp/vocabulary
 COPY . /app/
+RUN --network=none python -IB - <<'PY'
+from pathlib import Path
+from io import BytesIO
+import gzip, shutil, sys, zipfile
+root = Path("/app/aws/private_sol")
+profile = Path("/app/aws/campus/profile")
+sys.path.insert(0, str(root))
+import local_counter as counter
+wheel, = Path("/tmp/encoder").glob("*.whl")
+payload = counter.verified(wheel, "7896eea257fe497a2b7134474d909156c6744ce8da35bce88011a960e008aa0d")
+with zipfile.ZipFile(BytesIO(payload)) as archive:
+    (root / counter.LINUX).write_bytes(archive.read("tiktoken/" + counter.LINUX))
+    (root / "LICENSE.tiktoken").write_bytes(archive.read("tiktoken-0.14.0.dist-info/licenses/LICENSE"))
+counter.verified(root / counter.LINUX, counter.HASHES[counter.LINUX])
+(root / "o200k_base.json").write_bytes(counter.verified(profile / "o200k_base.json", counter.CONFIG))
+(root / "o200k_base.tiktoken").write_bytes(counter.verified(Path("/tmp/vocabulary"), counter.VOCABULARY))
+words = Path("/tmp/words/usr/share/dict/american-english")
+data = words.read_bytes() if words.is_file() else gzip.decompress(words.with_suffix(".gz").read_bytes())
+data.decode("utf-8")
+(profile / "public-words.txt").write_bytes(data)
+shutil.copyfile("/tmp/words/usr/share/doc/wamerican/copyright", profile / "LICENSE.wamerican")
+(profile / "NOTICE.geonames").write_text(
+    "Geographic data from GeoNames (https://www.geonames.org/) via geonamescache 3.0.0. "
+    "Licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).\n")
+PY
 RUN --network=none --mount=type=bind,source=aws/campus/worker_root.py,target=/assemble.py python -IB /assemble.py profile
 # The probe only exists in the builder. It runs against the final filesystem.
 COPY <<'PY' /verify.py
@@ -150,6 +185,21 @@ from botocore.auth import SigV4Auth
 from botocore.credentials import ContainerProvider
 import origin_match, personality_worker, prepare_internal_recall, profile_worker
 import bedrock_provider, profile_job, profile_storage, profile_store
+import sol_student, sol_runtime, sol_evidence, sol_publication
+import engine, anchor_reader, anchor_vision, calendar_places, discovery_inputs, vision
+from comparative_selection import Revision
+from jsonschema import Draft202012Validator
+import breadth_plan, direct_claims
+assert Revision.BREADTH.value == "breadth-v1"
+assert engine.local_counter.count("bird – 雪 <|endoftext|>".encode()) == 11
+assert engine.core.SOL == anchor_reader.SOL and engine.core.LUNA == anchor_reader.LUNA
+Draft202012Validator.check_schema(direct_claims.schema())
+for scoped in (True, False):
+    Draft202012Validator.check_schema(breadth_plan.schema(scoped, 3))
+geo = sol_evidence._cities()
+assert geo.countries and geo.cities
+words = sol_evidence._vocabulary()
+assert words.base and words.names
 
 if os.getuid() == 0 or any(shutil.which(name) for name in ("swift", "codex", "supabase")):
     raise RuntimeError("Unexpected worker environment")
@@ -194,7 +244,7 @@ ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1 PYTHONSAFEPA
     HOME=/nonexistent LANG=C.UTF-8 PATH=/usr/local/bin:/usr/bin LD_LIBRARY_PATH=/usr/local/lib \
     SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt OPENSSL_CONF=/etc/ssl/openssl.cnf AWS_EC2_METADATA_DISABLED=true
 ENV OMP_THREAD_LIMIT=1 TESSDATA_PREFIX=/usr/share/tesseract-ocr/5/tessdata
-ENV PYTHONPATH=/app/aws/campus/profile:/app/aws/campus/inference:/app/tools:/app/semantic/src
+ENV PYTHONPATH=/app/aws/campus/profile:/app/aws/campus/inference:/app/tools:/app/semantic/src:/app/aws/private_sol:/app/aws/experiments/nova
 RUN --network=none ["python", "-IB", "aws/campus/worker_components.py", "profile"]
 USER 65534:65534
 RUN --network=none --mount=type=bind,from=runtime-builder,source=/verify.py,target=/verify.py ["/usr/bin/timeout", "--kill-after=110s", "90s", "python", "-B", "/verify.py"]

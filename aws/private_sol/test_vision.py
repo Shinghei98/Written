@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
+from threading import Event
 from types import SimpleNamespace
 from unittest import TestCase, main
 from unittest.mock import Mock, patch
@@ -107,6 +108,28 @@ class VisionTests(TestCase):
         self.assertEqual(self.transport.call_count, 2)
         self.assertEqual(self.record.call_count, 2)
 
+    def test_parallel_mixed_batches_match_serial_rows_after_reversed_receipts(self):
+        self.run_batches([self.first], self.send)
+        third = self.batch("third")
+        plans = [self.second, self.replay(self.first), third]
+        serial = self.run_batches(plans, self.send)
+        third_done, order = Event(), []
+        def reserve(owner, binding, **counts):
+            if binding == self.second.binding(owner):
+                return third_done.wait(10)
+            return True
+        def record(owner, binding, *args):
+            order.append(binding)
+            if binding == third.binding(owner):
+                third_done.set()
+            return True
+        window = vision.Parallel(4, lambda: True, Mock())
+        parallel = replace(self.send, reserve=reserve, record=record, parallel=window)
+        self.assertEqual(self.run_batches(plans, parallel), serial)
+        self.assertEqual(order, [third.binding(self.owner), self.second.binding(self.owner)])
+        self.assertEqual(self.transport.call_count, 5)
+        window.abort.assert_not_called()
+
     def test_two_frames_one_authorized_request_and_slot_order(self):
         batch = vision.Batch(self.first.cards + self.second.cards, self.first.scans | self.second.scans,
                              self.first.paths | self.second.paths, "submit", None)
@@ -148,8 +171,9 @@ class VisionTests(TestCase):
         altered = deepcopy(saved)
         altered.scans["first"]["ocr"] = ["changed"]
         for old in (broken, altered, replace(saved, receipt={}), replace(saved, mode="submit")):
-            with self.assertRaises(ValueError):
-                self.run_batches([self.second, old], self.send)
+            for window in (None, vision.Parallel(4, lambda: True, Mock())):
+                with self.assertRaises(ValueError):
+                    self.run_batches([self.second, old], replace(self.send, parallel=window))
         for options in (dict(owner="another-owner"), dict(secret=b"y" * 32)):
             with self.assertRaises(ValueError):
                 self.run_batches([saved], None, **options)

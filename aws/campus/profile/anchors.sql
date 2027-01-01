@@ -164,7 +164,7 @@ begin
     then return null; end if;
     -- Scope the correction to the Personality connection and every cited
     -- app. Only a fully authorized source set can request it again.
-    select array_agg(distinct case when s in ('claude','gemini') then 'chatgpt' else s end) into dependencies
+    select array_agg(distinct case when s in ('claude','gemini','muse') then 'chatgpt' else s end) into dependencies
       from (select 'chatgpt' as s union all
             select value->>'source' from jsonb_array_elements(new.provenance->'records') union all
             select value from jsonb_array_elements_text(new.provenance->'dependencies')) refs;

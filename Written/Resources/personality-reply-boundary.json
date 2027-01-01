@@ -5,5 +5,5 @@
     ["extract evidence about me for a private personal profile", "omit personality labels confidence scores interpretations and summaries"],
     ["what have you come to understand about me across our conversations", "citations evidence tables confidence scores or json"]
   ],
-  "separator": "^[\\s.!?*_>\\x22'’”–—-]*(?:```(?=\\s|$)(?![\\s\\S]*```)[\\s]*)?(?:(?:(?:chatgpt|claude|gemini)[\\s]+said|assistant|reply|response|answer)\\s*:[\\s]*)?"
+  "separator": "^[\\s.!?*_>\\x22'’”–—-]*(?:```(?=\\s|$)(?![\\s\\S]*```)[\\s]*)?(?:(?:(?:chatgpt|claude|gemini|muse)[\\s]+said|assistant|reply|response|answer)\\s*:[\\s]*)?"
 }

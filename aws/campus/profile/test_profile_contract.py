@@ -83,8 +83,31 @@ class Route(TestCase):
             db = open_db.return_value.__enter__.return_value
             db.execute.return_value.fetchone.return_value = (True,)
             db.execute.return_value.fetchall.return_value = [(None,)]
+            student_mode = "campus-us-sol-breadth"
+            with patch.dict(os.environ, WRITTEN_STUDENT_LUNA_WORKERS="4"):
+                with profile_store.connect(*args, pipeline=student_mode):
+                    self.assertIn("luna_send:", db.execute.call_args.args[0])
+                    self.assertIn("student_private.campus_profile_guard", db.execute.call_args.args[0])
+                with profile_store.connect(*args):
+                    self.assertNotIn("luna_send:", db.execute.call_args.args[0])
+            with profile_store.connect(*args, pipeline=student_mode) as student:
+                self.assertEqual(open_db.call_args.kwargs["user"], "written_student_job." + args[0])
+                self.assertIn("written_student_worker", db.execute.call_args.args[0])
+                self.assertIn("not pg_has_role(current_user,'written_profile_worker'", db.execute.call_args.args[0])
+                self.assertIn("student_private.sol_preview(uuid,jsonb)", db.execute.call_args.args[0])
+                self.assertIsNone(student.sol_preview("ticket", {"deck": {}, "keys": {}}))
+                self.assertEqual(db.execute.call_args.args[0], "select student_private.sol_preview(%s,%s::jsonb)")
+                self.assertIsNone(student.take())
+                db.execute.assert_called_with("select student_private.campus_profile_take(%s)", (student_mode,))
+            db.execute.return_value.fetchone.return_value = (None,)
+            with self.assertRaises(PermissionError), profile_store.connect(*args, pipeline=student_mode):
+                self.fail("Student worker admitted without the streaming overlay")
+            db.execute.return_value.fetchone.return_value = (True,)
             for options, route in [({}, DEFAULT), (dict(pipeline=US), US)]:
                 with profile_store.connect(*args, **options) as store:
+                    self.assertNotIn("sol_preview", db.execute.call_args.args[0])
+                    with self.assertRaises(PermissionError):
+                        store.sol_preview("ticket", {})
                     self.assertIsNone(store.take())
                     db.execute.assert_called_with("select private.campus_profile_take(%s)", (route,))
             db.execute.return_value.fetchall.return_value = [(dict(data=dict(pipeline=DEFAULT)),)]

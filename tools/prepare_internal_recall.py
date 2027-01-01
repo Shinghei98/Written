@@ -56,9 +56,9 @@ RETAIL = {"amazon", "chewy", "petsmart", "petco"}
 VIDEO = {"prime_video", "netflix", "crunchyroll"}
 LEGACY_SOURCES = SOURCES | RETAIL | VIDEO | {"music_library", "apple_podcasts", "twitch"}
 SUPPORTED = LEGACY_SOURCES | CONNECTED | {"location", "chatgpt", "health"}
-# The three assistants share one replaceable connection in storage. Only the
+# The assistants share one replaceable connection in storage. Only the
 # current response's provider is an evidence source for this run.
-PERSONALITY_PROVIDERS = {"chatgpt", "claude", "gemini"}
+PERSONALITY_PROVIDERS = {"chatgpt", "claude", "gemini", "muse"}
 MEDIA_ACTIONS = {
     "apple_podcasts": {"podcast_show": "Show in library", "podcast_episode": "Episode in library"},
     "twitch": {"followed_channel": "Followed channel", "followed_game": "Game among followed channels"},

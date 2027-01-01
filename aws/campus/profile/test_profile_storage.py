@@ -83,6 +83,29 @@ class ArchiveClient(TestCase):
         self.assertEqual(h["apikey"], key)
         self.assertNotIn("Authorization", h)
 
+    def test_student_tickets_only_reach_the_student_broker(self):
+        key = "sb_publishable_" + "x" * 22
+        with self.assertRaisesRegex(StorageFailure, "publishable-key-required"):
+            ProfileStorage(REF, self.owner, self.ticket, anon(), student=True)
+        with self.assertRaises(StorageFailure):
+            ProfileStorage(REF, self.owner, self.ticket, key, student="false")
+        reader = ProfileStorage(REF, self.owner, self.ticket, key, student=True)
+        reader.bind(self.root)
+        for name, version in [(PHOTO, None), ("recall-consent.json", "v1")]:
+            with self.assertRaisesRegex(StorageFailure, "student-object-scope"):
+                reader.read(name, version)
+        self.https.assert_not_called()
+        self.socket.getresponse.side_effect = [reply(), reply(502), reply(403)]
+        self.assertEqual(reader.read("internal-import.json", "v1"), b"bytes")
+        with patch("profile_storage.time.sleep"), self.assertRaisesRegex(StorageFailure, "http-403"):
+            reader.read(PHOTO, "v2")
+        self.assertEqual(self.socket.request.call_count, 3)
+        for call in self.socket.request.call_args_list:
+            self.assertEqual(call.args, ("POST", "/functions/v1/student-profile-archive"))
+            self.assertNotIn("Authorization", call.kwargs["headers"])
+            self.assertEqual(call.kwargs["headers"]["apikey"], key)
+            self.assertTrue(call.kwargs["headers"]["x-written-version"])
+
     def test_single_lease_supports_concurrent_downloads(self):
         with ThreadPoolExecutor(max_workers=4) as pool:
             self.assertEqual(list(pool.map(self.reader.read, [PHOTO] * 24)), [b"bytes"] * 24)

@@ -49,6 +49,7 @@ class _Route(NamedTuple):
     service: str
     model: str
     stream: bool
+    path: str = smoke.PATH
 
 
 def _route(selected, lane):
@@ -153,7 +154,7 @@ def _headers(body, route):
     from botocore.auth import SigV4Auth
     from botocore.awsrequest import AWSRequest
 
-    request = AWSRequest(method="POST", url=f"https://{route.host}{smoke.PATH}", data=body,
+    request = AWSRequest(method="POST", url=f"https://{route.host}{route.path}", data=body,
                          headers={"Content-Type": "application/json", "Host": route.host,
                                   "Accept": "text/event-stream" if route.stream else "application/json"})
     # Re-fetch credentials per submission. No developer profiles or bearer tokens.
@@ -200,7 +201,7 @@ def _invoke(body, timeout, authorize, route):
         timer.daemon = True
         timer.start()
         try:
-            connection.request("POST", smoke.PATH, body=body, headers=headers)
+            connection.request("POST", route.path, body=body, headers=headers)
             with connection.getresponse() as response:
                 status = response.status
                 request_id = _request_id(response)

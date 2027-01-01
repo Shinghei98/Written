@@ -1,12 +1,14 @@
 """Offline full worker and real policy tests. No provider credentials or network."""
 import json
 import os
+import re
 from unittest import TestCase, skipUnless
 from unittest.mock import Mock, patch
 from uuid import UUID, uuid4
 
 import anchor_review as review
 import bedrock_provider as bedrock
+import nova_profile
 import profile_job
 import profile_replay
 import profile_worker
@@ -22,7 +24,7 @@ def ledger(body):
 
 def source():
     data, _ = fixture.snapshot()
-    return dict(data, source="amazon", kind="source", records=data["records"][1:])
+    return dict(data, sources=["amazon"], source="amazon", kind="source", records=data["records"][1:])
 
 
 def tap(text, answer):
@@ -31,6 +33,227 @@ def tap(text, answer):
 
 
 PLAY = "Have you ever tried playing chess?"
+
+
+class PersonalSources(TestCase):
+    """Exercise the exact source and global packet paths without live models."""
+
+    def setUp(self):
+        self.enterContext(patch("socket.socket.connect", side_effect=AssertionError("network")))
+        self.enterContext(patch.object(review.prep.shutil, "which", return_value=None))
+        self.data, self.archive = fixture.snapshot(1)
+        data = self.data
+        data.update(pipeline="campus-us-nova-pro", rehearsal_policy=review.REHEARSAL_POLICY, anchors=[])
+        stamp = "2025-01-10T12:00:00Z"
+        self.rows = {
+            "health": ("workout", "Rowing", dict(duration_min="26", device="private-device")),
+            "location": ("place", "private-address", dict(city="Madison", region="Wisconsin", country="US",
+                                                           district="private-district", latitude="private-coordinate")),
+            "apple_music": ("library_song", "Cloud Waltz", {}),
+            "music_library": ("library_song", "Sunrise Symphony", {}),
+            "apple_podcasts": ("podcast_show", "Outdoor cooking", {}),
+            "steam": ("owned_game", "Starship", {}),
+            "twitch": ("followed_game", "Outdoor Race", {}),
+            "youtube": ("subscription", "Local Crafts", {}),
+            "duolingo": ("course", "French", {}),
+            **{s: ("event", f"Studio {i}", dict(start=stamp, cal_type="local"))
+               for i, s in enumerate(sorted(review.prep.CALENDARS))},
+            **{s: ("purchased_product", "Cat toy", {}) for s in review.prep.RETAIL - {"amazon"}},
+            **{s: ("viewing", "The Far Horizon", {}) for s in review.prep.VIDEO},
+        }
+        for name, (kind, label, extra) in self.rows.items():
+            data["records"].append(dict(user_id=data["owner"], source=name, data_type=kind,
+                                        item_id="current", name=label, extra=extra))
+        data["records"].append(dict(user_id=data["owner"], source="health", data_type="age",
+                                    item_id="age", name="private-age", extra=dict(birth_year="private-year")))
+        self.run_id = str(uuid4())
+        data["pages"] = [dict(user_id=data["owner"], run_id=self.run_id, captured_at=stamp,
+                              endpoint="authored", items=[
+                                  dict(id="private-id", text="Wood carving @private_handle", author_id="private-author"),
+                                  dict(withheld=True, text="private-withheld"),
+                                  dict(protected=True, text="private-protected"),
+                                  dict(removed=True, text="private-removed")])]
+        for name in [*self.rows, "twitter"]:
+            data["sources"].append(name)
+            data["links"].append(dict(user_id=data["owner"], source=name, record_count=1,
+                                      connected_at=stamp, last_distilled_at=stamp))
+        self.calls = []
+
+    def source(self, name):
+        link, = [r for r in self.data["links"] if r["source"] == name]
+        body = {k: self.data[k] for k in ("owner", "import", "revision", "pipeline", "rehearsal_policy")}
+        if name == "twitter":
+            body.update(pages=self.data["pages"], last_distilled_at=link["last_distilled_at"], record_count=1)
+        if name == "photos":
+            body["photo_sample"] = dict(images=1, counts=dict(woods=1))
+        return dict(body, kind="source", source=name, records=[r for r in self.data["records"] if r["source"] == name])
+
+    def read(self, prompt, schema, images, **kwargs):
+        lane = "vision" if images else ("extract" if schema == review.CANDIDATES else "anchors")
+        scope = nova_profile.GLOBAL_SCOPE if self.global_read else nova_profile.SOURCE_SCOPE
+        if not prompt.startswith(scope):
+            prompt = scope + prompt
+        packet = nova_profile.prepare(lane, prompt, schema)
+        data = nova_profile._ledger(packet.prompt)
+        if lane == "vision":
+            return nova_profile.expand(lane, packet, dict(o=[[r[0], "A red square."] for r in data["evidence"]]))
+        records = nova_profile._records(data)
+        self.calls.append({r[0] for r in records.values()})
+        for private in ("private-", "private_handle", self.run_id, self.data["owner"], self.data["import"]):
+            self.assertNotIn(private, packet.prompt)
+        if lane == "extract":
+            drafts = []
+            if data.get("scopes"):
+                # Synthetic transport fixture. The first reader must carry a
+                # visible subject through the question, never a private value.
+                group = data["scopes"][0]
+                value = records[group["example"]][2]
+                title = value["title"] if isinstance(value, dict) else value.partition(" · ")[0]
+                focus = next(w for w in re.findall(r"[^\W\d_]+", title) if review.source_question.terms(w))
+                drafts.append(dict(scope=group["id"], intent="extend", focus=focus,
+                                   question=f"Do you use {focus} as inspiration for your own projects?"))
+            return nova_profile.expand(lane, packet, dict(claims=[], **(dict(contexts=drafts) if drafts else {})))
+        findings = []
+        if self.global_read:
+            for expected in ("Rowing", "Madison", "Wood carving"):
+                self.assertIn(expected, packet.prompt)
+            did = next(k for k, (s, a, _) in records.items() if s == "chatgpt" and a == "did")
+            findings.append(dict(name="playing chess", clue="Played a game", target="activity", diagnostic=[did]))
+        contexts = [dict(id=opt["id"], witness=opt["witness"], grounded=True, support=[],
+                         meaning=opt["focus"] + " as a subject for creative collaboration", p=50, yes=90, no=15)
+                    for opt in data.get("context_options", [])]
+        return nova_profile.expand(lane, packet, dict(findings=findings, ambiguity=[],
+                                                     **(dict(contexts=contexts) if contexts else {})))
+
+    def test_all_sources_clarify_context_without_inventing_findings(self):
+        self.global_read = False
+        self.assertEqual(len(review.prep.SUPPORTED), 22)
+        self.assertEqual(set(self.data["sources"]), review.prep.SUPPORTED)
+        for name in sorted(review.prep.SUPPORTED - {"chatgpt"}):
+            with self.subTest(source=name):
+                self.calls.clear()
+                out = review.generate_source(self.source(name), self.read, lambda: True)
+                self.assertEqual(set(out), {"questions", "tree"})
+                card, = out["questions"]
+                self.assertEqual(card["id"], review.swipe_receipts.question_id(card["question"]))
+                self.assertTrue(review.swipe_receipts._hash(card["proposition"]))
+                self.assertEqual(out["tree"], dict(id=card["id"], yes=None, no=None, skip=None))
+                self.assertTrue(card["question"].endswith("?"))
+                self.assertLessEqual(len(card["question"]), 300)
+                self.assertNotRegex(card["question"], r"private-|Madison|Studio [0-9]|Waltz|Wood carving|duration_min|photos=")
+                self.assertEqual(card["context"]["source"], name)
+                self.assertEqual(self.calls, [{name}, {name}])
+        self.calls.clear()
+        self.global_read = True
+        out = profile_job.generate(self.data, self.archive, self.read, lambda: True, lambda _: None)
+        self.assertEqual(self.calls, [review.prep.SUPPORTED] * 2)
+        self.assertEqual([c["label"] for c in out["claims"]], ["playing chess"])
+
+    def test_source_context_respects_no_and_rejects_invalid_corrections(self):
+        self.global_read = False
+        data = self.source("amazon")
+        first = review.generate_source(data, self.read, lambda: True)
+        card, = first["questions"]
+        self.assertEqual(review.generate_source(data, self.read, lambda: True), first)
+        answer = dict(card, answer="no", revision=data["revision"], source="amazon")
+        self.assertEqual(review.generate_source(dict(data, corrections=[answer]), self.read, lambda: True),
+                         dict(questions=[], tree=None))
+        provider = Mock(side_effect=bedrock.BedrockError("timeout"))
+        with self.assertRaises(ValueError):
+            review.generate_source(dict(data, corrections=[dict(answer, id="forged")]), provider, lambda: True)
+        provider.assert_not_called()
+
+    def test_linked_question_and_context_compete_without_unlinked_claims(self):
+        def read(prompt, schema, images, **kwargs):
+            lane = "extract" if schema == review.CANDIDATES else "anchors"
+            wire = profile_replay._chess_review(dict(text=dict(format=dict(name=lane))), prompt)
+            if lane == "extract":
+                wire["contexts"] = [dict(scope=1, intent="extend", focus="chess",
+                                         question="Do you bring chess to group evenings?")]
+            else:
+                if not has_link:
+                    wire["ambiguity"] = []
+                wire["contexts"] = [dict(id=1, witness=1, support=[], grounded=True, meaning="social chess play",
+                                         p=50, yes=100, no=0)]
+            return wire
+
+        data = self.source("amazon")
+        has_link = True
+        audit = {}
+        result = review.generate_source(data, read, lambda: True, diagnostics=audit)
+        text = "Do you bring chess to group evenings?"
+        self.assertEqual({q["question"] for q in result["questions"]}, {text, PLAY})
+        root = result["tree"]
+        self.assertEqual(root["id"], review.swipe_receipts.question_id(text))
+        self.assertEqual(root["yes"]["id"], review.swipe_receipts.question_id(PLAY))
+        self.assertEqual(len(audit["effects"]), 2)
+        self.assertEqual(set(result), {"questions", "tree"})
+        has_link = False
+        self.assertEqual([q["question"] for q in review.generate_source(
+            data, read, lambda: True)["questions"]], [text])
+
+    def test_scope_coverage_ignores_repeated_metadata(self):
+        rows = [dict(source="new_source", action="Ordered", date=None, context=f"Yarn · quantity={i}")
+                for i in range(10)]
+        only, = review.source_question.scopes(rows)
+        self.assertEqual(only["distinct"], 1)
+        for i, row in enumerate(rows):
+            row.update(source="music_library", action="Library track", music=dict(title="Test", artist="Band"),
+                       music_activity=dict(plays=i, last_played=f"2025-01-{i+1:02}"))
+        self.assertEqual(review.source_question.scopes(rows)[0]["distinct"], 1)
+        rows[0]["music"]["title"] = "New track"
+        self.assertEqual(review.source_question.scopes(rows)[0]["distinct"], 2)
+
+    def test_never_markup_failure_or_abstention_as_an_answer(self):
+        data = self.source("amazon")
+        for lane, code in ((1, "timeout"), (1, "extract-contract"), (2, "anchors-format"),
+                           (2, "anchors-truncated"), (2, "anchors-deadline"), (1, "anchors-filtered"),
+                           (1, "superseded"), (1, "changed-route"), (1, "invalid-input"),
+                           (1, "missing-guard"), (1, "access-denied"), (1, "request-limit")):
+            with self.subTest(code=code):
+                provider = Mock(side_effect=[dict(claims=[])] * (lane - 1) + [bedrock.BedrockError(code)])
+                with self.assertRaises(bedrock.BedrockError):
+                    review.generate_source(data, provider, lambda: True)
+                self.assertEqual(provider.call_count, lane)
+        quiet = Mock(side_effect=[dict(claims=[]), dict(terms=[], ambiguity=[])])
+        self.assertEqual(review.generate_source(data, quiet, lambda: True), dict(questions=[], tree=None))
+        timeout = Mock(side_effect=bedrock.BedrockError("timeout"))
+        with self.assertRaises(ValueError):
+            review.generate_source(data, timeout, lambda: False)
+        self.assertEqual(review.generate_source(dict(data, records=[]), timeout, lambda: True),
+                         dict(questions=[], tree=None))
+        timeout.assert_not_called()
+
+    def test_expanded_inputs_require_new_authorization(self):
+        provider = Mock(side_effect=AssertionError("must not call model"))
+        for bad in (None, "campus-nova-rehearsal-95-v1"):
+            for source in review.ADDITIONAL_SOURCES:
+                with self.assertRaises(ValueError):
+                    review.generate_source(dict(self.source(source), rehearsal_policy=bad), provider, lambda: True)
+            with self.assertRaises(ValueError):
+                profile_job.generate(dict(self.data, rehearsal_policy=bad), self.archive, provider,
+                                     lambda: True, lambda _: None)
+        for change in (dict(user_id=str(uuid4())), dict(captured_at="2024-01-01T00:00:00Z"),
+                       dict(endpoint="private"), dict(items=None)):
+            altered = dict(self.data["pages"][0], **change)
+            with self.assertRaises(ValueError):
+                review.generate_source(dict(self.source("twitter"), pages=[altered]), provider, lambda: True)
+        with self.assertRaises(ValueError):
+            review.generate_source(dict(self.source("twitter"), pages=[]), provider, lambda: True)
+        with self.assertRaises(ValueError):
+            review.generate_source(dict(self.source("health"), pages=self.data["pages"]), provider, lambda: True)
+        provider.assert_not_called()
+
+    def test_personal_context_is_not_diagnostic(self):
+        for src, action, text, label in [
+                ("location", "Account location, not a trip", "city=Madison", "visiting Madison"),
+                ("health", "Recorded day", "steps=3000", "walking 3000 steps")]:
+            self.assertIsNone(nova_profile._claim(dict(name=label, target="activity", diagnostic=[1]),
+                                                 {1: (src, action, text)}, preliminary=True))
+        for action, text in (("likes", "Wood carving"), ("authored", "Wood carving · Relation=retweeted")):
+            _, claim = nova_profile._claim(dict(name="Wood carving", target="activity", diagnostic=[1]),
+                                           {1: ("twitter", action, text)}, preliminary=True)
+            self.assertEqual(claim["r"], [["targeted", 1]])
 
 
 def simulated(body):
@@ -252,9 +475,9 @@ class Review(TestCase):
     def test_photos_need_only_a_well_formed_frozen_sample(self):
         for sample in database.invalid_photo_samples():
             with self.subTest(sample=sample), self.assertRaises(ValueError):
-                review.generate_source(dict(source(), source="photos", records=[], photo_sample=sample),
+                review.generate_source(dict(source(), sources=["photos"], source="photos", records=[], photo_sample=sample),
                                        self.provider, lambda: True)
-        for data in (dict(source(), source="photos", photo_sample=database.ONE_PHOTO),
+        for data in (dict(source(), sources=["photos"], source="photos", photo_sample=database.ONE_PHOTO),
                      dict(source(), photo_sample=database.ONE_PHOTO)):
             with self.assertRaises(ValueError):
                 review.generate_source(data, self.provider, lambda: True)
@@ -265,7 +488,7 @@ class Review(TestCase):
             hits, remainder = divmod(images, distinct)
             counts = {f"tag_{i}": max(1, hits + (i < remainder)) for i in range(distinct)}
             sample = dict(images=images, counts=counts)
-            data = dict(source(), source="photos", records=[], photo_sample=sample)
+            data = dict(source(), sources=["photos"], source="photos", records=[], photo_sample=sample)
 
             def inspect(body):
                 rows = ledger(body)["evidence"]

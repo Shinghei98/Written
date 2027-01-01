@@ -128,15 +128,21 @@ def audit_trial(trial,folder,partial=False):
         guard={}
         def probe(text,schema,*,model,transport,reserve,max_output_tokens,**kwargs):
             check(transport=="api" and text==prompt and schema==spec)
-            payload=engine.anchor_reader._request(model,text,schema,(),max_output_tokens)
+            payload=engine.anchor_reader._request(model,text,schema,(),max_output_tokens,
+                                                  stream=kwargs.get("stream_piece") is not None)
             allowed=reserve(model=model,image_count=0,body_bytes=len(payload),
                             max_output_tokens=max_output_tokens)
-            guard.update(allowed=allowed,output_cap=max_output_tokens,
-                         reserved_total=spent+engine.price(len(payload)+2048,max_output_tokens))
+            guard.update(allowed=allowed,output_cap=max_output_tokens)
             return body,r["usage"]
-        with patch.object(engine.anchor_reader,"call",side_effect=probe) as transport:
-            estimate=engine.infer(src,prompt,spec,spent,authorize)
+        # Older policies may replay a provider count. Breadth must count
+        # locally and must never submit a second request.
+        with patch.object(engine.anchor_reader,"call",side_effect=probe) as transport, \
+             patch.object(engine,"count_input",return_value=r["usage"]["input_tokens"]) as counter:
+            estimate=engine.infer(src,prompt,spec,spent,authorize,stream_piece=lambda piece:None)
+            guard.update(estimate["reservation"])
             check(transport.call_count==1 and estimate["cost"]==r["cost"] and guard)
+            if m["selection"]=="breadth-v1":
+                check(not counter.called and guard["count_method"] in ("bytes","o200k_base"))
         summary.append(dict(source=src,prior_claims=count,earlier_votes=len(votes),
                             worker_reservation=guard))
         stream_piece('{"plan":')

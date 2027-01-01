@@ -444,3 +444,7 @@ verify_jwt = false
 # the project key set, then requires a current ticket for the exact object.
 [functions.profile-archive]
 verify_jwt = false
+
+# Student requests use their own database lease and the project's publishable key.
+[functions.student-profile-archive]
+verify_jwt = false

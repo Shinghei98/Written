@@ -10,6 +10,7 @@ Opt-in live probe from the repository root (one generated image, no file input):
 """
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from dataclasses import dataclass
 from hashlib import sha256
@@ -45,12 +46,21 @@ class Batch:
 
 
 @dataclass(frozen=True)
+class Parallel:
+    """Live-job controls shared by all submissions in a single window."""
+    workers: int
+    active: Callable
+    abort: Callable
+
+
+@dataclass(frozen=True)
 class Submission:
     saved_project: bool
     timeout: int
     max_output_tokens: int
     reserve: Callable
     record: Callable
+    parallel: Parallel | None = None
 
 
 def ingest(batches, *, owner, secret, authorize, permit, submission):
@@ -83,6 +93,9 @@ def ingest(batches, *, owner, secret, authorize, permit, submission):
     if fresh:
         check(isinstance(submission, Submission) and callable(submission.reserve)
               and callable(submission.record) and type(submission.saved_project) is bool)
+        if submission.parallel is not None:
+            p = submission.parallel
+            check(isinstance(p, Parallel) and p.workers == 4 and callable(p.active) and callable(p.abort))
     else:
         check(submission is None, "replay must be offline")
 
@@ -97,7 +110,8 @@ def ingest(batches, *, owner, secret, authorize, permit, submission):
             return (approved(batch, stamp) and counts["model"] == anchor_reader.LUNA
                     and counts["image_count"] == len(batch.cards)
                     and submission.reserve(owner, stamp, **counts) is True
-                    and approved(batch, stamp))
+                    and approved(batch, stamp)
+                    and (submission.parallel is None or submission.parallel.active() is True))
 
         def read(prompt, schema, *, model, images):
             check(model == anchor_reader.LUNA and len(images) == len(batch.cards))
@@ -120,10 +134,34 @@ def ingest(batches, *, owner, secret, authorize, permit, submission):
     # Verify every supplied receipt before allowing even one new submission.
     verify_all()
     groups = {}
-    for mode in ("replay", "submit"):
-        for batch, stamp in plans:
-            if batch.mode == mode:
-                groups[stamp] = observe(batch, stamp)
+    pending = []
+    for batch, stamp in plans:
+        if batch.mode == "replay":
+            groups[stamp] = observe(batch, stamp)
+        else:
+            pending.append((batch, stamp))
+    if pending and submission.parallel is not None:
+        window = submission.parallel
+
+        def submit(plan):
+            try:
+                check(window.active() is True)
+                return observe(*plan)
+            except BaseException:
+                # Signal immediately, even if an earlier batch is still reading.
+                # Already-sent siblings may finish and settle, but never publish.
+                window.abort()
+                raise
+
+        # map yields in input order. Join all outstanding calls before the
+        # caller can remove the JPEGs or release the ticket on a failure.
+        with ThreadPoolExecutor(max_workers=window.workers, thread_name_prefix="luna") as pool:
+            for (_, stamp), result in zip(pending, pool.map(submit, pending), strict=True):
+                groups[stamp] = result
+        check(window.active() is True)
+    else:
+        for batch, stamp in pending:
+            groups[stamp] = observe(batch, stamp)
     verify_all()
     rows = {k: v for _, stamp in plans for k, v in groups[stamp].items()}
     screened = anchor_vision.screened_cards(

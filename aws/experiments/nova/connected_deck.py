@@ -20,7 +20,7 @@ def _policy(one_call, comparative):
     check(type(one_call) is bool and (type(comparative) is bool or
           comparative in (Revision.DISCOVERY_INITIAL, Revision.DISCOVERY, Revision.ADAPTIVE,
                           Revision.ADAPTIVE_EXAMPLES, Revision.DECK_FIRST, Revision.CONSOLIDATED,
-                          Revision.BREADTH))
+                          Revision.BREADTH, Revision.PIVOTAL, Revision.HYBRID))
           and (one_call or not comparative))
 
 
@@ -199,6 +199,7 @@ class ConnectionHistory:
                     self._authorize(owner, target, revision) is True and
                     self._generation == generation)
         return Background(self._completed.values(), owner=self._owner, destination=destination,
+                          typed=getattr(self._comparative,"value",None) in ("pivotal-v1","hybrid-v1"),
                           personality=personality, authorize=current)
 
     def invalidate_from(self, source):

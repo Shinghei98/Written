@@ -32,7 +32,107 @@ def properties(target):
     return {k: v["Properties"] for k, v in release.render(**target)["Resources"].items()}
 
 
+def student_target():
+    secrets = {k:BASE.replace("/pilot/","/student/")+k+"-aBc123"
+               for k in (*SECRETS,"openai_project","openai_api_key")}
+    return dict(TARGET, image=IMAGE.replace("pilot","student"),
+                student_sol=True, pool_id=EVENT, secrets=secrets)
+
+
 class Template(TestCase):
+    def test_student_sol_is_explicit_event_scoped_and_uses_only_injected_secrets(self):
+        target = student_target()
+        secrets = target["secrets"]
+        for invalid in (dict(nova=True),dict(student_sol=False),dict(student_sol=1),
+                        dict(pool_id=None),dict(secrets=SECRETS),dict(project="s"*20),
+                        dict(project=release.profile_dispatch.REPLAY_PROJECT),dict(image=IMAGE),
+                        dict(pooler="invalid"),dict(armed=True,alert_topic=ALERT),
+                        dict(secrets=dict(secrets,openai_api_key="raw-key"))):
+            with self.assertRaises(ValueError):
+                properties(dict(target, **invalid))
+        for binding in [target, dict(target, armed=True, alert_topic=ALERT.replace("pilot","student"))]:
+            res = properties(binding)
+            task, = res["Task"]["ContainerDefinitions"]
+            env = {item["Name"]:item["Value"] for item in task["Environment"]}
+            refs = {item["Name"]:item["ValueFrom"] for item in task["Secrets"]}
+            self.assertEqual(env["WRITTEN_PROFILE_MODE"], "campus-us-sol-breadth")
+            self.assertEqual(env["WRITTEN_STUDENT_SOL"], "breadth-v1")
+            self.assertEqual(env["WRITTEN_STUDENT_CLAIM_REFS"], "1")
+            self.assertEqual(env["WRITTEN_STUDENT_LUNA_WORKERS"], "4")
+            self.assertEqual(env["WRITTEN_PROFILE_POOL_ID"], EVENT)
+            self.assertEqual(env["WRITTEN_PROFILE_REF"], target["project"])
+            self.assertEqual(env["WRITTEN_PROFILE_STUDENT_PROJECT"], target["project"])
+            self.assertEqual(env["WRITTEN_PROFILE_STUDENT_SCHEMA"], "student_private")
+            self.assertEqual(res["Task"]["Family"], release.profile_dispatch.STUDENT_FAMILY)
+            self.assertEqual(res["Cluster"]["ClusterName"], res["Task"]["Family"])
+            if binding.get("armed"):
+                dispatch = dict(res["Tick"]["Environment"]["Variables"],AWS_REGION="us-east-1",
+                                CLUSTER=CLUSTER.replace("pilot","student"),GROUP="sg-12345678",
+                                PROFILE_TASK=TASK.replace("pilot","student"))
+                self.assertEqual(release.profile_dispatch.settings(dispatch)[0],target["project"])
+                for override in (dict(CLUSTER=CLUSTER),dict(PROFILE_TASK=TASK),dict(PROJECT="s"*20)):
+                    with self.assertRaises(ValueError):
+                        release.profile_dispatch.settings(dict(dispatch,**override))
+            self.assertNotIn("Policies", res["Worker"])
+            self.assertEqual(res["Heartbeat"]["State"], "DISABLED")
+            self.assertNotRegex(json.dumps(res), "bedrock:Invoke|servicequotas:|ADMIN_KEY")
+            self.assertEqual("Policies" in res["Pull"], binding.get("armed",False))
+            for key in ("openai_project","openai_api_key"):
+                self.assertEqual(refs["WRITTEN_PROFILE_"+key.upper()], secrets[key])
+                self.assertNotIn(secrets[key], json.dumps([env,res["Tick"]]))
+
+    def test_student_warm_tick_launches_once_through_the_event_lock(self):
+        binding = dict(student_target(), armed=True, shared_pool=True, max_minutes=60,
+                       alert_topic=ALERT.replace("pilot", "student"))
+        resources = properties(binding)
+        definition = resources["Tick"]
+        self.assertEqual(definition["Handler"], "index.serialized")
+        tick = ModuleType("index")
+        exec(compile(definition["Code"]["ZipFile"], "index.py", "exec"), tick.__dict__)
+        cluster, task = (s.replace("pilot", "student") for s in (CLUSTER, TASK))
+        env = dict(definition["Environment"]["Variables"], AWS_REGION="us-east-1",
+                   CLUSTER=cluster, PROFILE_TASK=task, GROUP="sg-"+"a"*17, DISPATCH_LOCK="test-lock")
+        self.enterContext(patch.dict(os.environ, env, clear=True))
+        self.enterContext(redirect_stdout(StringIO()))
+        self.enterContext(patch.object(tick, "time", return_value=NOW.timestamp()))
+        family = resources["Task"]["Family"]
+        warm = dict(worker(1), startedBy=family, clusterArn=cluster, taskDefinitionArn=task,
+                    taskArn=ECS+"task/"+family+"/"+"a"*32)
+        ecs, lock, secrets = Mock(), Mock(), Mock()
+        ecs.list_tasks.side_effect = [{"taskArns":[]}, {"taskArns":[warm["taskArn"]]}]
+        ecs.run_task.return_value = {"tasks":[warm]}
+        ecs.describe_tasks.return_value = {"tasks":[warm]}
+        secrets.get_secret_value.return_value = {"SecretString":json.dumps({
+            "url":"https://"+binding["project"]+".supabase.co",
+            "key":"sb_publishable_fixture", "token":"f"*64})}
+        tick.client = {"ecs":ecs, "dynamodb":lock, "secretsmanager":secrets}.__getitem__
+        class Busy(Exception):
+            response = {"Error":{"Code":"ConditionalCheckFailedException"}}
+        exceptions = ModuleType("botocore.exceptions")
+        exceptions.ClientError = Busy
+        self.enterContext(patch.dict(sys.modules, {"botocore.exceptions":exceptions}))
+        success = {"ResponseMetadata":{"HTTPStatusCode":200}}
+        lock.put_item.side_effect = [success, Busy(), success]
+        context = Mock()
+        context.get_remaining_time_in_millis.return_value = 49_000
+        conn = self.enterContext(patch.object(tick, "HTTPSConnection")).return_value
+        response = conn.getresponse.return_value
+        response.status = 200
+        response.read.side_effect = [b"1", b"0"]
+        self.assertEqual(tick.serialized({}, context), "started")
+        self.assertEqual(tick.serialized({}, context), "busy")
+        self.assertEqual(tick.serialized({}, context), "active")
+        self.assertEqual(conn.request.call_count, 2)
+        for active, rpc in enumerate(conn.request.call_args_list):
+            self.assertEqual(rpc.args, ("POST","/rest/v1/rpc/student_written_profile_pool_dispatch"))
+            self.assertEqual(json.loads(rpc.kwargs["body"]),
+                             dict(p_token="f"*64, p_event=EVENT, p_active=active, p_capacity=1))
+        ecs.run_task.assert_called_once()
+        launch = ecs.run_task.call_args.kwargs
+        self.assertEqual((launch["startedBy"], launch["taskDefinition"], launch["count"]), (family,task,1))
+        self.assertFalse(launch["enableExecuteCommand"])
+        self.assertNotIn("overrides", launch)
+
     def test_no_launch_or_model_permissions_by_default(self):
         res = properties(TARGET)
         self.assertNotIn("Permit", res)
@@ -55,8 +155,55 @@ class Template(TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertNotIn(SECRETS["password"], result.stderr)
 
+    def test_nova_route_does_not_arm_runtime_or_enable_schedule(self):
+        res = properties(dict(TARGET, nova=True))
+        task, = res["Task"]["ContainerDefinitions"]
+        env = {e["Name"]: e["Value"] for e in task["Environment"]}
+        self.assertEqual(env["WRITTEN_PROFILE_MODE"], "campus-us-nova-pro")
+        self.assertEqual(res["Heartbeat"]["State"], "DISABLED")
+        self.assertEqual(res["Tick"]["Environment"]["Variables"]["PROFILE_TARGET"], "disabled")
+        self.assertNotIn("Permit", res)
+        self.assertNotIn("Policies", res["Worker"])
+        self.assertNotIn("Policies", res["Pull"])
+        self.assertNotRegex(json.dumps(res), "bedrock:Invoke|iam:PassRole|ecs:RunTask|GetSecretValue")
+        self.assertEqual(release.render(**TARGET), release.render(**TARGET, nova=False))
+        for invalid in ("false", 1, None):
+            with self.assertRaises(ValueError):
+                properties(dict(TARGET, nova=invalid))
+
+    def test_nova_iam_scoped_to_one_profile_and_three_destinations(self):
+        res = properties(dict(ARMED, nova=True))
+        profile = f"arn:aws:bedrock:us-east-1:{ACCOUNT}:inference-profile/us.amazon.nova-pro-v1:0"
+        destinations = [f"arn:aws:bedrock:{r}::foundation-model/amazon.nova-pro-v1:0"
+                        for r in ("us-east-1", "us-east-2", "us-west-2")]
+        policy, = res["Worker"]["Policies"]
+        self.assertEqual(policy["PolicyDocument"]["Statement"], [
+            dict(Effect="Allow", Action="bedrock:InvokeModel", Resource=profile),
+            dict(Effect="Allow", Action="bedrock:InvokeModel", Resource=destinations,
+                 Condition={"ArnEquals": {"bedrock:InferenceProfileArn": profile}}),
+            dict(Effect="Allow", Action="servicequotas:GetServiceQuota", Resource="*"),
+        ])
+        self.assertNotIn("bedrock:", json.dumps([res["Role"], res["Pull"]]))
+        self.assertEqual(res["Heartbeat"]["State"], "DISABLED")
+        self.assertNotIn("WRITTEN_PROFILE_REPLAY", json.dumps(res))
+
+    def test_nova_requires_explicit_cli_switch(self):
+        cmd = [sys.executable, "-B", str(Path(release.__file__))]
+        for armed in (False, True):
+            args = ["--nova"] + (["--arm"] if armed else [])
+            metadata = dict(TARGET, alert_topic=ALERT)
+            result = subprocess.run(cmd + args, input=json.dumps(metadata),
+                                    text=True, capture_output=True, check=True)
+            self.assertEqual(json.loads(result.stdout), release.render(**metadata, nova=True, armed=armed))
+        hidden = subprocess.run(cmd, input=json.dumps(dict(TARGET, nova=True)),
+                                capture_output=True, text=True)
+        self.assertNotEqual(hidden.returncode, 0)
+        self.assertNotIn(SECRETS["password"], hidden.stderr)
+
     def test_us_only_one_shot_worker_and_isolated_iam(self):
         res = properties(ARMED)
+        self.assertNotIn("WRITTEN_STUDENT_LUNA_WORKERS", json.dumps(res))
+        self.assertNotIn("WRITTEN_STUDENT_CLAIM_REFS", json.dumps(res))
         self.assertEqual(res["Heartbeat"]["State"], "DISABLED")
         self.assertEqual(res["Tick"]["ReservedConcurrentExecutions"], 1)
         self.assertEqual(res["Permit"]["SourceArn"], {"Fn::GetAtt": ["Heartbeat", "Arn"]})
@@ -281,5 +428,9 @@ class PoolTick(TestCase):
             reply.read.return_value = b"1"
             self.assertEqual(self.tick.handler({},None), "started")
             self.assertEqual(conn.request.call_args.args, ("POST","/rest/v1/rpc/written_profile_pool_dispatch"))
+            with patch.dict(os.environ, PROFILE_TARGET="armed-student-sol"):
+                self.assertEqual(self.tick.demand(release.PILOT_PROJECT, SECRETS["dispatch"],
+                                                  pool_id=EVENT, active=0, capacity=2), 1)
+                self.assertEqual(conn.request.call_args.args, ("POST","/rest/v1/rpc/student_written_profile_pool_dispatch"))
             self.assertEqual(json.loads(conn.request.call_args.kwargs["body"]),
                              {"p_token":"f"*64, "p_event":EVENT, "p_active":0, "p_capacity":2})

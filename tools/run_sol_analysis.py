@@ -84,6 +84,9 @@ Health summaries show logged activity only. Never infer sleep, health, social li
 
 
 def _effort(model):
+    if model == recall.NOVA_MODEL:
+        import nova_profile
+        return nova_profile.VERSION
     return "high" if model == MODEL else "low"
 
 
@@ -207,12 +210,23 @@ def _validate(job, raw):
     return result
 
 
+def _nova_request_key(lane, prompt, schema, images=()):
+    """Bind the exact provider prompt, reader schema and ordered image hashes."""
+    import nova_profile
+    packet = nova_profile.prepare(lane, prompt, schema)
+    parts = [DIRECT, lane, recall.NOVA_MODEL, nova_profile.VERSION,
+             packet.prompt, packet.schema, list(images)]
+    return sha256(_json(parts).encode()).hexdigest()
+
+
 def _request_key(job):
     prompt = job.prompt()
-    packet = sol_wire.prepare(prompt, job.schema)
     images = [recall.sha(p) for p in job.images]
     if job.task == "vision" and images != [c.get("image_sha256") for c in job.cards]:
         raise AnalysisError("changed-image")
+    if job.model == recall.NOVA_MODEL:
+        return _nova_request_key(job.task, prompt, job.schema, images), prompt
+    packet = sol_wire.prepare(prompt, job.schema)
     parts = [DIRECT, job.task, job.model, _effort(job.model), sol_wire.version(job.schema), packet.prompt, packet.schema, images]
     key = sha256(_json(parts).encode()).hexdigest()
     return key, prompt

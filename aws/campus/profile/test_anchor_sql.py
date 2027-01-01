@@ -153,6 +153,56 @@ class AnchorSQL(TestCase):
         self.assertEqual(self.revoke()["state"], "revoked")
         self.assertFalse(self.store.guard(global_job["ticket"], "send"))
 
+    def test_only_private_global_handoff_keeps_proposition_after_deck_retirement(self):
+        from written_ontology.normalize import stable_hash
+        from written_ontology.question_concepts import proposition, question_id
+
+        upgrade = Path(__file__).with_name("anchor_answer_scope.sql").read_text()
+        self.sql(upgrade)
+        self.sql(upgrade)
+        self.enable()
+        run = self.request()["run_id"]
+        cards = []
+        for text in ("Do you buy these supplies for your own projects?",
+                     "Do these orders mainly replace supplies you used up?",
+                     "Have you tried making pottery?"):
+            cards.append(dict(id=question_id(text), question=text))
+        for q in cards[:2]:
+            q["proposition"] = stable_hash("source-context-v1", *proposition(q["question"]))
+        a, b, c = (q["id"] for q in cards)
+        data = self.finish(dict(questions=cards, tree=node(a, yes=node(b, no=node(c)))))
+        for q, vote in zip(cards, ("yes", "no", "favourite")):
+            self.assertEqual(self.status(), dict(state="ready", run_id=run, id=q["id"], question=q["question"]))
+            reply = self.answer(run, q["id"], vote)
+            self.assertNotIn("proposition", reply)
+            self.assertEqual(self.answer(run, q["id"], vote), reply)
+        correction, = self.corrections()
+        self.assertEqual(correction["question"], cards[1]["question"])
+        self.assertNotIn("proposition", correction)
+        self.assertEqual(self.profile(), "queued")
+        self.assertEqual(self.sql("select propositions from private.campus_anchors"), [dict(propositions={})])
+        payload = self.take()["data"]
+        expected = [dict(q, source="amazon", answer=vote, revision=data["revision"])
+                    for q, vote in zip(cards, ("yes", "no", "favourite"))]
+        self.assertEqual(payload["anchors"], expected)
+        self.assertEqual(payload["corrections"], [expected[1]])
+
+    def test_answer_upgrade_does_not_rewrite_old_votes_or_resurrect_retractions(self):
+        self.enable()
+        run = self.request()["run_id"]
+        cards = [dict(q, proposition=f"{i:064x}") for i, q in enumerate(REPORT["questions"])]
+        self.finish(dict(REPORT, questions=cards))
+        self.answer(run, "chess", "skip")
+        self.sql(Path(__file__).with_name("anchor_answer_scope.sql").read_text())
+        self.answer(run, "opera", "favourite")
+        self.answer(run, "running", "no")
+        self.assertTrue(self.retract(self.corrections()[0]["id"]))
+        self.assertEqual(self.profile(), "queued")
+        data = self.take()["data"]
+        self.assertEqual(data["corrections"], [])
+        self.assertEqual([(q["answer"], q.get("proposition")) for q in data["anchors"]],
+                         [("skip", None), ("favourite", cards[1]["proposition"])])
+
     def test_closed_by_default_original_global_unchanged_and_no_role_bypass(self):
         self.assertEqual(self.request()["state"], "unavailable")
         self.assertEqual(self.status(), {"state": "unavailable"})
@@ -502,6 +552,69 @@ class AnchorSQL(TestCase):
         self.assertEqual([(a["source"], a["id"], a["answer"]) for a in self.take()["data"]["anchors"]],
                          [("chewy", "opera", "yes")])
 
+    def test_muse_reply_has_one_scoped_connection_and_retractable_corrections(self):
+        from unittest.mock import Mock
+        import bedrock_provider
+        import profile_replay
+        import profile_worker
+        import sol_wire
+        from test_fixture import MIGRATIONS
+
+        # Recreate the installed 0544 + campus state, then exercise the additive upgrade.
+        old = Path(__file__).with_name("anchors.sql").read_text().split(
+            "create function private.anchor_global_response()", 1)[1].split("create trigger anchor_global_response", 1)[0]
+        self.sql("create or replace function private.anchor_global_response()" +
+                 old.replace("('claude','gemini','muse')", "('claude','gemini')"))
+        args = [self.app.owner, self.app.batch]
+        lookup = "select * from private.active_personality_reply($1,$2)"
+
+        def use(provider):
+            self.sql("""update public.distilled_records set extra=jsonb_set(extra,'{provider}',to_jsonb($1::text))
+                         where source='chatgpt' and data_type='personality_v4'""", [provider])
+
+        use("muse")
+        self.assertFalse(self.sql(lookup, args))
+        migration = next(MIGRATIONS.glob("0551_*.sql")).read_text()
+        self.sql(migration)
+        self.sql(migration)
+        use("unknown")
+        self.assertFalse(self.sql(lookup, args))
+        for provider in ("chatgpt", "claude", "gemini", "muse"):
+            use(provider)
+            self.assertEqual(self.sql(lookup, args), [{"fingerprint": None}])
+        self.assertFalse(self.sql(lookup, [str(uuid4()), self.app.batch]))
+        self.assertFalse(self.sql(lookup, [self.app.owner, str(uuid4())]))
+        self.enable()
+        self.enable_swipes()
+        self.assertEqual(self.profile(), "queued")
+
+        def send(body):
+            req = json.loads(body)
+            text = req["input"][0]["content"][0]["text"]
+            packet = json.loads(text.partition(sol_wire.MARKER)[2])
+            events = [r[0] for r in packet["evidence"] if r[1:3] == ["muse", "did"]]
+            self.assertEqual(len(events), 2)
+            result = profile_replay.send(body)
+            if req["text"]["format"]["name"] == "anchors":
+                content = result["output"][0]["content"][0]
+                wire = json.loads(content["text"])
+                wire["terms"][0]["c"][0]["r"].append(["context", events[0]])
+                content["text"] = json.dumps(wire)
+            return result
+
+        outcome = profile_worker.run_once(
+            self.store, Mock(return_value=self.app.archive), check=lambda **kw: None, take=self.take,
+            provider_factory=lambda verify: bedrock_provider.BedrockProvider(verify=verify, send=send))
+        self.assertEqual(outcome["questions"], 1)
+        self.assertTrue(self.sql(lookup, args)[0]["fingerprint"])
+        self.assertTrue(self.swipe("no"))
+        correction, = self.corrections()
+        scope, = self.sql("select scope from private.campus_corrections where source='global'")
+        self.assertIn("chatgpt", scope["scope"])
+        self.assertNotIn("muse", scope["scope"])
+        self.assertTrue(self.retract(correction["id"]))
+        self.assertEqual(self.corrections(), [])
+
     def test_global_sealed_swipe_lookup_retraction_and_edit(self):
         from unittest.mock import Mock
         import bedrock_provider
@@ -637,3 +750,106 @@ class AnchorSQL(TestCase):
         self.assertEqual(len(self.corrections()), 2)
         self.revoke()
         self.assertEqual(self.corrections(), prior)
+
+
+@skipUnless(os.getenv("WRITTEN_PGLITE") and os.getenv("WRITTEN_PROFILE_MODE") == "campus-us-sol61",
+            "requires disposable local campus database")
+class PersonalityAnchorSQL(TestCase):
+    policy = "campus-personality-anchors-nova-us-v1"
+
+    def setUp(self):
+        from test_fixture import MIGRATIONS
+        from test_nova_rehearsal import NovaUpgrade
+
+        self.db = db = NovaUpgrade()
+        self.addCleanup(db.doCleanups)
+        db.setUp()
+        db.upgrade()
+        db.sql(next(MIGRATIONS.glob("0551_*.sql")).read_text())
+        for name in ("anchor_answer_scope", "nova_personality_anchors"):
+            db.sql(Path(__file__).with_name(name + ".sql").read_text())
+
+    def invoke(self, action="request", provider="chatgpt", *, owner=None, batch=None, policy=None):
+        return self.db.app.rpc("select api.campus_personality_anchors($1,$2,$3,$4) as a",
+            [action, batch or self.db.app.batch, provider, policy or self.policy], owner=owner)["a"]
+
+    def test_admission_is_bound_to_the_current_tap_and_explicit_96_route(self):
+        db = self.db
+        budget = db.app.budget()
+        self.assertEqual(db.anchor("chatgpt"), "denied")
+        for kwargs in (dict(batch=str(uuid4())), dict(provider="muse"), dict(owner=str(uuid4())),
+                       dict(policy="campus-anchors-nova-us-v1"), dict(action="join")):
+            self.assertEqual(self.invoke(**kwargs)["state"], "denied")
+        self.assertEqual(self.invoke("status")["state"], "unavailable")
+        db.sql("update private.campus_profile_routes set rehearsal_policy='campus-nova-rehearsal-95-v1',"
+               "rehearsal_96_joined_at=null")
+        self.assertEqual(self.invoke()["state"], "denied")
+        self.assertEqual(db.app.budget(), budget)
+        self.assertFalse(db.sql("select 1 from private.campus_anchors"))
+
+    def test_all_providers_get_only_the_current_reply_then_one_global_handoff(self):
+        from written_ontology.normalize import stable_hash
+        from written_ontology.question_concepts import proposition, question_id
+
+        db = self.db
+        text = "Does the club in your reply meet outside class?"
+        card = dict(id=question_id(text), question=text,
+                    proposition=stable_hash("source-context-v1", *proposition(text)))
+        for provider, vote in zip(("chatgpt", "claude", "gemini", "muse"), ("yes", "no", "skip", "favourite")):
+            with self.subTest(provider=provider):
+                db.sql("begin")
+                try:
+                    db.sql("update public.distilled_records set extra=jsonb_set(extra,'{provider}',to_jsonb($1::text)) "
+                           "where source='chatgpt' and data_type='personality_v4'", [provider])
+                    request = self.invoke(provider=provider)
+                    self.assertEqual(request["state"], "queued")
+                    self.assertEqual(self.invoke(provider=provider), request)
+                    self.assertEqual(db.app.budget(), {"jobs_left": 5, "calls_left": 13})
+                    job = db.take()
+                    data, ticket = job["data"], job["ticket"]
+                    self.assertEqual(data["personality_policy"], self.policy)
+                    self.assertEqual(data["personality_import"], str(db.app.batch))
+                    self.assertEqual(data["personality_provider"], provider)
+                    self.assertEqual(data["import"], request["run_id"])
+                    self.assertFalse({"marker", "connection", "files", "pages", "photo_sample"} & data.keys())
+                    row, = data["records"]
+                    self.assertEqual((row["source"], row["data_type"], row["item_id"]),
+                                     ("chatgpt", "personality_v4", "current"))
+                    self.assertTrue(db.guard(ticket, "send"))
+                    self.assertTrue(db.guard(ticket, "send"))
+                    self.assertFalse(db.guard(ticket, "send"))
+                    self.assertTrue(db.app.store.complete(ticket, dict(questions=[card], tree=node(card["id"]))))
+                    self.assertEqual(self.invoke("status", provider)["question"], text)
+                    self.assertEqual(db.app.rpc("select api.answer_campus_anchor($1,$2,$3) as a",
+                        [request["run_id"], card["id"], vote])["a"]["state"], "complete")
+                    self.assertEqual(db.request(), "queued")
+                    db.sql("update private.campus_profile_pool set next_start=null")
+                    global_data = db.take()["data"]
+                    expected = dict(card, source="chatgpt", revision=data["revision"], answer=vote)
+                    self.assertEqual(global_data["anchors"], [expected])
+                    self.assertEqual(global_data["corrections"], [expected] if vote == "no" else [])
+                finally:
+                    db.sql("rollback")
+
+    def test_change_marker_or_reply_withdrawal_or_stop_invalidates_pending_ticket(self):
+        db = self.db
+        self.assertEqual(self.invoke()["state"], "queued")
+        ticket = db.take()["ticket"]
+        self.assertTrue(db.guard(ticket, "current"))
+        for statement in (
+            "update storage.objects set version='changed'",
+            "delete from storage.objects",
+            "update public.distilled_records set detail='Changed' where source='chatgpt'",
+            "update public.distilled_records set extra=extra||'{\"provider\":\"muse\"}'::jsonb where source='chatgpt'",
+            "delete from public.source_connections where source='chatgpt'",
+        ):
+            db.sql("begin")
+            try:
+                db.sql(statement)
+                self.assertFalse(db.guard(ticket, "send"))
+            finally:
+                db.sql("rollback")
+        self.assertEqual(self.invoke("stop", "muse")["state"], "denied")
+        self.assertTrue(db.guard(ticket, "current"))
+        self.assertEqual(self.invoke("stop")["state"], "revoked")
+        self.assertFalse(db.guard(ticket, "send"))

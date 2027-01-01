@@ -22,6 +22,8 @@ class Revision(Enum):
     DECK_FIRST = "adaptive-v3"
     CONSOLIDATED = "consolidated-v1"
     BREADTH = "breadth-v1"
+    PIVOTAL = "pivotal-v1"
+    HYBRID = "hybrid-v1"
 
 
 def clean_explanations(packet):

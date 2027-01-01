@@ -17,6 +17,9 @@ from tempfile import NamedTemporaryFile, TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "aws/private_sol"))
+import local_counter
+
 OUT = ROOT / "out/private-sol-release"
 DEPS = OUT / "deps"
 WORKER = OUT / "worker.zip"
@@ -29,6 +32,7 @@ MODULES = {
         adaptive_interview adaptive_plan anchor_observations anchor_reader anchor_vision automatic_evidence
         automatic_interview automatic_pipeline automatic_synthesis breadth_plan claim_graph claim_ranking
         comparative_selection conditional_deck connected_deck consolidated_plan discovery_deck dynamic_review interview_session portfolio_review
+        evidence_index joint_columns pivotal_plan pivotal_rank hybrid_inventory hybrid_plan
         progressive_review sol_anchors sol_discovery sol_grant sol_observations source_deck
         speculative_interview staged_interview
     """,
@@ -42,19 +46,23 @@ MODULES = {
     "semantic/src/written_ontology/model_v0": "__init__ intake release scoring",
     "semantic/src/written_ontology/providers": "__init__ base static wikidata",
     "semantic/src/written_ontology/v1": """
-        __init__ catalogue claims diagnosticity extraction links scoring store subjects
+        __init__ cards catalogue claims diagnosticity extraction links memory_terms scoring store subjects
     """,
     "tools": """
         direct_claims incremental_sol memory_lists music_catalogue music_dictionary music_works
-        origin_evidence personality_reply prepare_internal_recall run_sol_analysis sol_wire sol_workload
+        ontology_deck origin_evidence personality_reply prepare_internal_recall run_sol_analysis sol_wire sol_workload
     """,
 }
 RESOURCES = (
     "Written/Resources/memory-sections.json",
+    "Written/Resources/personality-reply-boundary.json",
     "semantic/src/written_ontology/model_v0/weights-v0.1.json",
     "semantic/src/written_ontology/term_policy.json",
 )
-WORKER_CODE = ("aws/private_sol/engine.py", "aws/private_sol/handler.py")
+WORKER_CODE = ("aws/private_sol/engine.py", "aws/private_sol/handler.py",
+               "aws/private_sol/local_counter.py")
+COUNTER_WHEEL = "tiktoken-0.14.0-cp312-cp312-manylinux_2_28_x86_64.whl"
+COUNTER_SHA = "7896eea257fe497a2b7134474d909156c6744ce8da35bce88011a960e008aa0d"
 WHEELS = {
     "attrs": ("attr", "attrs"),
     "jsonschema": ("jsonschema",),
@@ -114,6 +122,34 @@ def sources(check):
             raise ValueError(f"Review identifier or secret in {name}")
         files[name] = data
     return files
+
+
+def counter_files():
+    """Ship only the reviewed native encoder, license and local public data."""
+    root = "aws/private_sol/"
+    folder = OUT / "counter-deps"
+    wheel = local_counter.verified(folder / COUNTER_WHEEL, COUNTER_SHA)
+    with ZipFile(io.BytesIO(wheel)) as bundle:
+        binary = bundle.read("tiktoken/" + local_counter.LINUX)
+        license = bundle.read("tiktoken-0.14.0.dist-info/licenses/LICENSE")
+    if (hashlib.sha256(binary).hexdigest() != local_counter.HASHES[local_counter.LINUX]
+            or binary[:6] != b"\x7fELF\x02\x01" or binary[18:20] != b">\0"):
+        raise ValueError("Invalid Linux counter binary")
+    return {
+        root + local_counter.LINUX: binary,
+        root + "LICENSE.tiktoken": license,
+        root + "o200k_base.json": local_counter.verified(folder / "o200k_base.json", local_counter.CONFIG),
+        root + "o200k_base.tiktoken": local_counter.verified(
+            OUT / "token-cache" / local_counter.CACHE_KEY, local_counter.VOCABULARY),
+    }
+
+
+def stage_native_for_test(folder):
+    if sys.platform == "darwin":
+        native = local_counter.MAC
+        data = local_counter.verified(OUT / "measure/runtime/tiktoken" / native, local_counter.HASHES[native])
+        with (Path(folder) / "aws/private_sol" / native).open("xb") as handle:
+            handle.write(data)
 
 
 def wheels():
@@ -177,10 +213,23 @@ if (root / "aws/private_sol/engine.py").exists():
         import handler
         assert callable(handler.lambda_handler)
     import engine
+    assert engine.local_counter.count('bird – 雪 <|endoftext|>'.encode()) == 11
     assert 'nova_provider' not in sys.modules and 'bedrock_provider' not in sys.modules
 import connected_deck, conditional_deck, anchor_vision, progressive_review, anchor_reader
 import comparative_selection, discovery_deck, adaptive_plan, consolidated_plan, breadth_plan
+import pivotal_plan
+import hybrid_plan
+connected_deck._policy(True, comparative_selection.Revision.HYBRID)
+assert hybrid_plan.pivotal_plan is pivotal_plan
+connected_deck._policy(True, comparative_selection.Revision.PIVOTAL)
+assert pivotal_plan.breadth is breadth_plan
 from jsonschema import Draft202012Validator
+# Non-scoped connections build the investigation schema lazily. Check
+# this inside the extracted artifact, without the checkout on sys.path.
+import direct_claims
+Draft202012Validator.check_schema(direct_claims.schema())
+import personality_reply
+assert personality_reply.reply("A short reply.") == "A short reply."
 for scoped in (True, False):
     Draft202012Validator.check_schema(discovery_deck.schema(scoped))
     Draft202012Validator.check_schema(adaptive_plan.schema(scoped))
@@ -219,6 +268,7 @@ def verify(archive, app, dependencies):
                 zipfile.extract(name, folder)
         versions = [name.split(".dist-info/")[0].replace("-", "=", 1)
                     for name in dependencies if name.endswith(".dist-info/WHEEL")]
+        stage_native_for_test(folder)
         subprocess.run(
             [sys.executable, "-I", "-B", "-c", SMOKE, *versions], cwd=folder,
             env=dict(PATH=os.defpath, HOME=folder, AWS_EC2_METADATA_DISABLED="true",
@@ -230,7 +280,7 @@ def verify(archive, app, dependencies):
 def build(check=False):
     if sys.version_info[:2] != (3, 12):
         raise RuntimeError("Build with the Python 3.12 native venv")
-    app, dependencies = sources(check), wheels()
+    app, dependencies = sources(check) | counter_files(), wheels()
     if app.keys() & dependencies.keys():
         raise ValueError("Dependency shadows application code")
     files = app | dependencies

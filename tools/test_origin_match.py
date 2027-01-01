@@ -26,14 +26,14 @@ class OriginTests(unittest.TestCase):
         self.inputs = [report("Hometown: [Sao Paulo | BR | educated guess]"), childhood("São Paulo")]
 
     def test_private_agreement_requires_two_sources_for_either_label(self):
-        for provider in ("claude", "chatgpt", "gemini"):
+        for provider in ("claude", "chatgpt", "gemini", "muse"):
             for basis in ("educated guess", "stated"):
                 with self.subTest(provider=provider, basis=basis):
                     result = origin.agreed_city([report(f"**Hometown:** [SAO PAULO | br | {basis}]", provider),
                                                  childhood("São Paulo")], self.guard)
                     self.assertEqual(result, origin.Origin("São Paulo", "BR"))
-        self.assertEqual(self.guard.call_count, 6)
-        self.assertEqual(self.read.call_count, 6)
+        self.assertEqual(self.guard.call_count, 8)
+        self.assertEqual(self.read.call_count, 8)
         self.assertEqual(self.read.call_args.kwargs["model"], origin.sol.MODEL)
         self.assertLessEqual(self.read.call_args.kwargs["timeout"], 45)
 
