@@ -19,7 +19,7 @@ export default {
     const headers = new Headers(file.headers);
     // The static binding can omit Content-Length, including on HEAD.
     // Keep the fallback in sync with the shipped export via tools/test_site_video.mjs.
-    const length = Number(headers.get("Content-Length")) || 22967991;
+    const length = Number(headers.get("Content-Length")) || 22917156;
     headers.set("Content-Length", String(length));
 
     headers.set("Accept-Ranges", "bytes");

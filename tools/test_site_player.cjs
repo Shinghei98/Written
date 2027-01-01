@@ -32,6 +32,7 @@ async function test(engine, failure) {
     const link = await help.locator('a').getAttribute('href');
     assert.match(link, /\.mp4(\?|$)/);
     if (engine === webkit) assert.match(src, /\.m3u8$/);
+    if (engine === chromium) assert.equal(src, link);
     await help.locator('button').tap();
     await page.waitForFunction(() => document.querySelector('#demo').currentTime > .5, null, { timeout: 25000 });
     assert.equal(await film.getAttribute('src'), link);
@@ -45,7 +46,18 @@ async function test(engine, failure) {
     assert.equal(await film.getAttribute('src'), src);
     assert.equal(await film.evaluate(v => v.videoHeight), 1080);
     assert.equal(await help.isVisible(), false);
-    console.log(engine.name(), 'normal 1080p playback', src);
+    // A short jump followed by a reverse seek can fail even when startup works.
+    await film.evaluate(v => { v.pause(); v.currentTime = 17.35; });
+    await page.waitForFunction(() => {
+      const v = document.querySelector('#demo');
+      return !v.seeking && v.readyState >= 2 && Math.abs(v.currentTime - 17.35) < .1;
+    });
+    await film.evaluate(v => { v.currentTime = 2.25; return v.play(); });
+    await page.waitForFunction(() => {
+      const v = document.querySelector('#demo');
+      return !v.seeking && v.currentTime > 2.6 && v.currentTime < 10;
+    });
+    console.log(engine.name(), '1080p playback and backward seek passed', src);
   } finally {
     await browser.close();
   }

@@ -5,7 +5,10 @@
  const film=get('#demo'), startFilm=get('.play-film'), retry=get('.film-retry');
  const help=get('.film-help'), playStatus=get('.film-status');
  const mp4=film.getAttribute('src');
- const stream=film.canPlayType('application/vnd.apple.mpegurl') && film.dataset.stream;
+ // Chromium reports HLS support but can fail to parse a backward seek.
+ // Use the range-enabled MP4 there and native streaming in Apple browsers.
+ const stream=navigator.vendor==='Apple Computer, Inc.' &&
+   film.canPlayType('application/vnd.apple.mpegurl') && film.dataset.stream;
  let useStream=Boolean(stream), playTimer, attempt=0;
  film.controls=false;
  startFilm.hidden=false;
